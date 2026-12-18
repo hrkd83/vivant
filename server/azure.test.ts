@@ -1,20 +1,36 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { azureRuntime } from './azure.ts'
+import { azureNames } from './azureNames.ts'
 import { localOrigin } from './voice.ts'
 
 const operator = crypto.randomUUID()
-const host = 'vivant-test-1234567abcdef.sample.japaneast.azurecontainerapps.io'
+const host = 'test-vivant-1234567abcdef.sample.japaneast.azurecontainerapps.io'
 const settings = {
   VIVANT_RUNTIME: 'azure',
   VIVANT_HOST: host,
   VIVANT_OPERATOR_ID: operator,
   VIVANT_TENANT_ID: crypto.randomUUID(),
   AZURE_CLIENT_ID: crypto.randomUUID(),
-  VIVANT_PG_HOST: 'pg-vivant-test-1234567abcdef.postgres.database.azure.com',
+  VIVANT_PG_HOST: 'pg-test-vivant-1234567abcdef.postgres.database.azure.com',
   IDENTITY_ENDPOINT: 'http://localhost:12356/msi/token',
   IDENTITY_HEADER: 'local-test-only',
 }
+
+test('環境名とハイフンを含む製品名から同じ配備先の名前を導く', () => {
+  const stem = 'qa1-app-one-1234567abcdef'
+  const names = azureNames(stem)!
+  assert.equal(names.group, 'rg-qa1-app-one-svc')
+  assert.equal(names.project, 'prj-qa1-app-one')
+  assert.equal(names.registry, 'acrqa1appone1234567abcdef')
+  assert.equal(names.foundryAccount, 'fd-' + stem)
+  const config = { ...settings, VIVANT_HOST: host.replace(host.split('.')[0], stem), VIVANT_PG_HOST: names.dbHost }
+  assert.equal(azureRuntime(config)?.database.host, names.dbHost)
+  assert.throws(() => azureRuntime({ ...config, VIVANT_PG_HOST: settings.VIVANT_PG_HOST }))
+  for (const bad of ['dev--app', 'stage-app', 'qa-app--one', 'dev-app-', 'dev-averylongname']) {
+    assert.equal(azureNames(bad + '-1234567abcdef'), undefined)
+  }
+})
 
 test('Container Appsでは接続先不明、異なる環境、ローカル台帳への切替を拒否する', () => {
   assert.equal(azureRuntime({}), undefined)

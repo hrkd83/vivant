@@ -1,5 +1,6 @@
 // Explicitly paid local smoke test. Use the same commands as the setup wizard
 // on an empty, process-local PGlite. No server, scheduler, or production DB.
+import { localPaths } from '../server/localPaths.ts'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import {
@@ -35,7 +36,7 @@ if (
 
 const luna = 'gpt-6-luna',
   sol = 'gpt-6.1-sol'
-const profile = await readFile(new URL('../.data/ai.json', import.meta.url), 'utf8')
+const profile = await readFile(localPaths().aiConfig, 'utf8')
 const key = await readLocalFoundryKey(profile)
 process.env.VIVANT_RUNTIME = 'local-container'
 process.env.VIVANT_AI_CONFIG = ''

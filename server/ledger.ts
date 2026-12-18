@@ -81,7 +81,7 @@ function embedded(db: PGliteInterface): Database {
 
 async function connect(dir: string, url?: string, dedicatedPg?: PoolConfig): Promise<Database> {
   if (!url && !dedicatedPg) {
-    if (dir !== 'memory://') await mkdir(dir, { recursive: true })
+    if (dir !== 'memory://') await mkdir(dir, { recursive: true, mode: 0o700 })
     const db = new PGlite(dir)
     return {
       ...embedded(db),

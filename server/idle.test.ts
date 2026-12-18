@@ -65,7 +65,7 @@ test('通話や処理が続く間だけ、非表示でも疎通と処理完了�
 })
 
 test('AzureのHTTPSでのみ音声・記憶APIに同一オリジンのサインイン情報を渡す', () => {
-  const hostname = 'vivant-test-id.japaneast.azurecontainerapps.io'
+  const hostname = 'test-vivant-id.japaneast.azurecontainerapps.io'
   assert.equal(appCredentials({ protocol: 'https:', hostname }), 'same-origin')
   assert.equal(appCredentials({ protocol: 'http:', hostname }), 'omit')
   assert.equal(appCredentials({ protocol: 'http:', hostname: '127.0.0.1' }), 'omit')

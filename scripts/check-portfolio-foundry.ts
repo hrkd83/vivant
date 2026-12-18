@@ -1,8 +1,9 @@
 // Paid, read-only analysis of the two synthetic jobs. No switch, registration
 // or inference over the user's ledger. The offline solution is never an input.
+import { localPaths } from '../server/localPaths.ts'
 import assert from 'node:assert/strict'
 import { mkdir, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { originals } from './portfolio-lab.ts'
 import { initAIConfig, organizationAccess, aiTextId, textTarget } from '../server/ai-config.ts'
 import { createAgents } from '../server/agentRuntime.ts'
@@ -17,9 +18,9 @@ if (process.argv.length !== 3 || process.argv[2] !== '--real')
 initAIConfig()
 const model = textTarget()?.[1]
 assert.ok(model === 'gpt-6-luna' && organizationAccess().model === aiTextId)
-const dir = join('.data', 'portfolio-checks', crypto.randomUUID())
+const dir = localPaths().evidence('portfolio-checks', crypto.randomUUID())
 await mkdir(dir, { recursive: true, mode: 0o700 })
-console.log('分析の記録', dir)
+console.log('分析ID', basename(dir))
 const db = await openLedger<Session>({ dir: 'memory://' })
 const jobs = originals().map(({ brief, outcome, rules, sources, steps }) => ({
   brief,

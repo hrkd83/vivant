@@ -1,0 +1,13 @@
+{
+  "$schema": "./capacity.schema.json",
+  "$comment": "PostgreSQL 17 の初期容量。既存サーバーのサイズ変更は別途行います。",
+  "common": {
+    "postgresStorageSizeGB": 32,
+    "postgresBackupRetentionDays": 7
+  },
+  "profiles": {
+    "dev": { "postgresSku": "Standard_B1ms", "postgresTier": "Burstable" },
+    "stg": { "postgresSku": "Standard_B1ms", "postgresTier": "Burstable" },
+    "prod": { "postgresSku": "Standard_B1ms", "postgresTier": "Burstable" }
+  }
+}

@@ -13,6 +13,23 @@ worker/target/
 .DS_Store
 
 # Local configuration, credentials, databases and generated evidence
+/.local/
+/.azure/
+params.local.json
+/params/*.json
+!/params/*.example.json
+!/params/params.schema.json
+*.local.bicepparam
+*.parameters.json
+/infra/main.json
+/infra/modules/**/*.json
+/infra/**/*.snapshot.json
+*.cer
+*.crt
+*.p8
+*.jks
+*.keystore
+credentials.json
 .private/
 .venv/
 *.pem

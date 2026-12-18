@@ -1,0 +1,62 @@
+name: Public data check
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+  merge_group:
+    types: [checks_requested]
+  push:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Public data check
+    if: github.event_name != 'push' || !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          package-manager-cache: false
+      # Run the protected branch's policy before any code from the PR.
+      # The original root commit predates these scripts. Only the additional
+      # base check is unavailable for that one commit.
+      - name: Check changes with the base policy
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$BASE_SHA" =~ ^[a-f0-9]{40}$ ]]
+          git cat-file -e "$BASE_SHA^{commit}"
+          if [[ "$BASE_SHA" != dfceec59d22c259c364298ee759dae7ae250c69f ]]; then
+            guard=$(mktemp -d "$RUNNER_TEMP/vivant-check.XXXXXXXX")
+            mkdir "$guard/scripts"
+            for name in check-public-data.mjs public-data-rules.mjs public-data-checkpoint.mjs public-data-examples.json; do
+              git cat-file blob "$BASE_SHA:scripts/$name" > "$guard/scripts/$name"
+            done
+            node "$guard/scripts/check-public-data.mjs" event
+            node "$guard/scripts/check-public-data.mjs" tree HEAD
+            node "$guard/scripts/check-public-data.mjs" range "$BASE_SHA" "$HEAD_SHA"
+          fi
+      - name: Check the resulting tree, event metadata and included history
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/check-public-data.mjs event
+          node scripts/check-public-data.mjs tree HEAD
+          node scripts/check-public-data.mjs range "$BASE_SHA" "$HEAD_SHA"
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            node scripts/check-public-data.mjs tree "$GITHUB_REF"
+          fi
+      - name: Test Git hooks and checkpoint validation using local fixtures
+        run: node --test tests/public-data.test.mjs

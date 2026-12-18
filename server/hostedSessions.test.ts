@@ -11,7 +11,7 @@ import { initializeDirectory } from './directory.ts'
 const tenantId = crypto.randomUUID(),
   employeeId = crypto.randomUUID()
 const spec = {
-  endpoint: 'https://fd-vivant-test-abcdefghijklm.services.ai.azure.com/api/projects/prj-vivant-test',
+  endpoint: 'https://fd-test-vivant-abcdefghijklm.services.ai.azure.com/api/projects/prj-test-vivant',
   employeeId,
   name: agentNameFor(employeeId),
   tenantId,
@@ -215,7 +215,7 @@ test('停止失敗時は台帳に残し再起動で回収。無関係な処理�
 test('Azureの社員対応情報と専用プロジェクトを固定し、ローカル用の転送先や不一致を拒否', () => {
   const env = {
     VIVANT_RUNTIME: 'azure',
-    VIVANT_HOST: 'vivant-test-abcdefghijklm.example.com',
+    VIVANT_HOST: 'test-vivant-abcdefghijklm.example.com',
     VIVANT_TENANT_ID: tenantId,
     VIVANT_MODEL_PROFILE: '{}',
     VIVANT_HAYATO_BINDING: JSON.stringify(spec),
@@ -284,7 +284,7 @@ test('品質管理担当と経営ボードを含めた本部12人の登録を照
   const parse = (records: unknown[]) =>
     hostedTarget({
       VIVANT_RUNTIME: 'azure',
-      VIVANT_HOST: 'vivant-test-abcdefghijklm.example.com',
+      VIVANT_HOST: 'test-vivant-abcdefghijklm.example.com',
       VIVANT_TENANT_ID: tenantId,
       VIVANT_MODEL_PROFILE: '{}',
       VIVANT_HAYATO_BINDING: JSON.stringify(lead),

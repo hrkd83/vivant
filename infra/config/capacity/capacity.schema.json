@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Vivant のサービス別容量",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["common", "profiles"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "$comment": { "type": "string" },
+    "common": { "$ref": "#/$defs/settings" },
+    "profiles": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["dev", "stg", "prod"],
+      "properties": {
+        "dev": { "$ref": "#/$defs/settings" },
+        "stg": { "$ref": "#/$defs/settings" },
+        "prod": { "$ref": "#/$defs/settings" }
+      }
+    }
+  },
+  "$defs": {
+    "settings": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "appResources": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["cpu", "memory"],
+          "properties": {
+            "cpu": { "type": "number", "minimum": 0.25, "maximum": 4, "multipleOf": 0.25 },
+            "memory": { "type": "string", "pattern": "^[0-9]+([.]5)?Gi$" }
+          }
+        },
+        "appScale": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["minReplicas", "maxReplicas"],
+          "properties": {
+            "minReplicas": { "enum": [0, 1] },
+            "maxReplicas": { "const": 1 }
+          }
+        },
+        "postgresSku": { "type": "string", "minLength": 1 },
+        "postgresTier": { "enum": ["Burstable", "GeneralPurpose", "MemoryOptimized"] },
+        "postgresStorageSizeGB": { "type": "integer", "minimum": 32 },
+        "postgresBackupRetentionDays": { "type": "integer", "minimum": 7, "maximum": 35 },
+        "registrySku": { "enum": ["Basic", "Standard", "Premium"] }
+      }
+    }
+  }
+}

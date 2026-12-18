@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { accessSync, constants, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { accessSync, constants, cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { delimiter, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { hostedPosts } from '../server/headquarters.ts'
 import { definitions } from '../server/modelCatalog.ts'
 
-const cwd = fileURLToPath(new URL('../infra/azure/', import.meta.url))
-const files = readdirSync(cwd).filter(name => name.endsWith('.bicep')).sort()
+const cwd = fileURLToPath(new URL('../infra/', import.meta.url))
+const files = readdirSync(cwd, { recursive: true }).filter(name => name.endsWith('.bicep')).sort()
+const profiles = ['dev', 'stg', 'prod']
+const readJson = file => JSON.parse(readFileSync(join(cwd, file), 'utf8'))
 
 function findBicep() {
   const name = process.platform === 'win32' ? 'bicep.exe' : 'bicep'
@@ -31,10 +33,11 @@ function compile() {
   const executable = findBicep()
   // The standalone .NET bundle may need a writable extraction directory.
   const scratch = mkdtempSync(join(tmpdir(), 'vivant-bicep-'))
+  const env = { ...process.env, DOTNET_BUNDLE_EXTRACT_BASE_DIR: scratch, VIVANT_LOGIN_CLIENT_SECRET: 'fixture-only' }
   function run(...args) {
     const { status, error, stdout } = spawnSync(executable, args, {
       cwd,
-      env: { ...process.env, DOTNET_BUNDLE_EXTRACT_BASE_DIR: scratch },
+      env,
       stdio: ['ignore', 'pipe', 'inherit'],
       encoding: 'utf8',
       maxBuffer: 16 * 1024 * 1024,
@@ -45,7 +48,44 @@ function compile() {
   }
   try {
     for (const file of files) run('lint', '--no-restore', file)
-    return JSON.parse(run('build', '--no-restore', 'main.bicep', '--stdout'))
+    const main = JSON.parse(run('build', '--no-restore', 'main.bicep', '--stdout'))
+    // Compile the real bridge against isolated fixtures. Never read a developer's .local directory.
+    const work = join(scratch, 'infra')
+    for (const item of ['main.bicep', 'main.bicepparam', 'config', 'modules']) {
+      cpSync(join(cwd, item), join(work, item), { recursive: true })
+    }
+    function checkBridge(input) {
+      const dir = join(scratch, '.local', input.environmentName)
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(join(dir, 'params.local.json'), JSON.stringify(input))
+      env.AZURE_ENV_NAME = input.environmentName
+      const result = JSON.parse(run('build-params', '--no-restore', join(work, 'main.bicepparam'), '--stdout'))
+      const { parameters } = JSON.parse(result.parametersJson)
+      assert.deepEqual(parameters.configuration.value, input)
+      assert.equal(parameters.loginClientSecret.value, input.phase === 'foundation' ? '' : 'fixture-only')
+    }
+    for (const profile of profiles) {
+      const example = readJson(`../params/${profile}.example.json`)
+      assert.equal(example.environmentName, profile)
+      assert.equal(example.configFile, `../infra/config/${profile}.json`)
+      assert.equal(example.phase, 'foundation')
+      assert.deepEqual(example.modelProfile, {})
+      assert.deepEqual(example.hayatoBinding, {})
+      assert.deepEqual(example.specialistBindings, [])
+      checkBridge(example)
+    }
+    // A separate installation may use a different environment name and sizing profile.
+    checkBridge({
+      ...readJson('../params/stg.example.json'),
+      phase: 'application',
+      environmentName: 'qa1',
+      productName: 'vi-vant',
+      imageDigest: 'sha256:' + 'a'.repeat(64),
+      loginClientId: '11111111-1111-4111-8111-111111111111',
+      operatorObjectId: '22222222-2222-4222-8222-222222222222',
+      allowedIPv4: '192.0.2.1',
+    })
+    return main
   } finally {
     rmSync(scratch, { recursive: true, force: true })
   }
@@ -85,17 +125,70 @@ const inventory = {
   ],
 }
 
+function inputFields(template) {
+  return template.definitions.DeploymentConfiguration?.properties ?? template.parameters
+}
+
+function checkConfiguration(main) {
+  const schema = readJson('../params/params.schema.json')
+  const fields = inputFields(main)
+  assert.equal(main.definitions.DeploymentConfiguration.additionalProperties, false)
+  assert.deepEqual(Object.keys(schema.properties).sort(), Object.keys(fields).sort())
+  assert.deepEqual(Object.keys(main.parameters).sort(), ['configuration', 'loginClientSecret'])
+  assert.deepEqual(main.definitions.ConfigFile.allowedValues.toSorted(), schema.properties.configFile.enum.toSorted())
+  assert.equal(main.variables.sizing, "[variables('capacity')[parameters('configuration').configFile]]")
+  assert.match(main.variables.capacity, /union.*common.*profiles.*common.*profiles.*common.*profiles/)
+  const sources = {
+    'container-apps': ['appResources', 'appScale'],
+    'container-registry': ['registrySku'],
+    postgresql: ['postgresSku', 'postgresTier', 'postgresStorageSizeGB', 'postgresBackupRetentionDays'],
+  }
+  for (const env of profiles) {
+    const { capacityProfile } = readJson(`config/${env}.json`)
+    assert.ok(profiles.includes(capacityProfile))
+    const sizes = {}
+    for (const [kind, keys] of Object.entries(sources)) {
+      const service = readJson(`config/capacity/${kind}.json`)
+      const settings = { ...service.common, ...service.profiles[capacityProfile] }
+      assert.deepEqual(Object.keys(settings).sort(), keys.toSorted())
+      Object.assign(sizes, settings)
+    }
+    assert.equal(sizes.appScale.maxReplicas, 1)
+    assert.ok([0, 1].includes(sizes.appScale.minReplicas))
+    assert.ok(sizes.appResources.cpu > 0 && sizes.appResources.cpu <= 4 && Number.isInteger(sizes.appResources.cpu * 4))
+    assert.equal(sizes.appResources.memory, `${2 * sizes.appResources.cpu}Gi`)
+    assert.ok(sizes.postgresStorageSizeGB >= 32)
+    assert.ok(sizes.postgresBackupRetentionDays >= 7 && sizes.postgresBackupRetentionDays <= 35)
+    assert.ok(['Basic', 'Standard', 'Premium'].includes(sizes.registrySku))
+  }
+  const args = {
+    postgres: { skuName: 'postgresSku', skuTier: 'postgresTier', storageSizeGB: 'postgresStorageSizeGB', backupRetentionDays: 'postgresBackupRetentionDays' },
+    runtime: { registrySku: 'registrySku' },
+    application: { appResources: 'appResources', appScale: 'appScale' },
+  }
+  for (const [module, fields] of Object.entries(args)) {
+    for (const [key, source] of Object.entries(fields)) {
+      assert.equal(main.resources[module].properties.parameters[key].value, `[variables('sizing').${source}]`)
+    }
+  }
+}
+
 function checkModules(main) {
   const { vivant, ...deployments } = main.resources
   assert.equal(vivant.type, 'Microsoft.Resources/resourceGroups')
   assert.ok(vivant['@options'].onlyIfNotExists)
-  assert.match(main.variables.stem, /vivant-/)
-  assert.match(main.variables.suffix, /uniqueString.*parameters\('installationId'\)/)
+  assert.equal(vivant.name, "[format('rg-{0}-svc', variables('prefix'))]")
+  assert.match(main.variables.prefix, /targetMatches.*fail.*bindingsMatch.*fail.*environmentName.*productName/)
+  assert.match(main.variables.targetMatches, /subscriptionId.*subscription\(\).*tenantId.*tenant\(\)/)
+  assert.match(main.variables.suffix, /uniqueString.*prefix.*location.*installationId/)
+  assert.equal(main.resources.network.properties.parameters.config.value, "[parameters('configuration').network]")
   assert.deepEqual(Object.keys(deployments).sort(), Object.keys(inventory).sort())
   const modules = {}
   for (const [key, deployment] of Object.entries(deployments)) {
     assert.equal(deployment.type, 'Microsoft.Resources/deployments')
     assert.equal(deployment.resourceGroup, vivant.name)
+    assert.equal(deployment.properties.parameters.prefix.value, "[variables('prefix')]")
+    assert.equal(deployment.properties.parameters.suffix.value, "[variables('suffix')]")
     assert.equal(deployment.properties.mode, 'Incremental')
     const template = deployment.properties.template
     const resources = Object.values(template.resources)
@@ -111,7 +204,6 @@ function checkModules(main) {
     modules[key] = template
   }
   for (const template of [main, ...Object.values(modules)]) {
-    assert.deepEqual(template.parameters.environment.allowedValues.toSorted(), ['dev', 'test'])
     assert.ok(!/loginClientSecret|listKeys\(|listSecrets\(/i.test(JSON.stringify(template.outputs)))
   }
   return modules
@@ -119,11 +211,14 @@ function checkModules(main) {
 
 function checkData({ network, foundry, postgres }) {
   const subnets = network.resources.vnet.properties.subnets
-  assert.equal(subnets.length, 4)
+  assert.deepEqual(subnets.map(s => s.properties.addressPrefix),
+    ['agents', 'containers', 'postgres', 'endpoints'].map(key => `[parameters('config').subnetPrefixes.${key}]`))
   assert.deepEqual(subnets.flatMap(s => s.properties.delegations ?? []).map(d => d.properties.serviceName).sort(), [
     'Microsoft.App/environments', 'Microsoft.App/environments', 'Microsoft.DBforPostgreSQL/flexibleServers',
   ])
   const account = foundry.resources.account.properties
+  assert.equal(foundry.variables.projectName, "[format('prj-{0}', parameters('prefix'))]")
+  assert.match(foundry.variables.accountName, /fd-\{0\}-\{1\}.*prefix.*suffix/)
   assert.equal(account.allowProjectManagement, true)
   assert.equal(account.publicNetworkAccess, 'Disabled')
   assert.equal(account.disableLocalAuth, true)
@@ -135,8 +230,9 @@ function checkData({ network, foundry, postgres }) {
   assert.deepEqual(endpoint.privateLinkServiceConnections[0].properties.groupIds, ['account'])
   assert.equal(new Set(foundry.variables.zoneNames).size, 3)
   const { server, admin } = postgres.resources
-  assert.deepEqual(server.sku, { name: 'Standard_B1ms', tier: 'Burstable' })
-  assert.equal(server.properties.storage.storageSizeGB, 32)
+  assert.deepEqual(server.sku, { name: "[parameters('skuName')]", tier: "[parameters('skuTier')]" })
+  assert.equal(server.properties.storage.storageSizeGB, "[parameters('storageSizeGB')]")
+  assert.equal(server.properties.backup.backupRetentionDays, "[parameters('backupRetentionDays')]")
   assert.equal(server.properties.highAvailability.mode, 'Disabled')
   assert.equal(server.properties.network.publicNetworkAccess, 'Disabled')
   assert.equal(server.properties.network.delegatedSubnetResourceId, "[parameters('dbSubnetId')]")
@@ -150,7 +246,7 @@ function checkRuntime({ runtime, application }) {
   const { apps, registry, appPull, foundryPull } = runtime.resources
   assert.deepEqual(apps.properties.workloadProfiles, [{ name: 'Consumption', workloadProfileType: 'Consumption' }])
   assert.equal(apps.properties.appLogsConfiguration.destination, 'none')
-  assert.equal(registry.sku.name, 'Basic')
+  assert.equal(registry.sku.name, "[parameters('registrySku')]")
   assert.equal(registry.properties.adminUserEnabled, false)
   assert.equal(registry.properties.anonymousPullEnabled, false)
   assert.equal(registry.properties.roleAssignmentMode, 'LegacyRegistryPermissions')
@@ -165,10 +261,14 @@ function checkRuntime({ runtime, application }) {
   assert.equal(workloadProfileName, 'Consumption')
   assert.equal(configuration.activeRevisionsMode, 'Single')
   assert.equal(configuration.registries[0].identity, "[parameters('appIdentityId')]")
-  assert.deepEqual(template.scale, { minReplicas: 0, maxReplicas: 1 })
+  assert.equal(template.scale, "[parameters('appScale')]")
+  assert.deepEqual(application.definitions.SingleReplicaScale.properties.maxReplicas.allowedValues, [1])
+  assert.equal(application.variables.projectName, "[format('prj-{0}', parameters('prefix'))]")
+  assert.match(application.variables.name, /rg-\{0\}-svc.*format\('\{0\}-\{1\}', parameters\('prefix'\), parameters\('suffix'\)\)/)
+  assert.match(registry.name, /acr.*replace\(parameters\('prefix'\), '-', ''\).*instance/)
   assert.equal(template.containers.length, 1)
   const [container] = template.containers
-  assert.deepEqual(container.resources, { cpu: "[json('0.5')]", memory: '1Gi' })
+  assert.equal(container.resources, "[parameters('appResources')]")
   assert.equal(container.image, "[variables('image')]")
   assert.match(application.variables.image, /digest\(parameters\('imageDigest'\)\).*\/vivant@/)
   const functions = application.functions.find(fn => fn.namespace === '__bicep').members
@@ -195,7 +295,7 @@ function checkModelProfile(main, { application }) {
   for (const template of [main, application]) {
     // Imported type names can be qualified in the outer template.
     const resolveType = schema => template.definitions[schema.$ref.split('/').at(-1)]
-    const profile = resolveType(template.parameters.modelProfile)
+    const profile = resolveType(inputFields(template).modelProfile)
     assert.equal(profile.additionalProperties, false)
     assert.deepEqual(Object.keys(profile.properties).sort(), keys.toSorted())
     assert.deepEqual(profile.properties.speech, { type: 'bool', allowedValues: [true], nullable: true })
@@ -229,13 +329,13 @@ function checkHosted(main, { application }) {
   const { app, employee, invokeEmployee } = application.resources
   const params = main.resources.application.properties.parameters
   const vars = application.variables
-  assert.match(main.variables.stem, /equals\(empty\(parameters\('modelProfile'\)\), empty\(parameters\('hayatoBinding'\)\)\).*foundation.*specialistBindings.*not\(empty\(parameters\('hayatoBinding'\).*fail\(/)
+  assert.match(main.variables.bindingsMatch, /equals.*empty.*modelProfile.*empty.*hayatoBinding.*foundation.*specialistBindings.*not.*empty.*hayatoBinding/)
   for (const [name, key] of [['VIVANT_MODEL_PROFILE', 'modelProfile'], ['VIVANT_HAYATO_BINDING', 'hayatoBinding']]) {
     for (const template of [main, application]) {
-      assert.deepEqual(template.parameters[key].defaultValue, {})
+      if (template === application) assert.deepEqual(template.parameters[key].defaultValue, {})
       assert.doesNotMatch(JSON.stringify(template.outputs), new RegExp(key))
     }
-    assert.equal(params[key].value, `[parameters('${key}')]`)
+    assert.equal(params[key].value, `[parameters('configuration').${key}]`)
     const field = app.properties.template.containers[0].env.find(entry => entry.name === name)
     assert.equal(field?.value, `[if(variables('bound'), string(parameters('${key}')), '')]`)
   }
@@ -245,10 +345,10 @@ function checkHosted(main, { application }) {
   const keys = ['employeeId', 'name', 'endpoint', 'tenantId', 'objectId', 'revision', 'version', 'imageDigest']
   assert.deepEqual(vars.receiptKeys, keys)
   for (const template of [main, application]) {
-    const list = template.parameters.specialistBindings
+    const list = inputFields(template).specialistBindings
     assert.equal(list.type, 'array')
     assert.equal(list.maxLength, Object.keys(hostedPosts).length)
-    assert.deepEqual(list.defaultValue, [])
+    if (template === application) assert.deepEqual(list.defaultValue, [])
     assert.deepEqual(list.items, { $ref: '#/definitions/SpecialistBinding' })
     const receipt = template.definitions.SpecialistBinding
     assert.equal(receipt.type, 'object')
@@ -263,7 +363,7 @@ function checkHosted(main, { application }) {
     assert.deepEqual(receipt.properties.role.allowedValues.toSorted(), Object.keys(hostedPosts).sort())
     assert.doesNotMatch(JSON.stringify(template.outputs), /specialistBindings/)
   }
-  assert.equal(params.specialistBindings.value, "[parameters('specialistBindings')]")
+  assert.equal(params.specialistBindings.value, "[parameters('configuration').specialistBindings]")
   const specialistField = app.properties.template.containers[0].env.filter(e => e.name === 'VIVANT_SPECIALIST_BINDINGS')
   assert.equal(specialistField.length, 1)
   assert.equal(specialistField[0].value,
@@ -303,12 +403,12 @@ function checkHosted(main, { application }) {
 
 function checkAccess(main, { application }) {
   const deployment = main.resources.application
-  assert.deepEqual(main.parameters.phase.allowedValues.toSorted(), ['access', 'application', 'foundation'])
-  assert.equal(main.parameters.phase.defaultValue, 'foundation')
-  assert.equal(deployment.condition, "[not(equals(parameters('phase'), 'foundation'))]")
-  assert.equal(deployment.properties.parameters.enableIngress.value, "[equals(parameters('phase'), 'access')]")
+  assert.deepEqual(inputFields(main).phase.allowedValues.toSorted(), ['access', 'application', 'foundation'])
+  assert.equal(main.variables.phase, "[parameters('configuration').phase]")
+  assert.equal(deployment.condition, "[not(equals(variables('phase'), 'foundation'))]")
+  assert.equal(deployment.properties.parameters.enableIngress.value, "[equals(variables('phase'), 'access')]")
   for (const key of ['operatorObjectId', 'allowedIPv4', 'loginClientId', 'imageDigest']) {
-    assert.equal(deployment.properties.parameters[key].value, `[parameters('${key}')]`)
+    assert.equal(deployment.properties.parameters[key].value, `[parameters('configuration').${key}]`)
   }
   assert.equal(application.parameters.enableIngress.defaultValue, false)
   const { ingress, secrets } = application.resources.app.properties.configuration
@@ -348,10 +448,11 @@ function checkAccess(main, { application }) {
 }
 
 const main = compile()
+checkConfiguration(main)
 const modules = checkModules(main)
 checkData(modules)
 checkRuntime(modules)
 checkModelProfile(main, modules)
 checkHosted(main, modules)
 checkAccess(main, modules)
-console.log(`Bicep ${files.length}件のlint、mainのビルド、試作環境の構成検査に合格しました。Azureへの接続はありません。`)
+console.log(`Bicep ${files.length}件のlint、mainのビルド、dev・stg・prodの公開例と試作環境の構成検査に合格しました。Azureへの接続はありません。`)

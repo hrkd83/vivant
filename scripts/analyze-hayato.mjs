@@ -1,11 +1,14 @@
 // Offline analysis. All amounts use Azure retail JPY rates per million tokens.
+import { localPaths } from '../server/localPaths.ts'
 import { readFileSync, writeFileSync, existsSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { resolve, join } from 'node:path'
 import assert from 'node:assert/strict'
 import { renderReport } from './hayato-benchmark-view.mjs'
 
-const dir = resolve(process.argv[2] || 'docs/evaluations/hayato-20261217')
+const dir = process.argv[2]
+  ? resolve(process.argv[2])
+  : localPaths().evidence('evaluations', 'hayato-20261217')
 const fixtures = readFileSync(new URL('./eval-hayato-cases.json', import.meta.url))
 const hash = createHash('sha256').update(fixtures).digest('hex')
 const cases = JSON.parse(fixtures)

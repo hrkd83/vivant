@@ -1,11 +1,13 @@
 // Re-score archived trials offline. No API credentials, saved chats or ledger are read.
+import { localPaths } from '../server/localPaths.ts'
+import { join } from 'node:path'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { depth, renderReport, roleKey } from './hayato-benchmark-view.mjs'
 
 const runs = 2
-const dir = new URL('../docs/evaluations/luna-20261217/', import.meta.url)
+const dir = localPaths().evidence('evaluations', 'luna-20261217')
 
 function fixture(name) {
   const raw = readFileSync(new URL(name, import.meta.url))
@@ -13,7 +15,7 @@ function fixture(name) {
 }
 
 function readTrial(name, fixture) {
-  const [header, ...rows] = readFileSync(new URL(name, dir), 'utf8').trim().split('\n').map(JSON.parse)
+  const [header, ...rows] = readFileSync(join(dir, name), 'utf8').trim().split('\n').map(JSON.parse)
   assert.equal(header.sha256, fixture.hash, name + ' does not match its fixtures')
   return rows
 }
@@ -167,7 +169,7 @@ if (import.meta.main) {
     readTrial('judge.jsonl', main),
     readTrial('judge-unseen.jsonl', extra),
   )
-  writeFileSync(new URL('summary.json', dir), JSON.stringify(summary, null, 2) + '\n')
-  writeFileSync(new URL('report.html', dir), report)
+  writeFileSync(join(dir, 'summary.json'), JSON.stringify(summary, null, 2) + '\n')
+  writeFileSync(join(dir, 'report.html'), report)
   console.table([...summary.arms, ...summary.holdout.groups, ...summary.selection])
 }

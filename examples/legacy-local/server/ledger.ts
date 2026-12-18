@@ -27,7 +27,7 @@ type Database = {
 
 async function connect(dir: string, url?: string): Promise<Database> {
   if (!url) {
-    if (dir !== 'memory://') await mkdir(dir, { recursive: true })
+    if (dir !== 'memory://') await mkdir(dir, { recursive: true, mode: 0o700 })
     const db = new PGlite(dir)
     return {
       transaction: (run) => db.transaction((tx) => run((sql, args) => tx.query(sql, args))),

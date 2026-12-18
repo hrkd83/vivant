@@ -1,5 +1,6 @@
 // Runs the real governance path on a disposable ledger. No simulated votes.
 // The charter and optional evidence for the advisory committee are fictional.
+import { localPaths } from '../server/localPaths.ts'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { installLocalFoundry, readLocalFoundryKey, boardRoute } from '../server/ai-config.ts'
@@ -20,7 +21,7 @@ if (
   process.env.VIVANT_RUNTIME === 'azure'
 )
   throw Error('有料のローカル検証には --real と対象の定例業務IDを指定してください。')
-const profile = await readFile(new URL('../.data/ai.json', import.meta.url), 'utf8')
+const profile = await readFile(localPaths().aiConfig, 'utf8')
 const key = await readLocalFoundryKey(profile)
 process.env.VIVANT_RUNTIME = 'local-container'
 process.env.VIVANT_AI_CONFIG = ''

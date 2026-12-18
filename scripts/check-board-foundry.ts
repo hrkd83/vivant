@@ -1,9 +1,10 @@
 // Explicit paid integration probe. Uses only this fictional material and a
 // fresh in-memory ledger. Does not register agents, deploy or run a real job.
+import { localPaths } from '../server/localPaths.ts'
 import assert from 'node:assert/strict'
 import { formatMinutes } from './board-minutes.ts'
 import { mkdir, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { initAIConfig, organizationAccess, aiTextId, textTarget } from '../server/ai-config.ts'
 import { openLedger } from '../server/ledger.ts'
 import { apply, initial } from '../server/platform.ts'
@@ -23,9 +24,9 @@ assert.ok(
 )
 const db = await openLedger<Session>({ dir: 'memory://' })
 const target = crypto.randomUUID()
-const dir = join('.data', 'board-checks', target)
+const dir = localPaths().evidence('board-checks', target)
 await mkdir(dir, { recursive: true, mode: 0o700 })
-console.log('検証用の記録', dir)
+console.log('検証ID', basename(dir))
 async function save(file: string, data: unknown) {
   await writeFile(join(dir, file + '.json'), JSON.stringify(data, null, 2) + '\n', {
     mode: 0o600,

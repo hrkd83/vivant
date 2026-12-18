@@ -16,8 +16,8 @@ URL にポート番号、ユーザー名、クエリ、プロジェクト名、�
 
 | 実行場所 | サーバー側の設定 |
 | --- | --- |
-| Mac で直接起動 | `VIVANT_RUNTIME` を未設定にします。サーバーを実行するユーザーが Azure CLI で `az login` し、該当テナントのサブスクリプションを選びます。Vivant は [az account get-access-token](https://learn.microsoft.com/en-us/cli/azure/account?view=azure-cli-latest#az-account-get-access-token) でトークンを取得します。 |
-| ローカルコンテナ | `VIVANT_RUNTIME=local-container` のアプリコンテナに `AZURE_TENANT_ID` と `AZURE_CLIENT_ID` を GUID で設定し、下記のどちらかの資格情報を渡します。Mac の CLI へのログインはコンテナに引き継がれません。 |
+| Node.js で直接起動 | `VIVANT_RUNTIME` を未設定にします。サーバーを実行するユーザーが Azure CLI で `az login` し、該当テナントのサブスクリプションを選びます。Vivant は [az account get-access-token](https://learn.microsoft.com/en-us/cli/azure/account?view=azure-cli-latest#az-account-get-access-token) でトークンを取得します。 |
+| ローカルコンテナ | `VIVANT_RUNTIME=local-container` のアプリコンテナに `AZURE_TENANT_ID` と `AZURE_CLIENT_ID` を GUID で設定し、下記のどちらかの資格情報を渡します。端末の Azure CLI へのログインはコンテナに引き継がれません。 |
 | Azure Container Apps | `VIVANT_RUNTIME=azure` にし、ユーザー割り当てマネージド ID のクライアント ID を `AZURE_CLIENT_ID` に指定します。[Container Apps が発行する ID 用のローカルエンドポイントとヘッダー](https://learn.microsoft.com/en-us/azure/container-apps/managed-identity)を使います。`IDENTITY_ENDPOINT` と `IDENTITY_HEADER` はプラットフォームが設定します。 |
 
 ローカルコンテナでは [Microsoft Entra のクライアント資格情報フロー](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-client-creds-grant-flow)を使用します。認証先は `https://login.microsoftonline.com/<テナントID>/oauth2/v2.0/token` に固定しています。ホスト側で環境変数を設定しただけではアプリに渡りません。コンテナの起動設定で次のいずれかをアプリに渡してください。

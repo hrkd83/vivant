@@ -1,0 +1,10 @@
+{
+  "$schema": "./capacity.schema.json",
+  "$comment": "専用レジストリを作成するときの SKU です。",
+  "common": {},
+  "profiles": {
+    "dev": { "registrySku": "Basic" },
+    "stg": { "registrySku": "Basic" },
+    "prod": { "registrySku": "Basic" }
+  }
+}

@@ -1,10 +1,10 @@
 # Vivant　委託候補を使った旧試作とリアルタイム会話の選定案
 
-2026年12月17日　｜　[朝の判断会議を開く](morning-brief.html) · [これまでの会話仕様](member-conversation.md) · [設計資料の目次](../README.md)
+2026年12月17日　｜　[朝の判断会議を開く](morning-brief.html) · [これまでの会話仕様](member-conversation.md) · [設計資料の目次](local-guide.md#設計資料と初期の試作)
 
 **AIニュース広報** と **社内システムの脅威可視化** は初回の委託候補。旧試作で使用したどちらの業務も標準搭載しない。[AI連絡官ハヤトとの会話は製品本体](platform.md)が管理し、[LLMによる推論](architecture.md#model-protocols)、音声・映像の処理は外部に接続する。
 
-第1問で本体は[顧客企業が契約するMicrosoft Azure](architecture.md#hosting)に1社専用で構築すると決定。[第15問](architecture.md#models)で社内利用の承認対象にGoogle CloudのGemini系を追加した。その他の音声・映像サービスは公開情報を扱う広報と架空の演習に限り比較する。接続状況は [README](../README.md) を参照。営業週報は数値検査の回帰テストに残す。
+第1問で本体は[顧客企業が契約するMicrosoft Azure](architecture.md#hosting)に1社専用で構築すると決定。[第15問](architecture.md#models)で社内利用の承認対象にGoogle CloudのGemini系を追加した。その他の音声・映像サービスは公開情報を扱う広報と架空の演習に限り比較する。接続状況は [外部モデルと情報源の接続設定](connections.md) を参照。営業週報は数値検査の回帰テストに残す。
 
 **現行の構成**　ローカル版では[ハヤトのMicrosoft Agent Frameworkプロセスと外部のGPT-Live](architecture.md#agent-lifecycle)が連携する。Azure版ではハヤトにも[専用FoundryのHosted Agent](architecture.md#foundry)を1つ割り当てる。通話の開始や再接続で社員を追加しない。モデル提供用Foundryは外部接続先として維持する。以下は旧試作と比較候補を含む。
 

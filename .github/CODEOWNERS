@@ -1,0 +1,9 @@
+# Changes to publication checks require review by the repository maintainer.
+/.github/                           @hrkd83
+/.githooks/                         @hrkd83
+/.gitattributes                     @hrkd83
+/.gitignore                         @hrkd83
+/.dockerignore                      @hrkd83
+/scripts/*public-data*              @hrkd83
+/tests/public-data.test.mjs         @hrkd83
+/tests/fixtures/public-data-*       @hrkd83

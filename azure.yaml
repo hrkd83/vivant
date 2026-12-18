@@ -1,0 +1,13 @@
+# yaml-language-server: $schema=https://aka.ms/azure-dev-cli-schema.json
+name: vivant
+infra:
+  provider: bicep
+  path: infra
+  module: main
+workflows:
+  up:
+    - azd: provision
+hooks:
+  preprovision:
+    shell: pwsh
+    run: ./scripts/deployment/validate-params.ps1

@@ -1,6 +1,8 @@
 targetScope = 'resourceGroup'
 
-param environment 'dev' | 'test'
+@minLength(3)
+@maxLength(17)
+param prefix string
 @minLength(13)
 @maxLength(13)
 param suffix string
@@ -8,10 +10,10 @@ param vnetId string
 param agentSubnetId string
 param endpointSubnetId string
 
-var accountName = resourceGroup().name == 'rg-vivant-${environment}-${suffix}'
-  ? 'fd-vivant-${environment}-${suffix}'
+var accountName = resourceGroup().name == 'rg-${prefix}-svc'
+  ? 'fd-${prefix}-${suffix}'
   : fail('Vivant専用のリソースグループと一致しません。')
-var projectName = 'prj-vivant-${environment}'
+var projectName = 'prj-${prefix}'
 
 @onlyIfNotExists()
 resource account 'Microsoft.CognitiveServices/accounts@2025-06-01' = {

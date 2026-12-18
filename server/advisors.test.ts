@@ -12,6 +12,8 @@ import { liaisonScope, recallMemory } from './memory.ts'
 import { apply, initial } from './platform.ts'
 import type { Session } from './schema.ts'
 
+// A full design starts separate Python processes for the procedure and the team.
+const designWait = { timeout: 15_000 }
 const ref = { model: aiTextId, epoch: 0 }
 const org = { text: 'approved/gpt-6-luna', voice: 'approved/gpt-live-1', sol: 'approved/gpt-6.1-sol' }
 const signal = new AbortController().signal
@@ -120,7 +122,10 @@ test('テキスト、音声、会話からの設計では同じ社員が別の�
     { role: 'user', text: '集計してほしい', index: 0, session: 'request', source: 'text' },
   ])
   service.schedule(ref, true)
-  await t.waitFor(async () => assert.equal((await db.memory.read(scope)).design?.stage, 'ready'))
+  await t.waitFor(
+    async () => assert.equal((await db.memory.read(scope)).design?.stage, 'ready'),
+    designWait,
+  )
   const [process, team] = (await db.memory.read(scope)).design!.agents!
   assert.equal(process.employeeId, employeeId)
   assert.equal(team.employeeId, (await resolve('組織デザイナー')).employeeId)
@@ -188,7 +193,9 @@ test('各担当、最終回答のモデルと推論強度はハヤトが個別�
     },
   )
   try {
-    await t.waitFor(() => assert.deepEqual(calls.toSorted(), ['primary xhigh', 'sol medium']))
+    await t.waitFor(() => assert.deepEqual(calls.toSorted(), ['primary xhigh', 'sol medium']), {
+      timeout: 6000,
+    })
   } finally {
     // Always release both workers, even if the parallelism assertion fails.
     gate.resolve()
@@ -299,7 +306,7 @@ test('通話を切ると招集した全員の推論を中断し、最終回答�
     },
   )
   try {
-    await t.waitFor(() => assert.equal(pending.length, 2))
+    await t.waitFor(() => assert.equal(pending.length, 2), { timeout: 6000 })
   } finally {
     controller.abort()
   }

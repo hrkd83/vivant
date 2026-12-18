@@ -7,7 +7,8 @@ import {
 } from 'node:crypto'
 import { constants } from 'node:fs'
 import { link, lstat, mkdir, open, unlink } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { join } from 'node:path'
+import { localPaths } from './localPaths.ts'
 
 export type PluginVault = {
   seal(apiKey: string, context: string): string
@@ -94,9 +95,7 @@ export async function pluginVault(): Promise<PluginVault | undefined> {
     (container && (env.VIVANT_DATA || env.VIVANT_DATABASE_URL))
   )
     return
-  const dir = container
-    ? '/var/lib/vivant/plugin-keys'
-    : resolve(env.VIVANT_DATA || '.data/vivant') + '.plugin-keys'
+  const dir = container ? '/var/lib/vivant/plugin-keys' : localPaths(env).pluginKeys
   let key
   try {
     key = env.VIVANT_DATA === 'memory://' ? generateKeySync('aes', { length: 256 }) : await localKey(dir)

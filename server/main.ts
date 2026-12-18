@@ -1,4 +1,5 @@
 import { pluginVault } from './pluginSecrets.ts'
+import { localPaths } from './localPaths.ts'
 import { registerKeyStore } from './pluginBindings.ts'
 import { createPresets } from './presets.ts'
 import { publishedBlog } from './blog.ts'
@@ -105,7 +106,7 @@ const mime: Record<string, string> = {
 const port = Number(process.env.PORT || 4317)
 if (!Number.isInteger(port) || port <= 0 || port > 65535) throw Error('PORT が不正です。')
 const db = await openLedger<Session>({
-  dir: process.env.VIVANT_DATA || '.data/vivant',
+  dir: dedicatedPg || process.env.VIVANT_DATABASE_URL ? '' : localPaths().ledger,
   url: process.env.VIVANT_DATABASE_URL,
   dedicatedPg,
   hosted: hostedTarget(),

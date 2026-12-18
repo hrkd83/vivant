@@ -69,10 +69,19 @@ type ModelProfile = {
   unavailableModels: (ExecutionModel | AssetModel)[]?
 }
 
-param environment 'dev' | 'test'
+@minLength(3)
+@maxLength(17)
+param prefix string
 @minLength(13)
 @maxLength(13)
 param suffix string
+param appResources object
+@sealed()
+type SingleReplicaScale = {
+  minReplicas: 0 | 1
+  maxReplicas: 1
+}
+param appScale SingleReplicaScale
 param environmentId string
 param defaultDomain string
 param registryServer string
@@ -112,8 +121,8 @@ param loginClientSecret string
 @description('初回は外部公開しない。Easy Authの構成確認後に同じアプリを更新する。')
 param enableIngress bool = false
 
-var name = resourceGroup().name == 'rg-vivant-${environment}-${suffix}'
-  ? 'vivant-${environment}-${suffix}'
+var name = resourceGroup().name == 'rg-${prefix}-svc'
+  ? '${prefix}-${suffix}'
   : fail('試作用Vivantのリソースグループと一致しません。')
 var publicHost = '${name}.${defaultDomain}'
 var port = 4317
@@ -140,7 +149,7 @@ var singleHost = length(split(allowedIPv4, '.')) == 4 && parseCidr(ipv4Range).ne
 // Foundry's data-plane deployment is deliberately separate. Bind only after
 // checking its output against this installation, not an arbitrary project URL.
 var accountName = 'fd-${name}'
-var projectName = 'prj-vivant-${environment}'
+var projectName = 'prj-${prefix}'
 // Never copy a local key-based route or a gateway URL into the Azure app.
 // The server independently validates the full profile before using its UAMI.
 func fields(value object, allowed array) bool => empty(filter(items(value), entry => !contains(allowed, entry.key)))
@@ -263,18 +272,12 @@ resource app 'Microsoft.App/containerApps@2025-01-01' = {
       ]
     }
     template: {
-      scale: {
-        minReplicas: 0
-        maxReplicas: 1
-      }
+      scale: appScale
       containers: [
         {
           name: 'vivant'
           image: image
-          resources: {
-            cpu: json('0.5')
-            memory: '1Gi'
-          }
+          resources: appResources
           env: [
             { name: 'VIVANT_RUNTIME', value: 'azure' }
             { name: 'PORT', value: string(port) }

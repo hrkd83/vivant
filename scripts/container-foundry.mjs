@@ -1,5 +1,6 @@
-// Run on the Mac, never in the image. The only credential transfer is a
+// Run on the local Docker host, never in the image. The only credential transfer is a
 // stdin pipe to a local container. Do not put the key in arguments or env.
+import { localPaths } from '../server/localPaths.ts'
 import { execFileSync } from 'node:child_process'
 import { once } from 'node:events'
 import { readFile } from 'node:fs/promises'
@@ -14,7 +15,7 @@ if (flags.length !== Number(realTest) + Number(hosted))
   throw Error('オプションは --verify-real と --hosted のみです。')
 const cwd = new URL('../', import.meta.url)
 const project = realTest ? 'vivant-live-' + crypto.randomUUID() : 'vivant-local'
-const profile = await readFile(new URL('.data/ai.json', cwd), 'utf8')
+const profile = await readFile(localPaths().aiConfig, 'utf8')
 if (Buffer.byteLength(profile) > 16384) throw Error('Foundryの設定サイズを確認してください。')
 
 async function freePort() {

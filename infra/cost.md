@@ -1,6 +1,6 @@
 # Vivant の Azure 試作費用
 
-2026年12月17日試算　｜　[対象の構成](README.md) · [Bicep](main.bicep) · [ローカルで試す](../local/README.md)
+2026年12月17日試算　｜　[対象の構成](README.md) · [Bicep](main.bicep) · [ローカルで試す](local/README.md)
 
 **基盤と本体で月約10,400円。** 東日本で本体のレプリカが月40時間稼働し、残り690時間は0台と仮定した。従来の試算（1 vCPU・2 GiBで1台を維持し、40時間利用）から約3,900円減る。ハヤトの計算時間と音声をそれぞれ月200分、下記のLuna利用を加えると月約12,100円。
 
@@ -53,14 +53,14 @@
 | [Container Apps](https://azure.microsoft.com/ja-jp/pricing/details/container-apps/) | Consumption、0.5 vCPU、1 GiB、稼働40時間と0台690時間 | 344円 |
 | **月額の合計** | **外部モデル・Hosted Agentの利用料を加える前** | **10,417円** |
 
-- アプリの公開設定とContainer Apps環境の種別は別に決まる。[今回の環境](runtime.bicep)は外部向けのworkload profiles環境にVNetを接続している。[自動作成される標準ロードバランサーと送受信用IP](https://learn.microsoft.com/ja-jp/azure/container-apps/custom-virtual-networks#managed-resources)を予算に含めた。Private EndpointはFoundry向けで、Container Apps環境のPrivate Endpointは作成しない。
+- アプリの公開設定とContainer Apps環境の種別は別に決まる。[今回の環境](modules/container-apps/runtime.bicep)は外部向けのworkload profiles環境にVNetを接続している。[自動作成される標準ロードバランサーと送受信用IP](https://learn.microsoft.com/ja-jp/azure/container-apps/custom-virtual-networks#managed-resources)を予算に含めた。Private EndpointはFoundry向けで、Container Apps環境のPrivate Endpointは作成しない。
 - [Container Appsの課金条件](https://learn.microsoft.com/ja-jp/azure/container-apps/billing)では最小0台のとき、レプリカが起動している時間をアクティブ料金で見込む。縮退を待つ時間、処理中の通信も含む。40時間はレプリカの合計稼働時間で、利用者の操作時間とは異なる。0台の間はCPU・メモリの課金がない。
 - 1秒あたりの単価は丸め誤差を避けるため米ドル建てで計算し、公開単価の円換算比率相当の1ドル159.095円を使用。CPUは1 vCPU秒あたり0.000024ドル、メモリは1 GiB秒あたり0.000003ドル。現在のサイズなら **1時間あたり約8.59円**。CPUとメモリの月間無料枠が全量残っていればこのサイズで100時間分相当。月200万件を超えるHTTPリクエスト等は別途。
 - 転送量、ロードバランサー・Private Linkの処理量、DNS照会、超過バックアップ、ACRの追加ストレージ、既存の社内ゲートウェイや外部ツールは利用量に応じて加算。モデル以外に別の有料機能を有効にした場合も再試算する。
 
 ## ハヤトの利用料を加算する場合
 
-モデルは既存の外部サービスで利用するため、Vivant専用リソースグループの費用集計と分けて確認する。[このBicep](foundry.bicep)にはHosted Agentのバージョン登録やモデル配備は含まれていない。以下は接続後に発生する利用例。
+モデルは既存の外部サービスで利用するため、Vivant専用リソースグループの費用集計と分けて確認する。[このBicep](modules/services/foundry.bicep)にはHosted Agentのバージョン登録やモデル配備は含まれていない。以下は接続後に発生する利用例。
 
 | 対象 | ひと月の利用例 | 追加額 |
 |---|---|---:|

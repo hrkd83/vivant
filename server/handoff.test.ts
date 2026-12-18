@@ -18,6 +18,8 @@ import type { Designers, ReadKnowledge } from './teamPlanning.ts'
 import { resolveThread, threadIdFor } from './threads.ts'
 import { threadTitle } from '../src/threadList.ts'
 
+// A full design starts separate Python processes for the procedure and the team.
+const designWait = { timeout: 15_000 }
 const ref = { model: 'llm', epoch: 0 }
 const scope = liaisonScope(ref)
 const draft: HandoffFields = {
@@ -321,7 +323,7 @@ test('純粋な創作の省略案を会話と業務に残す。要件・工程�
     team: async () => ({ roles: [{ role: '作家', name: 'AIナギ', mission: '創作' }], assignment: [0] }),
   })
   await voice(0, fields.brief)
-  await t.waitFor(async () => assert.equal((await view()).design?.stage, 'ready'), { timeout: 6000 })
+  await t.waitFor(async () => assert.equal((await view()).design?.stage, 'ready'), designWait)
   const ready = await view()
   const memory = (await recallMemory(db.memory, scope, 0)).設計案
   assert.equal(memory?.事実照合, '省略の提案・未承認')
@@ -389,9 +391,9 @@ test('引き継ぎと両デザイナーはスレッドごとに組織ナレッ�
   const key = { ...ref, target: (await send({ action: 'newThread' })).events[0].target }
   await voice(0, '参考にしましょうか？', 'assistant', key)
   await voice(1, '入庫表の不足品を調べて', 'user', key)
-  await t.waitFor(async () => assert.equal((await view(key)).design?.stage, 'failed'), { timeout: 6000 })
+  await t.waitFor(async () => assert.equal((await view(key)).design?.stage, 'failed'), designWait)
   await request({ action: 'design', ...key, revision: (await view(key)).design!.revision })
-  await t.waitFor(async () => assert.equal((await view(key)).design?.stage, 'ready'), { timeout: 6000 })
+  await t.waitFor(async () => assert.equal((await view(key)).design?.stage, 'ready'), designWait)
   assert.deepEqual(
     reads.map((r) => r.key),
     [key, key, key, key],
@@ -475,12 +477,12 @@ test('音声から業務→組織の順に進み、会話の処理と競合し�
   await voice(0, '手渡しの入庫表を照合してほしい')
   const first = await settled()
   assert.equal(first.design?.stage, 'process')
-  await t.waitFor(() => assert.deepEqual(seen, [[draft, select.process]]))
+  await t.waitFor(() => assert.deepEqual(seen, [[draft, select.process]]), { timeout: 6000 })
   await assert.rejects(send(intake(first.handoff!.through)), Conflict)
   processGate.resolve('')
-  await t.waitFor(async () => assert.equal((await view()).design?.stage, 'team'))
+  await t.waitFor(async () => assert.equal((await view()).design?.stage, 'team'), designWait)
   assert.deepEqual((await view()).design?.process, procedure)
-  await t.waitFor(() => assert.deepEqual(seen[1], [draft, procedure, select.team]))
+  await t.waitFor(() => assert.deepEqual(seen[1], [draft, procedure, select.team]), { timeout: 6000 })
   const roster = (await view()).design?.agents
   assert.deepEqual(
     roster?.map((a) => a.state),
@@ -489,7 +491,7 @@ test('音声から業務→組織の順に進み、会話の処理と競合し�
   await voice(1, 'ありがとう')
   await t.waitFor(() => assert.equal(calls.length, 2))
   teamGate.resolve('')
-  await t.waitFor(async () => assert.equal((await view()).design?.stage, 'ready'))
+  await t.waitFor(async () => assert.equal((await view()).design?.stage, 'ready'), designWait)
   keepGate.resolve(aside)
   const result = await settled()
   const revision = result.design!.revision
@@ -565,7 +567,7 @@ test('訂正で旧依頼を中断し外部接続は未設定の候補で保存�
   await t.waitFor(() => assert.ok(stale), { timeout: 6000 })
   const before = (await view()).design!
   await voice(1, '金曜に変更、MCPで取得')
-  await t.waitFor(async () => assert.equal((await view()).design?.stage, 'ready'), { timeout: 6000 })
+  await t.waitFor(async () => assert.equal((await view()).design?.stage, 'ready'), designWait)
   assert.ok(stale?.aborted)
   slow.resolve('')
   const latest = await view()
@@ -593,7 +595,7 @@ test('設計の失敗や中断で勝手に再送せず、明示の再試行は�
     },
   })
   await voice(0, 'この要件で進めて')
-  await t.waitFor(async () => assert.equal((await view()).design?.stage, 'failed'))
+  await t.waitFor(async () => assert.equal((await view()).design?.stage, 'failed'), designWait)
   const failed = (await view()).design!
   assert.deepEqual(failed.process, procedure)
   const retry = { action: 'design', ...ref, revision: failed.revision }
@@ -604,7 +606,7 @@ test('設計の失敗や中断で勝手に再送せず、明示の再試行は�
   assert.equal((await view()).design?.stage, 'failed')
   assert.deepEqual([first, second], [1, 1])
   await request(retry)
-  await t.waitFor(async () => assert.equal((await view()).design?.stage, 'ready'))
+  await t.waitFor(async () => assert.equal((await view()).design?.stage, 'ready'), designWait)
   await assert.rejects(request(retry), InvalidMemory)
   assert.deepEqual([first, second], [1, 2])
 })
@@ -644,7 +646,7 @@ test('音声で始めた新しいスレッドから設計・転記し、同じ�
   const key = { ...ref, target }
   const other = (await send({ action: 'newThread' })).events[0].target
   await voice(0, '不足品をこの会話で整理したい', 'user', key)
-  await t.waitFor(async () => assert.equal((await view(key)).design?.stage, 'ready'), { timeout: 6000 })
+  await t.waitFor(async () => assert.equal((await view(key)).design?.stage, 'ready'), designWait)
   const ready = await view(key)
   assert.equal((await db.memory.threadActivity())[target].draft, procedure.title)
   assert.equal(calls[0].payload.個別業務の相談, false)

@@ -7,7 +7,7 @@ import { hostedPosts } from './headquarters.ts'
 const target = {
   employeeId: crypto.randomUUID(),
   revision: 4,
-  endpoint: 'https://fd-vivant-test-abcdefghijklm.services.ai.azure.com/api/projects/prj-vivant-test',
+  endpoint: 'https://fd-test-vivant-abcdefghijklm.services.ai.azure.com/api/projects/prj-test-vivant',
   imageDigest: 'sha256:' + '9'.repeat(64),
   tenantId: crypto.randomUUID(),
   subscriptionId: crypto.randomUUID(),
@@ -58,7 +58,7 @@ function fixture(present = true, config = { plan, objectId }) {
   }
   const registry = {
     id: plan.registryId,
-    properties: { loginServer: 'acrvivanttestabcdefghijklm.azurecr.io' },
+    properties: { loginServer: 'acrtestvivantabcdefghijklm.azurecr.io' },
   }
   const account = { id: target.subscriptionId, tenantId: target.tenantId, environmentName: 'AzureCloud' }
   const io = {
@@ -142,14 +142,14 @@ test('配備計画はオフライン。対象外のFoundryや未確認の変更�
   assert.deepEqual(plan.definition.protocol_versions, [{ protocol: 'invocations_ws', version: '2.0.0' }])
   assert.equal(
     plan.definition.container_configuration.image,
-    'acrvivanttestabcdefghijklm.azurecr.io/hayato@' + target.imageDigest,
+    'acrtestvivantabcdefghijklm.azurecr.io/hayato@' + target.imageDigest,
   )
   assert.equal(plan.definition.environment_variables.VIVANT_EMPLOYEE_ID, target.employeeId)
   assert.equal(plan.definition.environment_variables.VIVANT_DEFINITION_REVISION, '4')
   assert.ok(!Object.hasOwn(plan, 'role'))
   assert.ok(!Object.hasOwn(plan.definition.environment_variables, 'VIVANT_SPECIALIST_ROLE'))
   for (const variant of [
-    { endpoint: target.endpoint.replace('fd-vivant-test', 'fd-vivant-dev') },
+    { endpoint: target.endpoint.replace('fd-test-vivant', 'fd-dev-vivant') },
     { endpoint: target.endpoint.replace('services.ai.azure.com', 'other.invalid') },
     { endpoint: target.endpoint + '?a=1' },
     { revision: 0 },

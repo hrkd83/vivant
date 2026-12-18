@@ -1,5 +1,6 @@
 // Real, paid validation on invented inputs only. No changes to the user's ledger.
 // --models checks the routing and inference APIs. --board runs the actual lifecycle.
+import { localPaths } from '../server/localPaths.ts'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import {
@@ -43,7 +44,7 @@ if (
   throw Error(
     '有料の実モデル検証です。--real の後に --classification、--workflow、--media、--models、--selection、--images、--speech または --board を指定してください。',
   )
-const raw = await readFile(new URL('../.data/ai.json', import.meta.url), 'utf8')
+const raw = await readFile(localPaths().aiConfig, 'utf8')
 const key = await readLocalFoundryKey(raw)
 process.env.VIVANT_RUNTIME = 'local-container'
 process.env.VIVANT_AI_CONFIG = ''

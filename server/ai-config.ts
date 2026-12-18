@@ -1,4 +1,5 @@
 import { serviceOperations } from './azureServices.ts'
+import { localPaths } from './localPaths.ts'
 import { paths as pluginPaths } from './pluginRoute.ts'
 import {
   customRoute,
@@ -203,9 +204,10 @@ export function initAIConfig() {
   }
   check(!profile && !process.env.CONTAINER_APP_NAME)
   if (path === '') return
+  const source = path ?? localPaths().aiConfig
   let raw: string
   try {
-    raw = fs.readFileSync(path ?? new URL('../.data/ai.json', import.meta.url), 'utf8')
+    raw = fs.readFileSync(source, 'utf8')
   } catch (error) {
     if (path === undefined && (error as NodeJS.ErrnoException).code === 'ENOENT') return
     throw new Error('AI 接続設定ファイルを読み取れません。')

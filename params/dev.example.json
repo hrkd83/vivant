@@ -1,0 +1,33 @@
+{
+  "$schema": "./params.schema.json",
+  "$comment": "公開用の架空例です。配備先の値は .local/<環境名>/params.local.json に設定してください。秘密値は記入しません。",
+  "schemaVersion": 1,
+  "configFile": "../infra/config/dev.json",
+  "phase": "foundation",
+  "productName": "vivant",
+  "environmentName": "dev",
+  "subscriptionId": "00000000-0000-0000-0000-000000000000",
+  "tenantId": "00000000-0000-0000-0000-000000000000",
+  "location": "japaneast",
+  "installationId": "example-dev",
+  "network": {
+    "addressSpaces": [
+      "10.80.0.0/16"
+    ],
+    "subnetPrefixes": {
+      "agents": "10.80.0.0/20",
+      "containers": "10.80.16.0/23",
+      "postgres": "10.80.18.0/24",
+      "endpoints": "10.80.19.0/24"
+    }
+  },
+  "adminGroupObjectId": "00000000-0000-0000-0000-000000000000",
+  "adminGroupName": "example-vivant-db-admins",
+  "imageDigest": "",
+  "operatorObjectId": "",
+  "allowedIPv4": "",
+  "loginClientId": "",
+  "modelProfile": {},
+  "hayatoBinding": {},
+  "specialistBindings": []
+}

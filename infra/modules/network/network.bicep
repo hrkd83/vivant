@@ -1,15 +1,32 @@
 targetScope = 'resourceGroup'
 
-param environment 'dev' | 'test'
+@minLength(3)
+@maxLength(17)
+param prefix string
 @minLength(13)
 @maxLength(13)
 param suffix string
 
-@description('他の接続先と重複しないRFC 1918 IPv4ネットワーク。/19以上の広さが必要。例 10.80.0.0/16')
-param networkPrefix string
+@export()
+@sealed()
+type NetworkConfiguration = {
+  @minLength(1)
+  @maxLength(1)
+  addressSpaces: string[]
+  @sealed()
+  subnetPrefixes: {
+    agents: string
+    containers: string
+    postgres: string
+    endpoints: string
+  }
+}
 
-var networkName = resourceGroup().name == 'rg-vivant-${environment}-${suffix}'
-  ? 'vnet-vivant-${environment}-${suffix}'
+param config NetworkConfiguration
+
+var networkPrefix = config.addressSpaces[0]
+var networkName = resourceGroup().name == 'rg-${prefix}-svc'
+  ? 'vnet-${prefix}-${suffix}'
   : fail('Vivant専用のリソースグループと一致しません。')
 
 var cidr = parseCidr(networkPrefix)
@@ -18,7 +35,7 @@ var private10 = startsWith(cidr.network, '10.') && cidr.cidr >= 8
 var private192 = startsWith(cidr.network, '192.168.') && cidr.cidr >= 16
 var private172 = startsWith(cidr.network, '172.') && cidr.cidr >= 12 && int(split(cidr.network, '.')[1]) >= 16 && int(split(cidr.broadcast, '.')[1]) < 30
 var isPrivate = private10 || private192 || private172
-var prefix = isPrivate && cidr.cidr <= 19 && networkPrefix == '${cidr.network}/${cidr.cidr}'
+var vnetCidr = isPrivate && cidr.cidr <= 19 && networkPrefix == '${cidr.network}/${cidr.cidr}'
   ? networkPrefix
   : fail('予約範囲と重複せず、/19以上の広さがあるプライベートIPv4ネットワークを指定してください。')
 
@@ -27,20 +44,19 @@ var appSubnet = 'snet-apps'
 var dbSubnet = 'snet-postgres'
 var endpointSubnet = 'snet-endpoints'
 
-// The /20 occupies the first 16 /24 blocks. The app /23 uses blocks 16 and 17.
 @onlyIfNotExists()
 resource vnet 'Microsoft.Network/virtualNetworks@2024-05-01' = {
   name: networkName
   location: resourceGroup().location
   properties: {
     addressSpace: {
-      addressPrefixes: [prefix]
+      addressPrefixes: [vnetCidr]
     }
     subnets: [
       {
         name: agentSubnet
         properties: {
-          addressPrefix: cidrSubnet(prefix, 20, 0)
+          addressPrefix: config.subnetPrefixes.agents
           delegations: [
             {
               name: 'foundry-agents'
@@ -52,7 +68,7 @@ resource vnet 'Microsoft.Network/virtualNetworks@2024-05-01' = {
       {
         name: appSubnet
         properties: {
-          addressPrefix: cidrSubnet(prefix, 23, 8)
+          addressPrefix: config.subnetPrefixes.containers
           delegations: [
             {
               name: 'container-apps'
@@ -64,7 +80,7 @@ resource vnet 'Microsoft.Network/virtualNetworks@2024-05-01' = {
       {
         name: dbSubnet
         properties: {
-          addressPrefix: cidrSubnet(prefix, 24, 18)
+          addressPrefix: config.subnetPrefixes.postgres
           delegations: [
             {
               name: 'postgres'
@@ -76,7 +92,7 @@ resource vnet 'Microsoft.Network/virtualNetworks@2024-05-01' = {
       {
         name: endpointSubnet
         properties: {
-          addressPrefix: cidrSubnet(prefix, 24, 19)
+          addressPrefix: config.subnetPrefixes.endpoints
           privateEndpointNetworkPolicies: 'Disabled'
         }
       }
