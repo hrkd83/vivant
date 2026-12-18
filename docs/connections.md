@@ -29,9 +29,9 @@ Vivant は社内で利用を許可されたモデルや情報源を呼び出し�
 
 以下は `AZURE_ENV_NAME` を指定しない場合の既定の環境名 `dev` を使います。別の環境ではパスの `dev` を環境名に読み替えてください。旧版を利用していた場合は、起動前に[接続設定・台帳・暗号鍵の移行](local-guide.md#migration)を確認してください。
 
-Macで直接起動する場合は、Vivant のルートにある `.local/dev/secrets/ai.json` をサーバー起動時に読み取ります。ファイルはGit管理外です。別の場所に置く場合は `VIVANT_AI_CONFIG` にファイルの絶対パスを指定します。空文字を指定するとファイルの読み取りを無効にできます。変更後はサーバーを再起動してください。ポート4318の単体試験環境は使用しません。
+Node.jsで直接起動する場合は、Vivant のルートにある `.local/dev/secrets/ai.json` をサーバー起動時に読み取ります。ファイルはGit管理外です。別の場所に置く場合は `VIVANT_AI_CONFIG` にファイルの絶対パスを指定します。空文字を指定するとファイルの読み取りを無効にできます。変更後はサーバーを再起動してください。ポート4318の単体試験環境は使用しません。
 
-[ローカルのコンテナ版](../infra/local/README.md)では、`pnpm container:foundry` の実行時にMac側で `.local/dev/secrets/ai.json` を読み、同一Foundryのキーを1回取得します。この起動方法には、テキスト・音声の両方に共通の `resource` と `keyResourceGroup`、および[組織情報の送信許可](#organization-knowledge)が必要です。以下の例はMacでの直接起動用です。
+[ローカルのコンテナ版](../infra/local/README.md)では、`pnpm container:foundry` の実行時に実行端末で `.local/dev/secrets/ai.json` を読み、同一Foundryのキーを1回取得します。この起動方法には、テキスト・音声の両方に共通の `resource` と `keyResourceGroup`、および[組織情報の送信許可](#organization-knowledge)が必要です。以下の例はNode.jsでの直接起動用です。
 
 単体試験ではテキストに `gpt-6-luna`、音声に `gpt-live-1` を想定します。以下は架空の設定例です。`resource` にはリソース名、`deployment` には実際のデプロイ名を入れます。テキスト相談だけなら音声設定を、試聴だけならテキスト設定を省略できます。マイク通話には両方の接続と[送信先の許可](#organization-knowledge)が必要です。キーやトークンの値をファイルに書かないでください。
 
@@ -50,7 +50,7 @@ Macで直接起動する場合は、Vivant のルートにある `.local/dev/sec
 ```
 
 - **認証**　サーバーを動かすユーザーが Azure CLI にログインし、対象リソースの推論権限を持つことを確認します。通常は呼び出しごとに Microsoft Entra のトークンを取得します。テキストは [Responses API](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/responses)、音声は [GPT-Live の WebRTC](https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/gpt-live-webrtc) を使います。
-- **キーを使う単体試験**　キー取得の許可がある場合だけ、該当する `text` または `voice` に `"keyResourceGroup": "example-group"` を追加します。Macで直接起動すると Azure CLI がそのリソースのキーを毎回取得し、同じリソースの `https://<resource>.openai.azure.com` にだけ送ります。認証に失敗しても別の方式には切り替えません。
+- **キーを使う単体試験**　キー取得の許可がある場合だけ、該当する `text` または `voice` に `"keyResourceGroup": "example-group"` を追加します。Node.jsで直接起動すると Azure CLI がそのリソースのキーを毎回取得し、同じリソースの `https://<resource>.openai.azure.com` にだけ送ります。認証に失敗しても別の方式には切り替えません。
 - **モデルの選択**　`text` の接続IDは `vivant-text` です。初期値は連絡官・設計・実行で共通です。別のLLMを下記の `VIVANT_ENDPOINTS` に登録した場合、最上位に `"defaults": {"secretary":"vivant-text","design":"writer","execution":"writer"}` を追加して用途別の初期値を選べます。設定名の `secretary` は連絡官を指します。承認された業務の実行モデルは、下記の自動選定が有効な場合、工程ごとに決まります。
 
 

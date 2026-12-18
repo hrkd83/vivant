@@ -107,7 +107,7 @@ az deployment sub what-if --subscription $settings.subscriptionId --location $se
 
 ### 2. DBを初期化し、非公開で本体を配置する　`phase=application`
 
-1. 試作VNetへ到達できる管理端末を別途確保し、[初期設定手順](postgres.md)に従って [postgres.sql](postgres.sql) を適用します。使うのは出力 `appPrincipalId` です。DBには空の台帳を作ります。手元のMacからの接続経路やSQLの実行環境はBicepでは作成しません。
+1. 試作VNetへ到達できる管理端末を別途確保し、[初期設定手順](postgres.md)に従って [postgres.sql](postgres.sql) を適用します。使うのは出力 `appPrincipalId` です。DBには空の台帳を作ります。作業端末からの接続経路やSQLの実行環境はBicepでは作成しません。
 2. ビルド済みのイメージを専用ACRの `vivant` に登録します。出力された `sha256:` と小文字16進数64桁を `imageDigest` に指定します。ビルド・登録権限と実行時の取得権限は分けます。
 3. [シングルテナントのWebアプリを登録](https://learn.microsoft.com/en-us/azure/container-apps/authentication-entra)し、出力 `loginRedirectUri` を登録します。`loginClientId` はこのアプリ用です。セキュアパラメーター `loginClientSecret` は配備時のみ環境変数 `VIVANT_LOGIN_CLIENT_SECRET` から渡します。秘密値は安全な入力経路から渡し、リポジトリ、コマンド履歴、出力に残しません。`operatorObjectId` は試用者本人のオブジェクトID、`allowedIPv4` は試用者の送信元IPv4を1件、CIDRなしで指定します。
 4. 初回は `modelProfile` と `hayatoBinding` は両方とも既定の `{}` を使います。最小レプリカが0なので、最初のアクセスまで起動しない場合があります。リビジョン、DB専用ロール、名前解決、[組み込み認証](https://learn.microsoft.com/en-us/azure/container-apps/authentication)の有効化、テナント・試用者制限、外部アクセスが無効であることを確認します。[アプリ](../server/azure.ts)は認証済み利用者ID、Hostと更新リクエストのOriginも照合します。DB接続は[マネージドID](https://learn.microsoft.com/en-us/azure/container-apps/managed-identity)と証明書検証付きTLSを使い、接続失敗時は起動を中止します。

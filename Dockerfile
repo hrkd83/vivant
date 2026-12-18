@@ -26,12 +26,16 @@ WORKDIR /app
 FROM python-base AS maf
 COPY --from=ghcr.io/astral-sh/uv:0.11.21 /uv /usr/local/bin/uv
 COPY agents/pyproject.toml agents/uv.lock ./agents/
-RUN UV_PROJECT_ENVIRONMENT=/app/.tools/maf uv sync --project agents \
+RUN --mount=type=secret,id=build_ca \
+    if [ -f /run/secrets/build_ca ]; then export SSL_CERT_FILE=/run/secrets/build_ca; fi && \
+    UV_PROJECT_ENVIRONMENT=/app/.tools/maf uv sync --project agents \
     --python /usr/local/bin/python3.13 --no-python-downloads --locked \
     --no-dev --no-install-project --no-build --no-cache
 
 FROM maf AS hosted-deps
-RUN UV_PROJECT_ENVIRONMENT=/app/.tools/maf uv sync --project agents \
+RUN --mount=type=secret,id=build_ca \
+    if [ -f /run/secrets/build_ca ]; then export SSL_CERT_FILE=/run/secrets/build_ca; fi && \
+    UV_PROJECT_ENVIRONMENT=/app/.tools/maf uv sync --project agents \
     --python /usr/local/bin/python3.13 --no-python-downloads --locked \
     --extra hosted --no-dev --no-install-project --no-build --no-cache
 

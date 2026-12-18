@@ -25,7 +25,7 @@ Vivantは、**繰り返し発生する仕事をAIのチームに引き継ぎ、�
 
 ## ローカルで試す
 
-Linux amd64のコンテナを実行できるDockerとDocker Composeを用意します。ローカル版は1人用で、ログイン機能や利用者ごとの権限制御はありません。**外部に公開せず、架空の資料で試してください。**
+[環境別の準備](infra/local/README.md#requirements)を確認し、Linux amd64のコンテナを実行できるDockerとComposeを用意します。Windows、macOS、Linuxで起動コマンドは共通です。ローカル版は1人用で、ログイン機能や利用者ごとの権限制御はありません。**外部に公開せず、架空の資料で試してください。**
 
 ```sh
 git clone https://github.com/hrkd83/vivant.git
@@ -72,7 +72,7 @@ docker compose up --build -d --wait
 | `.local/<environment>/` | 環境固有の入力は `params.local.json`、秘密情報は `secrets/`、状態は `state/`、生成した入力は `generated/`、検証記録は `evidence/` に保存します。 |
 | `.azure/` | Azure Developer CLI（azd）が管理する環境設定と配備出力 |
 
-[開発環境の準備](docs/local-guide.md#macで直接起動する)の後、`pnpm build` と `pnpm test` で本体を検証します。`pnpm infra:check` はBicep CLIでAzure構成をローカル検査します。
+[開発環境の準備](docs/local-guide.md#native)の後、`pnpm build` と `pnpm test` で本体を検証します。`pnpm infra:check` はBicep CLIでAzure構成をローカル検査します。
 
 任意の委託業務の定時実行、外部システムの更新・自動配信、停止後の自動復旧は今後の開発項目です。[現行仕様](docs/platform.md) · [検証記録](WORKPLAN.md) · [技術設計](docs/architecture.md)
 

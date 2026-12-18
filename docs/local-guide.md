@@ -8,15 +8,19 @@
 
 ### Docker Composeを使う
 
-Windowsでは、WSL上のLinuxにDocker EngineとComposeがあれば、そこから同じ手順を実行できます。事前に `docker info` と `docker compose version` で接続を確かめ、イメージを保存する物理ドライブの空き容量を確認してください。WindowsでNode.jsを直接起動した場合、Unixの所有者と権限を確認するローカル鍵の保管機能は利用できません。
+[環境別の準備と共通の起動手順](../infra/local/README.md#requirements)で、Dockerの接続先と保存先の空き容量を確認してください。Windows、macOS、Linuxのいずれも、Dockerを使えるターミナルから起動します。
 
 Linux amd64イメージを実行できる環境で、リポジトリのルートから `docker compose up --build -d --wait` を実行します。[初期設定](http://127.0.0.1:4317/#setup)で接続を登録するまでは外部モデルを使いません。台帳は専用のPostgreSQL 17に保存します。
 
 [コンテナの起動・停止と再開](../infra/local/README.md)では、既存のFoundry接続を使う場合と、本部メンバーを別コンテナで実行する場合も説明しています。
 
-### Macで直接起動する
+<a id="native"></a>
 
-Node.js 24.12.0以降、pnpm、uvを用意します。初回と `agents/uv.lock` の更新後は `pnpm agents:setup` でPython 3.13と依存パッケージを `.tools/maf` に準備します。
+### Node.jsで直接起動する
+
+macOSやLinux（WSL 2を含む）のPOSIXシェルで実行します。Node.js 24.12.0以降、pnpm、uvを用意します。初回と `agents/uv.lock` の更新後は `pnpm agents:setup` でPython 3.13と依存パッケージを `.tools/maf` に準備します。
+
+Windowsのネイティブ環境では、Unixのファイル権限を使うローカル鍵の保管機能が利用できません。画面からAPIキーを登録する場合はDocker ComposeまたはWSLを使ってください。OSを切り替える場合は、`node_modules` と `.tools/maf` を環境ごとに用意します。
 
 ~~~sh
 pnpm install --frozen-lockfile

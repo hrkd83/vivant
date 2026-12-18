@@ -1,4 +1,4 @@
-// Run on the Mac, never in the image. The only credential transfer is a
+// Run on the local Docker host, never in the image. The only credential transfer is a
 // stdin pipe to a local container. Do not put the key in arguments or env.
 import { localPaths } from '../server/localPaths.ts'
 import { execFileSync } from 'node:child_process'
