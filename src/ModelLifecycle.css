@@ -1,0 +1,123 @@
+.model-alert {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  align-items: center;
+  margin-bottom: var(--gap);
+  border: 1px solid #664631;
+  background: linear-gradient(110deg, #302520, #161d2e 72%);
+  color: #ffd39b;
+  border-radius: 12px;
+  padding: 12px var(--inset);
+}
+.model-alert:hover {
+  border-color: #d0965f;
+}
+.model-alert > span {
+  color: #cfdbef;
+  font-size: 13px;
+}
+.model-alert .model-alert-link {
+  display: flex;
+  align-items: center;
+  margin-left: auto;
+  color: var(--link);
+  font-weight: 600;
+}
+.model-lifecycle h2 svg {
+  color: #ffbc66;
+}
+.model-lifecycle .model-notice {
+  display: grid;
+  grid-template-columns: minmax(220px, 25%) 1fr;
+  gap: 8px 24px;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  margin-top: 16px;
+}
+.model-lifecycle time {
+  color: #afc2de;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
+.model-lifecycle [data-stage] {
+  display: inline-block;
+  background: #443321;
+  color: #ffd390;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 2px 9px;
+  border-radius: 6px;
+  margin: 0 10px 4px 0;
+}
+.model-lifecycle [data-stage='pending'] {
+  color: #b1ceff;
+  background: #1e3556;
+}
+.model-lifecycle [data-stage='applied'] {
+  color: #8eedd4;
+  background: #12363c;
+}
+.model-lifecycle [data-stage='failed'] {
+  color: #ffa99a;
+  background: #442938;
+}
+.model-lifecycle p {
+  margin-top: 6px;
+  font-size: 13px;
+}
+.model-lifecycle details:not(:first-child) {
+  margin-top: 16px;
+}
+.model-review-log:first-child {
+  padding: 0;
+  border: 0;
+}
+.model-review-log > summary svg {
+  vertical-align: middle;
+  margin-inline: 4px;
+}
+.model-review-log .model-review {
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #0b1628;
+}
+.model-review time {
+  display: inline-block;
+  margin-inline-start: 12px;
+  font-weight: 400;
+}
+.model-review .model-pair {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  color: var(--ink);
+}
+.model-review dl {
+  font-size: 13px;
+}
+.model-review dl > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-top: 8px;
+}
+.model-review dt {
+  min-width: 12em;
+}
+.model-review dd {
+  flex: 1 1 min(100%, 320px);
+  color: #b0bfd8;
+  margin: 0;
+}
+@media (max-width: 720px) {
+  .model-lifecycle .model-notice {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .model-review time {
+    display: block;
+    margin: 0;
+  }
+}

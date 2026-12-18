@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Vivant ｜ 経営コックピット</title>
+<style>
+:root{color-scheme:dark;--bg:#0a111c;--surface:#111e2e;--line:#28384c;--fg:#f2f6fc;--muted:#a6b8cd;--mint:#6ce5c3;--amber:#ffc780;--blue:#91baff;--violet:#b9a5ff;--p:clamp(15px,1.7vw,24px);--g:16px}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.55 system-ui,"Hiragino Sans","Yu Gothic",sans-serif;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
+h1,h2,h3,p{margin:0}h1{font-size:21px;letter-spacing:.02em}h2{font-size:17px}h3{font-size:15px}
+button,a{font:inherit;cursor:pointer;text-decoration:none;color:inherit;transition:background-color .18s,color .18s,border-color .18s}
+button{background:none;border:0;padding:0;text-align:left}
+button:focus-visible,a:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+small,.sub{color:var(--muted);font-size:12px}
+.page{max-width:1480px;margin:auto;padding-inline:clamp(18px,3vw,48px)}
+.flex,.between,.brand,.tag,.ghost,.mainBtn,.question,.context{display:flex;align-items:center;gap:10px}
+.between{justify-content:space-between}
+header{border-bottom:1px solid var(--line);background:#0d1724}
+header .page{height:66px}
+.brand{font-size:24px;font-weight:700;letter-spacing:-.8px;gap:8px}
+.brand svg{width:27px}
+.divider{height:21px;width:1px;background:#334256;margin-inline:11px}
+.tag{border:1px solid #3b4d63;border-radius:5px;color:#c4d4e5;font-size:11px;padding:2px 7px;gap:6px;white-space:nowrap}
+.icon{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none;vertical-align:middle}
+.ghost{color:#cddef0;border:1px solid #34475e;padding:7px 12px;border-radius:7px;font-size:13px;white-space:nowrap}
+.ghost:hover,.question:hover{background:#203549;border-color:#59718c}
+main.page{padding-block:20px}
+.panel,.metric,dialog{background:var(--surface);border:1px solid var(--line);border-radius:14px}
+.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--g)}
+.metric{padding:14px var(--p) 15px;position:relative;isolation:isolate;display:grid;gap:1px;width:100%;overflow:hidden}
+.metric:hover{background-color:#17283b;border-color:#435971}
+.metric .label{font-weight:500;color:#c6d3e5;font-size:13px}
+.metric .number{font-size:clamp(28px,2.4vw,36px);font-weight:640;line-height:1.26;letter-spacing:-1px;margin:3px 0}
+.number span{font-size:16px;margin-left:4px;letter-spacing:0;font-weight:500}
+.metric .icon{width:15px;height:15px;color:var(--muted)}
+.metric .plot{width:34%;position:absolute;right:6%;top:32%;height:40%;z-index:-1}
+.columns{display:grid;grid-template-columns:minmax(0,2.18fr) minmax(295px,1fr);gap:var(--g);margin-top:var(--g)}
+.operations{padding:0 var(--p);display:grid;grid-template-rows:auto 1fr 1fr}
+.head{min-height:57px;border-bottom:1px solid var(--line)}
+.unit{width:100%;display:flex;flex-direction:column;justify-content:center;gap:12px;min-height:131px;padding-block:13px}
+.unit+.unit{border-top:1px solid var(--line)}
+.context{color:var(--muted);font-size:12px;gap:7px}
+.marker{width:7px;height:7px;border-radius:50%;background:var(--mint);box-shadow:0 0 0 4px #6ce5c312;display:inline-block;margin:0 4px}
+.badge{display:grid;place-items:center;width:33px;height:33px;border:1px solid #31517d;background:#192f4b;color:var(--blue);border-radius:9px}
+.sec .badge{border-color:#39516b;background:#2a2948;color:var(--violet)}
+.action{color:var(--blue);font-size:13px;font-weight:550;display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.action:hover{color:white;text-decoration:underline}
+.action .icon{width:15px}
+.stages{display:grid;grid-template-columns:repeat(4,1fr);gap:15px}
+.step{display:grid;gap:4px;position:relative;padding:8px 11px;border:1px solid #304157;background:#172638;border-radius:8px;min-height:60px;align-content:center}
+.step:hover{background:#243950;border-color:#6983a3}
+.step+.step:before{content:'';position:absolute;height:1px;background:#566b84;right:100%;width:16px;top:50%}
+.step span{font-size:13px;font-weight:580}
+.step small{display:flex;align-items:center;gap:6px;font-size:11.5px}
+.step small:before{content:'';width:6px;height:6px;border-radius:100%;background:currentColor}
+.done small{color:var(--mint)}
+.check small{color:var(--blue)}
+.wait{border-color:#5a4836;background:#282832}
+.wait small{color:var(--amber)}
+.assistant{display:flex;flex-direction:column;overflow:hidden}
+.photo{position:relative;flex:1;min-height:166px;max-height:315px}
+.photo img{width:100%;height:100%;position:absolute;inset:0;object-fit:cover;object-position:50% 30%}
+.photo:before{content:'';position:absolute;inset:0;z-index:1;background:linear-gradient(0deg,#0c1829ed,transparent 50%)}
+.photo .cap{position:absolute;bottom:10px;left:18px;right:15px;z-index:2}
+.cap h2{font-size:16px}
+.cap small{color:#dfebf7;font-size:11px}
+.brief{padding:12px 18px 16px;display:grid;gap:10px;font-size:13px;line-height:1.7;color:#dce8f5}
+.brief b{color:var(--amber)}
+.mainBtn{display:flex;justify-content:center;border-radius:7px;background:var(--mint);color:#092923;font-weight:650;font-size:13px;padding:9px 14px}
+.mainBtn:hover{background:#96f4dd}
+.inbox{margin-top:var(--g);padding:0 var(--p)}
+.filters{display:flex;align-items:stretch;gap:22px}
+.filters button{font-size:14px;padding:15px 1px 12px;border-bottom:2px solid transparent;display:flex;align-items:center;gap:8px;color:var(--muted)}
+.filters button[aria-pressed=true]{color:var(--fg);font-weight:620;border-color:var(--mint)}
+.filters button:hover{color:var(--fg)}
+.count{background:#223448;font-size:12px;padding:1px 7px;border-radius:6px}
+[aria-pressed=true] .count{color:var(--mint);background:#153c39}
+.line{border-top:1px solid var(--line);display:grid;grid-template-columns:68px 120px minmax(0,1fr) auto;align-items:center;gap:10px;width:100%;padding:12px 0}
+.line:hover{background:#182a3f}
+.line .dept{font-size:12px;color:#bdcde0}
+.line time{font-size:13px;font-weight:600;color:#c6d8e9}
+.line .soon{color:var(--amber)}
+.line .item{font-size:14px;font-weight:530}
+.line .item small{font-weight:400;margin-left:14px}
+footer{margin-top:15px;flex-wrap:wrap;font-size:11.5px;color:var(--muted)}
+footer a:hover{text-decoration:underline}
+dialog{padding:0;width:min(490px,94vw);max-height:88vh;color:inherit;box-shadow:0 30px 100px #0008}
+dialog::backdrop{background:#040a13b8;backdrop-filter:blur(4px)}
+dialog .head{padding:0 20px}
+.close{display:grid;place-items:center;height:34px;width:34px;border-radius:7px}
+.close:hover{background:#23364c}
+.details{padding:20px;line-height:1.8;display:grid;gap:14px;font-size:14px}
+.details p{color:#cfdbeb}
+.details .between{border-bottom:1px solid var(--line);padding-bottom:9px;font-size:13px}
+.details b{white-space:nowrap}
+.details .focus{font-size:21px;color:var(--mint);font-weight:610}
+.question{width:100%;border:1px solid #3c5067;padding:9px 12px;border-radius:8px;font-size:13px;justify-content:space-between}
+.answer{border-left:3px solid var(--mint);padding:10px 14px;background:#172a3b}
+@media(min-width:1100px) and (min-height:880px){main.page{padding-top:25px}.unit{min-height:154px}.line{padding:15px 0}.photo{min-height:205px}.step{padding-block:12px}.metric{padding-block:18px}}
+@media(max-width:1110px){:root{--g:12px}.step{padding-inline:8px}.stages{gap:10px}.step+.step:before{width:11px}.line .item small{display:none}.step small{font-size:11px}.head .context{font-size:11px}.unit h3{font-size:14px}}
+@media(max-width:950px){.columns{grid-template-columns:1fr}.assistant{display:grid;grid-template-columns:minmax(245px,38%) 1fr}.photo{min-height:151px}.brief{align-content:center}.metric .plot{width:29%}.metric small{font-size:11px}}
+@media(max-width:740px){.metrics{grid-template-columns:1fr 1fr}.metric .plot{width:32%}header .page{height:auto;min-height:61px}header .sub,.unit .context{display:none}.unit .context.primary{display:flex}.line{grid-template-columns:49px 1fr auto;gap:6px}.line .dept{display:none}.line .item{font-size:13px}.inbox .head{flex-wrap:wrap;gap:0}.inbox .head>.sub{display:none}.assistant{grid-template-columns:40% 1fr}.cap small{display:none}.brand{font-size:20px}.divider{margin-inline:1px}h1{font-size:16px}}
+@media(max-width:570px){:root{--g:10px;--p:12px}.page{padding-inline:12px}main.page{padding-top:12px}header .ghost{display:none}.brand{font-size:19px}.brand svg{width:21px}.unit{gap:9px}.stages{gap:4px}.step{padding:7px 1px;text-align:center;gap:4px;min-height:56px}.step+.step:before{width:5px}.step span{font-size:12px}.step small{font-size:10px;justify-content:center;gap:3px}.step small:before{display:none}.unit h3{font-size:13px}.badge{height:26px;width:26px}.unit .flex{gap:6px}.unit .context.primary{display:none}.head{min-height:48px}.head h2{font-size:15px}.metric{padding:10px}.metric .plot{height:35%;width:28%;top:35%}.number span{font-size:13px}.metric .number{font-size:25px}.assistant{grid-template-columns:37% 1fr}.photo .cap{left:9px;bottom:8px}.cap h2{font-size:13px}.brief{padding:10px 12px;line-height:1.6;font-size:12px}.mainBtn{padding:8px 10px}.filters{gap:15px}.filters button{gap:5px;font-size:13px}.count{font-size:11px;padding-inline:5px}.line{grid-template-columns:42px minmax(0,1fr) 13px}.line time{font-size:12px}.line .action{font-size:0;gap:0}.line .action .icon{width:14px}.line .item{font-size:12px}.photo{min-height:145px}.photo img{object-position:50% 30%}.details .between{gap:5px;flex-wrap:wrap}}
+</style>
+<link rel="stylesheet" href="assets/organization-views.css">
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0" aria-hidden="true">
+ <symbol id="next" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+ <symbol id="out" viewBox="0 0 24 24"><path d="M5 19 19 5M5 5h14v14"/></symbol>
+ <symbol id="news" viewBox="0 0 24 24"><path d="M20 20H5a3 3 0 0 1-3-3V6h4m0 11V3h16v15a2 2 0 0 1-2 2M10 7h8M10 11h8M10 15h4"/></symbol>
+ <symbol id="shield" viewBox="0 0 24 24"><path d="m12 2 9 4v5q0 7-9 11-9-4-9-11V6zM8.5 12l2.5 2.5 5-5"/></symbol>
+ <symbol id="chat" viewBox="0 0 24 24"><path d="M20 3H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4v3l5-3h7a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2ZM7 9h10M7 13h6"/></symbol>
+ <symbol id="x" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
+</svg>
+<header><div class="page between">
+ <div class="flex"><span class="brand"><svg viewBox="0 0 26 24" aria-hidden="true"><path fill="#61debd" d="M0 1h6l8 15 8-15h4L14 24h-2Z"/><path fill="#83aeff" d="M9 1h9l-4.5 9Z"/></svg>Vivant</span><span class="divider"></span><h1>経営コックピット</h1></div>
+ <div class="flex"><span class="tag">操作デモ</span><span class="sub">2026.12.16　09:00 JST</span><a class="ghost" href="morning-brief.html">朝の判断会議<svg class="icon" aria-hidden="true"><use href="#out"/></svg></a></div>
+</div></header>
+<main class="page">
+ <section class="metrics" id="metrics" aria-label="12月の経営指標と内訳"></section>
+ <div class="columns">
+  <section class="operations panel">
+   <div class="head between"><h2>AI組織の稼働状況</h2>
+    <div id="viewSwitch" role="group" aria-label="AI組織の表示方法">
+     <button data-view="flow" aria-controls="view-flow" aria-pressed="true">業務フロー</button>
+     <button data-view="org" aria-controls="view-org" aria-pressed="false">組織図</button>
+     <button data-view="office" aria-controls="view-office" aria-pressed="false">バーチャルオフィス</button>
+    </div>
+   </div>
+   <div id="view-flow" aria-label="業務フロー">
+    <div id="pr" class="unit"></div>
+    <div id="sec" class="unit sec"></div>
+   </div>
+   <div id="view-org" aria-label="組織図" hidden></div>
+   <div id="view-office" aria-label="バーチャルオフィス" hidden></div>
+  </section>
+  <aside class="assistant panel">
+   <div class="photo"><img src="assets/members/sanada.png" alt="AI生成の架空の秘書の静止画"><div class="cap between"><h2>専属AI秘書</h2><small>静止画デモ</small></div></div>
+   <div class="brief"><p>9時半までに<b>販売管理の調査担当</b>をお決めください。広報は原稿1件の数値を確認中です。</p>
+    <button class="mainBtn" id="ask"><svg class="icon" aria-hidden="true"><use href="#chat"/></svg>秘書に質問する</button>
+   </div>
+  </aside>
+ </div>
+ <section class="inbox panel" aria-label="経営者への報告">
+  <div class="head between"><div class="filters" id="filters" role="group" aria-label="種類で絞り込む"></div><span class="sub" id="sort"></span></div>
+  <div id="items" aria-live="polite"></div>
+ </section>
+ <footer class="between"><span>12月16日 9時時点の架空データです。秘書は静止画と定型回答です。会議で試した操作はこの一覧に反映されません。</span><a href="cockpit.html">営業週報のデモへ →</a></footer>
+</main>
+<dialog id="sheet" aria-labelledby="title"><div class="head between"><h2 id="title"></h2><button class="close" aria-label="閉じる"><svg class="icon" aria-hidden="true"><use href="#x"/></svg></button></div><div class="details" id="details"></div></dialog>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const icon=name=>'<svg class="icon" aria-hidden="true"><use href="#'+name+'"/></svg>';
+const row=(key,value)=>'<div class="between"><span>'+key+'</span><b>'+value+'</b></div>';
+const gotoCase=(id,text)=>'<a class="mainBtn" href="morning-brief.html#'+id+'">'+text+icon('out')+'</a>';
+const focus=text=>'<div class="focus">'+text+'</div>';
+function show(title,body){
+ $('title').textContent=title;$('details').innerHTML=body;
+ if(!$('sheet').open)$('sheet').showModal();
+ $('sheet').scrollTop=0;
+}
+$('sheet').querySelector('.close').onclick=()=>$('sheet').close();
+$('sheet').onclick=e=>{if(e.target===$('sheet'))$('sheet').close()};
+const metrics=[
+ ['AI移管率','50','%','移管済み 2 / 4 工程','#6ce5c3',[0,0,25,25,25,25,25,50,50,50],
+ focus('4工程のうち2工程を移管')+row('ニュース収集','AIに移管済み')+row('記事の候補選定','人が確認中')+row('社内通知の集約','AIに移管済み')+row('事業影響の整理','試運転')+'<p>対象は今回の移管計画に含めた4工程です。原稿の承認と調査担当の決定は、人が決裁を続けます。</p>'],
+ ['削減工数','128','時間','今月の累計','#91baff',[5,12,21,24,48,65,77,81,110,128],
+ focus('今月 128時間を削減')+row('同じ処理量での移管前の工数','216時間')+row('移管後の人の作業時間','88時間')+row('広報部の削減分','72時間')+row('セキュリティ部の削減分','56時間')+'<p>人による確認と手戻りを含む試算です。</p>'],
+ ['AI運用費','28.8','万円','月間予算 100万円','#ffc780',[1,4,10,11,14,16,18,24,25,28.8],
+ focus('利用可能額 68万円')+row('全社の月間上限','100万円')+row('使用確定額','28.8万円')+row('未精算の予約額','3.2万円')+'<h3>確定額の内訳</h3>'+row('広報部 ／ 上限20万円','8.6万円')+row('セキュリティ部 ／ 上限30万円','16.2万円')+row('その他の部門 ／ 上限30万円','0円')+row('試作・検証 ／ 上限15万円','4万円')+'<small>予備費5万円を含みます。試作費は全社の専用枠に一度だけ計上します。</small>'],
+ ['投資対効果','100','%','工数換算による試算','#b9a5ff',[41,35,72,56,60,90,71,88,84,100],
+ focus('工数換算の参考額 57.6万円')+row('削減工数 × 仮の時間単価','128時間 × 4,500円')+row('AI運用費の確定額','28.8万円')+'<p>（57.6万円 − 28.8万円）÷ 28.8万円 ＝ 100%</p><p>削減できた時間を金額に換算した試算です。実際の人件費の減少や売上の増加は未計測です。</p>']
+];
+function plot(i,color,series){
+ const high=Math.max(...series),low=Math.min(...series);
+ const pts=series.map((v,j)=>[2+j*96/(series.length-1),34-28*(v-low)/(high-low)]);
+ const d=pts.map(([x,y],j)=>j===0?'M'+x+' '+y:i===0?'H'+x+'V'+y:'L'+x+' '+y).join(' ');
+ return '<svg class="plot" viewBox="0 0 102 42" aria-hidden="true"><defs><linearGradient id="grad'+i+'" x2="0" y2="1"><stop stop-color="'+color+'" stop-opacity=".23"/><stop offset="1" stop-color="'+color+'" stop-opacity="0"/></linearGradient></defs><path d="'+d+' V42 H2Z" fill="url(#grad'+i+')"/><path d="'+d+'" fill="none" stroke="'+color+'" stroke-linejoin="round" stroke-width="2"/><circle cx="98" cy="'+pts.at(-1)[1]+'" r="2.5" fill="'+color+'"/></svg>';
+}
+metrics.forEach(([label,value,unit,note,color,series,detail],i)=>{
+ const b=document.createElement('button');b.className='metric';
+ b.innerHTML='<div class="between label">'+label+icon('out')+'</div><div class="number">'+value+'<span>'+unit+'</span></div><small>'+note+'</small>'+plot(i,color,series);
+ b.onclick=()=>show(label,detail+'<small>2026年12月16日時点のデモ用数値です。</small>');$('metrics').append(b);
+});
+const departments=[];
+function lane(id,title,subtitle,mark,target,action,steps){
+ departments.push({id,title,subtitle,mark,target,action,steps});
+ const el=$(id);
+ el.innerHTML='<div class="between"><div class="flex"><div class="badge">'+icon(mark)+'</div><h3>'+title+'</h3><span class="context primary">'+subtitle+'</span></div><a class="action" href="morning-brief.html#'+target+'">'+action+icon('next')+'</a></div><div class="stages"></div>';
+ for(const [name,status,cls,text,caseId=target] of steps){
+   const b=document.createElement('button');b.className='step '+cls;
+   b.innerHTML='<span>'+name+'</span><small>'+status+'</small>';
+   b.onclick=()=>show(title+' ／ '+name,'<b>'+status+'</b><p>'+text+'</p>'+gotoCase(caseId,action));
+   el.lastElementChild.append(b);
+ }
+}
+lane('pr','広報部','AIニュース広報','news','nec','原稿を見る',[
+ ['情報収集','3件を収集','done','Google、NEC、テックタッチの公式発表を収集しました。'],
+ ['候補選定','3件を選定','done','読者が具体的に何を試せるかを基準に、人が対象の3件を確認しました。'],
+ ['原稿検査','1件を保留','check','NECの記事で、売上と新規案件起票額の伸び率が混同されています。原典を確認して訂正します。'],
+ ['原稿承認','2件の判断待ち','wait','Googleとテックタッチの記事は承認待ちです。NECの記事は訂正が必要です。承認しても自動で外部に投稿されません。','google']
+]);
+lane('sec','セキュリティ部','社内の脅威可視化','shield','INC-21','案件を見る',[
+ ['通知確認','6件を受信','done','既存の監視製品が出した通知の架空例です。通知数は被害の件数とは異なります。'],
+ ['案件集約','3件に集約','done','販売管理の3件、設計資料の2件、経理端末の1件を、関連する3つの案件にまとめました。'],
+ ['影響確認','3件を確認中','check','事業への影響は未確認です。販売管理に関する通知は受注処理に関わるため、優先して判断します。'],
+ ['担当決定','3件の判断待ち','wait','調査を担当するチームを決めてください。調査を割り当てた後も、解決まで案件を追跡します。']
+]);
+const proposals=()=>show('新規提案 ／ 今週試せるAI',focus('毎週金曜日に、試せる機能を紹介')+'<p>発表済みの機能から、読者がすぐ使えるものだけを選びます。今週の見本は、提供条件を添えた短報です。</p><div class="answer"><b>会議のあと、スマホに何が届く？</b><br>Gemini Liveで通話を終えた後も作業を続けられる機能が順次提供されます。ご自身のアプリで利用可能かを先にご確認ください。</div>'+row('架空の検証例','候補3件から1件を選定')+row('試作費 ／ 月4回の見込み','2,000円 ／ 8,000円')+'<p>読者の反応は未検証です。継続運用と各号の原稿承認は別々に判断します。</p>'+gotoCase('google','元の記事を確認する'));
+const tabs=[
+ ['判断待ち','期限が近い順',[
+ ['09:30','セキュリティ部','販売管理の調査担当を決める','通知3件・事業影響を確認中','INC-21'],
+ ['10:00','セキュリティ部','設計資料の共有範囲を確認する','文書2件','INC-22'],
+ ['10:30','広報部','NECの記事にある「売上4.1倍」を訂正する','原典との不一致','nec'],
+ ['11:00','セキュリティ部','経理端末の点検担当を決める','状態報告の遅延','INC-23'],
+ ['11:30','広報部','Googleの記事を承認する','通話後も続くAIの作業','google'],
+ ['12:00','広報部','テックタッチの記事を承認する','経費申請の転記と添付','techtouch']]],
+ ['新規提案','試作・検証済み',[['08:50','広報部','週次レポート「今週試せるAI」を定例化する','見本と試作費を見る',null]]],
+ ['重要報告','今朝の報告',[['08:23','セキュリティ部','販売管理の同じIDに関する通知を3件受信','被害の有無は未確認','INC-21']]]
+];
+function select(index){
+ Array.from($('filters').children).forEach((el,j)=>el.setAttribute('aria-pressed',j===index?'true':'false'));
+ const [,order,items]=tabs[index];$('sort').textContent=order;$('items').replaceChildren();
+ items.forEach(([time,unit,text,info,id],j)=>{
+  const el=document.createElement(id?'a':'button');el.className='line';
+  if(id)el.href='morning-brief.html#'+id;else el.onclick=proposals;
+  el.innerHTML='<time class="'+(j===0&&index===0?'soon':'')+'">'+time+'</time><span class="dept">'+unit+'</span><span class="item">'+text+'<small>'+info+'</small></span><span class="action">'+(id?'確認する':'提案を見る')+icon('next')+'</span>';
+  $('items').append(el);
+ });
+}
+tabs.forEach(([name,,items],i)=>{
+ const b=document.createElement('button');b.innerHTML=name+'<span class="count">'+items.length+'</span>';
+ b.onclick=()=>select(i);$('filters').append(b);
+});
+select(0);
+const answers=[
+ ['今朝、何から判断すればいい？','9時半までに販売管理の調査担当を決めてください。同じIDへの通知が3件あり、受注処理への影響はまだ分かっていません。',gotoCase('INC-21','担当を決める')],
+ ['広報の記事が止まっている理由は？','NECの原稿にある「4.1倍」は伸び率の比較です。売上の倍率として書かれているため、原典を確認してから修正してください。',gotoCase('nec','原稿を確認する')],
+ ['新しい提案を教えて','広報部が「今週試せるAI」を試作しました。読者がすぐ使える機能を毎週紹介する案です。','<button class="mainBtn" id="proposal">見本と費用を見る</button>']
+];
+$('ask').onclick=()=>{
+ show('専属AI秘書に質問する','<small>質問を選ぶと定型の回答が表示されます。音声・映像は接続しません。</small>'+answers.map(([q])=>'<button class="question">'+q+icon('next')+'</button>').join('')+'<div id="reply" aria-live="polite"></div>');
+ document.querySelectorAll('.question').forEach((el,i)=>el.onclick=()=>{
+  $('reply').innerHTML='<p class="answer">'+answers[i][1]+'</p><br>'+answers[i][2];
+  if($('proposal'))$('proposal').onclick=proposals;
+  $('reply').scrollIntoView({block:'nearest'});
+ });
+};
+</script>
+<script src="assets/office-scene.js"></script>
+<script src="assets/organization-views.js"></script>
+</body>
+</html>

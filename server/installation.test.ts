@@ -1,0 +1,423 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  applyGrants,
+  boardRoute,
+  presetModel,
+  presetReady,
+  setupOptions,
+  decisionEndpoint,
+  initAIConfig,
+  installLocalFoundry,
+  modelCatalog,
+  modelPlugins,
+  organizationAccess,
+  speechConfigured,
+  textEndpoint,
+  voiceConfigured,
+  aiCredential,
+} from './ai-config.ts'
+import { initial, apply } from './platform.ts'
+import { initialDiscovery, installDefaults, savePlugin, saveSetup } from './installation.ts'
+import { openLedger } from './ledger.ts'
+import { createPresets } from './presets.ts'
+import { acceptInventory, currentCatalog, publishCatalog } from './modelRegistry.ts'
+import { authorized } from './boardPolicy.ts'
+import type { Session, OfficialCatalog } from './schema.ts'
+
+import { ensurePresetAssignments } from './presetAssignments.ts'
+
+const text = 'gpt-6-luna',
+  sol = 'gpt-6.1-sol',
+  voice = 'gpt-live-1',
+  decision = 'microsoft-decision-1.1'
+function bind(resource = 'plugin-test') {
+  const account = { resource, keyResourceGroup: 'tests' }
+  installLocalFoundry(
+    JSON.stringify({
+      text: { ...account, deployment: text },
+      voice: { ...account, deployment: voice },
+      decision: { ...account, deployment: 'decision-1-1' },
+      organization: {
+        text: resource + '/' + text,
+        voice: resource + '/' + voice,
+        sol: resource + '/' + sol,
+      },
+      executionModels: [text, sol],
+      assetModels: ['text-embedding-3-small'],
+      speech: true,
+    }),
+    'isolated-test-account-not-a-secret',
+  )
+}
+const catalog: OfficialCatalog = {
+  region: 'global',
+  asOf: '2026-12-18',
+  source: 'test',
+  servicesAsOf: '2026-12-18',
+  serviceSource: 'https://learn.microsoft.com/en-us/azure/ai-services/what-are-ai-services',
+  services: [
+    {
+      id: 'speech',
+      name: 'Speech',
+      state: 'available',
+      url: 'https://learn.microsoft.com/en-us/azure/ai-services/speech-service/',
+    },
+  ],
+  models: [
+    text,
+    sol,
+    voice,
+    'Microsoft-Decision-1.1',
+    'gpt-6-astra',
+    'future-model',
+    'text-embedding-3-small',
+  ].map((id) => ({ id, provider: 'test', purpose: 'test', regions: [], globalStandard: true })),
+}
+const feeds = { prices: async () => [], catalog: async () => catalog }
+
+test('初回は公式表から候補だけを取得、許可するまで全経路が閉じている。無効化と廃止が実行時にも反映される', async (t) => {
+  t.mock.property(process, 'env', { VIVANT_RUNTIME: 'local-container', VIVANT_AI_CONFIG: '' })
+  t.after(() => {
+    initAIConfig()
+    acceptInventory(undefined)
+  })
+  initAIConfig()
+  bind()
+  const db = await openLedger<Session>({ dir: 'memory://' })
+  t.after(db.close)
+  await createPresets(db.presets).init()
+  await db.change('init', 0, initial)
+  const created = await installDefaults(db)
+  assert.equal(created.state.assignments.length, 6)
+  assert.ok(created.state.assignments.every((j) => j.approved && !!j.presetApproval && !j.board))
+  assert.deepEqual(created.state.modelGrants, [])
+  assert.equal(currentCatalog().models.length, 0)
+  assert.deepEqual(modelCatalog(), [])
+  assert.deepEqual(modelPlugins(created.state.modelGrants!), [])
+  assert.equal(voiceConfigured(), false)
+  assert.equal(decisionEndpoint(), undefined)
+  assert.equal(textEndpoint(), undefined)
+  assert.equal(speechConfigured(), false)
+  assert.equal(boardRoute(), undefined)
+  await assert.rejects(aiCredential('text'))
+  const failed = await initialDiscovery(db, {
+    ...feeds,
+    catalog: async () => {
+      throw Error('failure')
+    },
+  })('failed', t.signal)
+  assert.ok(failed.state.catalogIssue)
+  assert.equal((await db.presets.read()).feeds.length, 0)
+  const run = initialDiscovery(db, feeds)
+  let result = await run('discover', t.signal, failed.seq)
+  assert.equal(result.state.catalogIssue, undefined)
+  assert.equal(result.events[0].action, 'catalogDiscovery')
+  assert.ok(result.state.assignments.find((j) => j.presetId === 'catalog')?.presetBootstrapAt)
+  assert.deepEqual(
+    (await db.presets.read()).feeds.map((f) => f.id),
+    ['catalog'],
+  )
+  await assert.rejects(run('again', t.signal))
+  const candidates = () => modelPlugins(result.state.modelGrants!)
+  assert.deepEqual(
+    candidates()
+      .filter((p) => p.service)
+      .map((p) => p.id)
+      .sort(),
+    ['speech:stt', 'speech:tts'],
+  )
+  assert.ok(
+    candidates()
+      .filter((p) => p.service)
+      .every((p) => p.status === 'candidate'),
+  )
+  assert.equal(setupOptions().text, text)
+  assert.equal(setupOptions().voice, voice)
+  assert.equal(setupOptions().automatic, false)
+  assert.ok(setupOptions().boardCandidates.includes(sol))
+  assert.equal(candidates().find((x) => x.id === 'gpt-6-astra')?.reasoningProfile, 'deep')
+  assert.equal(candidates().find((x) => x.id === voice)?.reasoningProfile, undefined)
+  assert.equal(candidates().find((x) => x.id === text)?.status, 'candidate')
+  const change = async (
+    target: string,
+    operation: 'register' | 'enable' | 'disable' | 'remove',
+    deployment?: string,
+  ) => {
+    result = await savePlugin(
+      db,
+      { action: 'modelPlugin', target, operation, ...(deployment && { deployment }) },
+      crypto.randomUUID(),
+      result.seq,
+    )
+  }
+  await assert.rejects(change(text, 'enable', text))
+  await assert.rejects(change(text, 'register', 'https://another.invalid'))
+  await assert.rejects(change('not-in-catalog', 'register'))
+  await assert.rejects(change('future-model', 'register'))
+  await change('gpt-6-astra', 'register')
+  await assert.rejects(change('gpt-6-astra', 'enable', 'gpt-6-astra'))
+  await change('gpt-6-astra', 'remove')
+  await change(text, 'register', text)
+  assert.equal(textEndpoint(), undefined)
+  await change(text, 'enable', text)
+  assert.ok(organizationAccess().model)
+  assert.equal((await aiCredential('text')).model, text)
+  assert.ok(result.state.assignments.every((j) => j.model === 'vivant-text'))
+  assert.equal(boardRoute(), undefined)
+  assert.equal(decisionEndpoint(), undefined)
+  assert.equal(voiceConfigured(), false)
+  for (const [id, name] of [
+    [sol, sol],
+    [voice, voice],
+    [decision, 'decision-1-1'],
+    ['speech:tts', 'speech:tts'],
+  ]) {
+    await change(id, 'register', name)
+    await change(id, 'enable', name)
+  }
+  assert.ok(boardRoute())
+  assert.ok(decisionEndpoint())
+  assert.equal(setupOptions().automatic, true)
+  assert.ok(voiceConfigured())
+  assert.ok(speechConfigured('tts'))
+  assert.ok(!speechConfigured('stt'))
+  assert.equal(modelCatalog().filter((m) => m.status === 'ready').length, 3)
+  const saved = await apply(
+    db,
+    {
+      action: 'narrative',
+      version: 0,
+      fields: {
+        mission: '点検',
+        vision: '安全',
+        values: '信頼',
+        story: '事業開始',
+        priorities: '品質',
+        boundaries: '公開禁止',
+      },
+    },
+    crypto.randomUUID(),
+    result.seq,
+    true,
+  )
+  const start = { action: 'setup', operation: 'start' } as const
+  const select = { action: 'setup', operation: 'select', execution: sol, board: sol } as const
+  assert.deepEqual(saved.state.setup, {})
+  assert.ok(saved.state.assignments.every((j) => !authorized(j)))
+  await assert.rejects(
+    apply(
+      db,
+      { action: 'run', target: saved.state.assignments[0].id, text: '' },
+      crypto.randomUUID(),
+      saved.seq,
+      true,
+    ),
+    /初期設定/,
+  )
+  await assert.rejects(saveSetup(db, start, crypto.randomUUID(), saved.seq, true))
+  await assert.rejects(
+    saveSetup(db, { ...select, execution: decision }, crypto.randomUUID(), saved.seq, false),
+  )
+  await assert.rejects(saveSetup(db, { ...select, board: text }, crypto.randomUUID(), saved.seq, false))
+  result = await saveSetup(db, select, crypto.randomUUID(), saved.seq, false)
+  assert.equal(presetReady(), false)
+  assert.ok(result.state.assignments.every((j) => !authorized(j)))
+  await assert.rejects(saveSetup(db, start, crypto.randomUUID(), result.seq, false))
+  result = await installDefaults(db)
+  assert.equal(result.state.setup?.execution, sol)
+  assert.ok(setupOptions().board.includes(sol))
+  result = await saveSetup(db, start, crypto.randomUUID(), result.seq, true)
+  assert.ok(result.state.assignments.every(authorized))
+  assert.equal(presetModel()?.model, sol)
+  assert.ok(result.state.setup?.completedAt)
+  assert.ok(result.state.assignments.every((j) => !j.board && !j.boardQueue && !j.executionPlan))
+  await assert.rejects(saveSetup(db, start, crypto.randomUUID(), result.seq, true))
+
+  await change(voice, 'disable')
+  assert.equal(voiceConfigured(), false)
+  await assert.rejects(aiCredential('voice'))
+  result = await installDefaults(db)
+  assert.ok(boardRoute())
+  assert.equal(voiceConfigured(), false)
+  assert.equal(candidates().find((x) => x.id === voice)?.status, 'registered')
+  await change(voice, 'remove')
+  await change(decision, 'disable')
+  assert.equal(decisionEndpoint(), undefined)
+  assert.equal(setupOptions().automatic, false)
+  assert.equal((await executionCredential(presetModel()!, t.signal)).model, sol)
+  await change(sol, 'disable')
+  assert.equal(presetReady(), false)
+  assert.throws(() => presetModel())
+  assert.ok(result.state.assignments.every((j) => !authorized(j)))
+  await change(sol, 'enable', sol)
+  assert.equal(presetReady(), true)
+  await change(text, 'disable')
+  assert.equal(textEndpoint(), undefined)
+  await change(text, 'enable', text)
+  bind('different-resource')
+  applyGrants(result.state.modelGrants!)
+  assert.equal(textEndpoint(), undefined)
+  bind()
+  applyGrants(result.state.modelGrants!)
+  assert.ok(textEndpoint())
+  publishCatalog({ ...catalog, models: catalog.models.map((m) => ({ ...m, retirement: '2000-01-01' })) })
+  assert.equal(textEndpoint(), undefined)
+  await assert.rejects(change(voice, 'register', voice))
+})
+
+test('導入済み接続だけを一度移行。再起動しても解除した許可は復活しない', async (t) => {
+  t.mock.property(process, 'env', { VIVANT_RUNTIME: 'local-container', VIVANT_AI_CONFIG: '' })
+  t.after(() => initAIConfig())
+  initAIConfig()
+  bind()
+  const db = await openLedger<Session>({ dir: 'memory://' })
+  t.after(db.close)
+  publishCatalog(catalog)
+  await db.change('legacy', 0, () => {
+    const start = initial()
+    ensurePresetAssignments(start.state)
+    for (const job of start.state.assignments) {
+      delete job.presetApproval
+      job.approved = false
+      delete job.nextReviewAt
+    }
+    return start
+  })
+  await db.presets.availability([{ model: text, available: true, reason: '既存接続' }])
+  const migrated = await installDefaults(db)
+  assert.equal(migrated.state.setup, undefined)
+  assert.equal(migrated.state.modelGrants?.length, 1)
+  assert.equal(voiceConfigured(), false)
+  assert.ok(migrated.state.modelGrants?.length)
+  assert.ok(textEndpoint())
+  await savePlugin(
+    db,
+    { action: 'modelPlugin', operation: 'disable', target: text },
+    crypto.randomUUID(),
+    migrated.seq,
+  )
+  await installDefaults(db)
+  assert.equal(textEndpoint(), undefined)
+})
+
+import { pluginVault } from './pluginSecrets.ts'
+import { billingModel, registerKeyStore } from './pluginBindings.ts'
+import {
+  advisorCredential,
+  assetCredential,
+  decisionCredential,
+  executionCredential,
+  speechCredential,
+} from './ai-config.ts'
+import type { PluginCommand } from './modelPlugins.ts'
+
+test('管理プロファイルなしで各社の配備を選ぶ。個別の利用許可・鍵・配備名と公式台帳を分離する', async (t) => {
+  const key = 'local-only-credential-for-automated-checks'
+  t.mock.property(process, 'env', {
+    VIVANT_AI_CONFIG: '',
+    VIVANT_DATA: 'memory://',
+    VIVANT_MODEL_KEY_TEST: key,
+  })
+  initAIConfig()
+  const db = await openLedger<Session>({ dir: 'memory://' })
+  t.after(db.close)
+  t.after(() => {
+    initAIConfig()
+    registerKeyStore(undefined)
+    acceptInventory(undefined)
+  })
+  registerKeyStore(await pluginVault(), db.readPluginKey)
+  const presets = createPresets(db.presets)
+  await presets.init()
+  await db.change('init', 0, initial)
+  await installDefaults(db)
+  let record = await initialDiscovery(db, feeds)('collect', t.signal)
+  const initialCatalog = structuredClone(currentCatalog())
+  const change = async (
+    target: string,
+    operation: PluginCommand['operation'],
+    extra: Partial<PluginCommand> = {},
+  ) => {
+    record = await savePlugin(
+      db,
+      { action: 'modelPlugin', target, operation, ...extra },
+      crypto.randomUUID(),
+      record.seq,
+    )
+    assert.ok(!JSON.stringify(record).includes(key))
+  }
+  const endpoint = 'https://example-test.openai.azure.com'
+  const connection = { endpoint, deployment: 'my-luna', auth: 'key' as const }
+  await assert.rejects(
+    change(text, 'register', {
+      connection: { ...connection, endpoint: 'https://example.org' },
+      apiKey: key,
+    }),
+  )
+  await assert.rejects(change(text, 'register', { connection, apiKey: 'short' }))
+  assert.equal(await db.readPluginKey(text), undefined)
+  await change(text, 'register', { connection, apiKey: key })
+  const token = await db.readPluginKey(text)
+  assert.ok(token && !token.includes(key) && !JSON.stringify(record).includes(token))
+  await assert.rejects(aiCredential('text'))
+  await assert.rejects(change(text, 'enable', { deployment: 'wrong' }))
+  await change(text, 'enable')
+  await assert.rejects(change(text, 'update', { connection, apiKey: key }))
+  const res = await aiCredential('text')
+  assert.equal(res.model, connection.deployment)
+  assert.equal(res.headers['api-key'], key)
+  assert.equal(res.url, endpoint + '/openai/v1/responses')
+  assert.equal(billingModel(res.headers, res.model), text)
+  assert.ok(record.state.assignments.every((a) => a.model === 'vivant-text'))
+  const embed = 'text-embedding-3-small'
+  for (const [id, deployment] of [
+    [sol, 'my-board'],
+    [voice, 'my-live'],
+    [decision, 'my-decision'],
+    [embed, 'my-vector'],
+    ['speech:tts', ''],
+  ]) {
+    await change(id, 'register', {
+      connection: { ...connection, deployment, keyEnv: 'VIVANT_MODEL_KEY_TEST' },
+    })
+    await change(id, 'enable')
+  }
+  assert.ok(boardRoute())
+  assert.ok(organizationAccess().voice)
+  assert.equal((await advisorCredential('sol')).model, 'my-board')
+  assert.equal((await aiCredential('voice')).headers.Authorization, 'Bearer ' + key)
+  assert.equal((await decisionCredential(t.signal)).model, 'my-decision')
+  assert.equal((await assetCredential(embed, 'embedding', t.signal)).model, 'my-vector')
+  assert.equal((await speechCredential('tts', t.signal)).headers['Ocp-Apim-Subscription-Key'], key)
+  assert.equal(
+    (
+      await executionCredential(
+        { model: sol, name: 'GPT-6.1 Sol', effort: 'high', reason: 'test' },
+        t.signal,
+      )
+    ).model,
+    'my-board',
+  )
+  assert.deepEqual(initialCatalog, currentCatalog())
+  acceptInventory([])
+  initAIConfig()
+  record = await installDefaults(db)
+  assert.equal((await aiCredential('text')).model, 'my-luna')
+  const snapshot = await presets.dashboard(record.state)
+  const status = snapshot.availability.find((m) => m.model === text)
+  assert.ok(status?.available && !status.checkedAt)
+  assert.deepEqual(snapshot.officialCatalog, initialCatalog)
+  await change(text, 'disable')
+  await assert.rejects(aiCredential('text'))
+  await change(text, 'update', { connection: { ...connection, auth: 'entra' } })
+  assert.equal(await db.readPluginKey(text), undefined)
+  await change(text, 'enable')
+  assert.ok(textEndpoint())
+  await change(text, 'disable')
+  await change(text, 'update', { connection, apiKey: key })
+  assert.ok(await db.readPluginKey(text))
+  await change(text, 'remove')
+  assert.equal(await db.readPluginKey(text), undefined)
+  assert.deepEqual(currentCatalog(), initialCatalog)
+})

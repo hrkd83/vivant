@@ -1,0 +1,357 @@
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { accessSync, constants, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { delimiter, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { hostedPosts } from '../server/headquarters.ts'
+import { definitions } from '../server/modelCatalog.ts'
+
+const cwd = fileURLToPath(new URL('../infra/azure/', import.meta.url))
+const files = readdirSync(cwd).filter(name => name.endsWith('.bicep')).sort()
+
+function findBicep() {
+  const name = process.platform === 'win32' ? 'bicep.exe' : 'bicep'
+  const candidates = process.env.BICEP_BIN
+    ? [resolve(process.env.BICEP_BIN)]
+    : [...(process.env.PATH || '').split(delimiter).filter(Boolean), join(homedir(), '.azure', 'bin')]
+        .map(dir => resolve(dir, name))
+  for (const path of candidates) {
+    try {
+      accessSync(path, constants.X_OK)
+      if (statSync(path).isFile()) return path
+    } catch {
+      // Continue looking for an executable.
+    }
+  }
+  throw new Error('Bicep CLI が見つかりません。BICEP_BIN に実行ファイルのパスを指定してください。')
+}
+
+function compile() {
+  const executable = findBicep()
+  // The standalone .NET bundle may need a writable extraction directory.
+  const scratch = mkdtempSync(join(tmpdir(), 'vivant-bicep-'))
+  function run(...args) {
+    const { status, error, stdout } = spawnSync(executable, args, {
+      cwd,
+      env: { ...process.env, DOTNET_BUNDLE_EXTRACT_BASE_DIR: scratch },
+      stdio: ['ignore', 'pipe', 'inherit'],
+      encoding: 'utf8',
+      maxBuffer: 16 * 1024 * 1024,
+    })
+    if (error) throw error
+    if (status !== 0) throw new Error('Bicep の検査に失敗しました。 ' + args.join(' '))
+    return stdout
+  }
+  try {
+    for (const file of files) run('lint', '--no-restore', file)
+    return JSON.parse(run('build', '--no-restore', 'main.bicep', '--stdout'))
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
+}
+
+// Compare deployed resource types, including multiplicity, to the prototype.
+// New infrastructure and model deployments require a deliberate review here.
+const inventory = {
+  network: ['Microsoft.Network/virtualNetworks'],
+  foundry: [
+    'Microsoft.CognitiveServices/accounts',
+    'Microsoft.CognitiveServices/accounts/projects',
+    'Microsoft.Network/privateEndpoints',
+    'Microsoft.Network/privateEndpoints/privateDnsZoneGroups',
+    'Microsoft.Network/privateDnsZones',
+    'Microsoft.Network/privateDnsZones/virtualNetworkLinks',
+  ],
+  postgres: [
+    'Microsoft.DBforPostgreSQL/flexibleServers',
+    'Microsoft.DBforPostgreSQL/flexibleServers/administrators',
+    'Microsoft.DBforPostgreSQL/flexibleServers/databases',
+    'Microsoft.Network/privateDnsZones',
+    'Microsoft.Network/privateDnsZones/virtualNetworkLinks',
+  ],
+  runtime: [
+    'Microsoft.App/managedEnvironments',
+    'Microsoft.ManagedIdentity/userAssignedIdentities',
+    'Microsoft.ContainerRegistry/registries',
+    'Microsoft.Authorization/roleAssignments',
+    'Microsoft.Authorization/roleAssignments',
+  ],
+  application: [
+    'Microsoft.CognitiveServices/accounts/projects/agents', // Scope only, must remain existing.
+    'Microsoft.Authorization/roleAssignments',
+    'Microsoft.App/containerApps',
+    'Microsoft.App/containerApps/authConfigs',
+  ],
+}
+
+function checkModules(main) {
+  const { vivant, ...deployments } = main.resources
+  assert.equal(vivant.type, 'Microsoft.Resources/resourceGroups')
+  assert.ok(vivant['@options'].onlyIfNotExists)
+  assert.match(main.variables.stem, /vivant-/)
+  assert.match(main.variables.suffix, /uniqueString.*parameters\('installationId'\)/)
+  assert.deepEqual(Object.keys(deployments).sort(), Object.keys(inventory).sort())
+  const modules = {}
+  for (const [key, deployment] of Object.entries(deployments)) {
+    assert.equal(deployment.type, 'Microsoft.Resources/deployments')
+    assert.equal(deployment.resourceGroup, vivant.name)
+    assert.equal(deployment.properties.mode, 'Incremental')
+    const template = deployment.properties.template
+    const resources = Object.values(template.resources)
+    assert.deepEqual(resources.map(r => r.type).sort(), inventory[key].toSorted(), key)
+    for (const [name, resource] of Object.entries(template.resources)) {
+      assert.ok(!resource.resources)
+      if (resource.copy && !resource.type.startsWith('Microsoft.Network/privateDnsZones')) {
+        // Each verified employee gets just one scoped consumer grant.
+        assert.ok(key === 'application' && ['employee', 'invokeEmployee'].includes(name))
+        assert.deepEqual(resource.copy, { name, count: "[length(variables('approvedAgents'))]" })
+      }
+    }
+    modules[key] = template
+  }
+  for (const template of [main, ...Object.values(modules)]) {
+    assert.deepEqual(template.parameters.environment.allowedValues.toSorted(), ['dev', 'test'])
+    assert.ok(!/loginClientSecret|listKeys\(|listSecrets\(/i.test(JSON.stringify(template.outputs)))
+  }
+  return modules
+}
+
+function checkData({ network, foundry, postgres }) {
+  const subnets = network.resources.vnet.properties.subnets
+  assert.equal(subnets.length, 4)
+  assert.deepEqual(subnets.flatMap(s => s.properties.delegations ?? []).map(d => d.properties.serviceName).sort(), [
+    'Microsoft.App/environments', 'Microsoft.App/environments', 'Microsoft.DBforPostgreSQL/flexibleServers',
+  ])
+  const account = foundry.resources.account.properties
+  assert.equal(account.allowProjectManagement, true)
+  assert.equal(account.publicNetworkAccess, 'Disabled')
+  assert.equal(account.disableLocalAuth, true)
+  assert.deepEqual(account.networkInjections, [
+    { scenario: 'agent', subnetArmId: "[parameters('agentSubnetId')]", useMicrosoftManagedNetwork: false },
+  ])
+  const endpoint = foundry.resources.endpoint.properties
+  assert.equal(endpoint.subnet.id, "[parameters('endpointSubnetId')]")
+  assert.deepEqual(endpoint.privateLinkServiceConnections[0].properties.groupIds, ['account'])
+  assert.equal(new Set(foundry.variables.zoneNames).size, 3)
+  const { server, admin } = postgres.resources
+  assert.deepEqual(server.sku, { name: 'Standard_B1ms', tier: 'Burstable' })
+  assert.equal(server.properties.storage.storageSizeGB, 32)
+  assert.equal(server.properties.highAvailability.mode, 'Disabled')
+  assert.equal(server.properties.network.publicNetworkAccess, 'Disabled')
+  assert.equal(server.properties.network.delegatedSubnetResourceId, "[parameters('dbSubnetId')]")
+  assert.ok(server.properties.network.privateDnsZoneArmResourceId)
+  assert.equal(server.properties.authConfig.activeDirectoryAuth, 'Enabled')
+  assert.equal(server.properties.authConfig.passwordAuth, 'Disabled')
+  assert.equal(admin.properties.principalType, 'Group')
+}
+
+function checkRuntime({ runtime, application }) {
+  const { apps, registry, appPull, foundryPull } = runtime.resources
+  assert.deepEqual(apps.properties.workloadProfiles, [{ name: 'Consumption', workloadProfileType: 'Consumption' }])
+  assert.equal(apps.properties.appLogsConfiguration.destination, 'none')
+  assert.equal(registry.sku.name, 'Basic')
+  assert.equal(registry.properties.adminUserEnabled, false)
+  assert.equal(registry.properties.anonymousPullEnabled, false)
+  assert.equal(registry.properties.roleAssignmentMode, 'LegacyRegistryPermissions')
+  assert.equal(registry.properties.policies.azureADAuthenticationAsArmPolicy.status, 'enabled')
+  assert.equal(foundryPull.properties.principalId, "[parameters('projectPrincipalId')]")
+  assert.match(runtime.variables.acrPullRoleId, /7f951dda-4ed3-4680-a7ca-43fe172d538d/)
+  for (const role of [appPull, foundryPull]) {
+    assert.match(role.scope, /Microsoft\.ContainerRegistry\/registries/)
+    assert.equal(role.properties.roleDefinitionId, "[variables('acrPullRoleId')]")
+  }
+  const { configuration, template, workloadProfileName } = application.resources.app.properties
+  assert.equal(workloadProfileName, 'Consumption')
+  assert.equal(configuration.activeRevisionsMode, 'Single')
+  assert.equal(configuration.registries[0].identity, "[parameters('appIdentityId')]")
+  assert.deepEqual(template.scale, { minReplicas: 0, maxReplicas: 1 })
+  assert.equal(template.containers.length, 1)
+  const [container] = template.containers
+  assert.deepEqual(container.resources, { cpu: "[json('0.5')]", memory: '1Gi' })
+  assert.equal(container.image, "[variables('image')]")
+  assert.match(application.variables.image, /digest\(parameters\('imageDigest'\)\).*\/vivant@/)
+  const functions = application.functions.find(fn => fn.namespace === '__bicep').members
+  assert.match(functions.digest.output.value, /71.*sha256:.*only\(.*0123456789abcdef/)
+  assert.match(functions.only.output.value, /filter.*contains.*substring/)
+  assert.equal(container.env.find(v => v.name === 'VIVANT_AI_CONFIG')?.value, '')
+}
+
+function checkModelProfile(main, { application }) {
+  const names = (...kinds) => definitions.filter(d => kinds.includes(d.kind)).map(d => d.id).sort()
+  const lists = {
+    executionModels: names('text'),
+    assetModels: names('embedding', 'image'),
+    unavailableModels: names('text', 'embedding', 'image'),
+  }
+  const routes = {
+    text: ['resource', 'deployment', 'name'],
+    voice: ['resource', 'deployment'],
+    decision: ['resource', 'deployment'],
+    organization: ['text', 'voice', 'sol', 'astra'],
+    defaults: ['secretary', 'design', 'execution'],
+  }
+  const keys = [...Object.keys(routes), 'speech', ...Object.keys(lists)]
+  for (const template of [main, application]) {
+    // Imported type names can be qualified in the outer template.
+    const resolveType = schema => template.definitions[schema.$ref.split('/').at(-1)]
+    const profile = resolveType(template.parameters.modelProfile)
+    assert.equal(profile.additionalProperties, false)
+    assert.deepEqual(Object.keys(profile.properties).sort(), keys.toSorted())
+    assert.deepEqual(profile.properties.speech, { type: 'bool', allowedValues: [true], nullable: true })
+    for (const [field, allowed] of Object.entries(routes)) {
+      const route = resolveType(profile.properties[field])
+      assert.equal(route.additionalProperties, false)
+      assert.deepEqual(Object.keys(route.properties).sort(), allowed.toSorted())
+    }
+    for (const [field, ids] of Object.entries(lists)) {
+      const list = profile.properties[field]
+      assert.equal(list.type, 'array')
+      assert.equal(list.nullable, true)
+      assert.equal(list.minLength, 1)
+      const allowed = list.allowedValues ?? resolveType(list.items).allowedValues
+      assert.deepEqual(allowed.toSorted(), ids, field)
+    }
+  }
+  const { validProfile, registrations } = application.variables
+  assert.ok(validProfile.includes(`fields(parameters('modelProfile'), createArray('${keys.join("', '")}'))`))
+  // Bicep models optional properties as nullable. Explicit null is not consent.
+  assert.ok(validProfile.includes("or(not(contains(parameters('modelProfile'), 'speech')), coalesce(tryGet(parameters('modelProfile'), 'speech'), false()))"))
+  assert.match(validProfile, /decisionRoute.*resource.*provider.*decisionRoute.*deployment.*decision-1-1/)
+  assert.match(validProfile, /not\(empty\(variables\('executionModels'\)\)\)/)
+  assert.doesNotMatch(validProfile, /not\(empty\(variables\('executionModels'\)\)\), contains\(parameters\('modelProfile'\), 'decision'\)/)
+  assert.match(validProfile, /not\(contains\(variables\('unavailableModels'\), variables\('textRoute'\).deployment\)\)/)
+  assert.equal(registrations, "[concat(variables('executionModels'), variables('assetModels'), variables('unavailableModels'))]")
+  assert.ok(validProfile.includes("equals(length(union(variables('registrations'), variables('registrations'))), length(variables('registrations')))"))
+}
+
+function checkHosted(main, { application }) {
+  const { app, employee, invokeEmployee } = application.resources
+  const params = main.resources.application.properties.parameters
+  const vars = application.variables
+  assert.match(main.variables.stem, /equals\(empty\(parameters\('modelProfile'\)\), empty\(parameters\('hayatoBinding'\)\)\).*foundation.*specialistBindings.*not\(empty\(parameters\('hayatoBinding'\).*fail\(/)
+  for (const [name, key] of [['VIVANT_MODEL_PROFILE', 'modelProfile'], ['VIVANT_HAYATO_BINDING', 'hayatoBinding']]) {
+    for (const template of [main, application]) {
+      assert.deepEqual(template.parameters[key].defaultValue, {})
+      assert.doesNotMatch(JSON.stringify(template.outputs), new RegExp(key))
+    }
+    assert.equal(params[key].value, `[parameters('${key}')]`)
+    const field = app.properties.template.containers[0].env.find(entry => entry.name === name)
+    assert.equal(field?.value, `[if(variables('bound'), string(parameters('${key}')), '')]`)
+  }
+  assert.equal(params.projectEndpoint.value, "[reference('foundry').outputs.projectEndpoint.value]")
+  assert.equal(params.projectPrincipalId.value, "[reference('foundry').outputs.projectPrincipalId.value]")
+  assert.equal(params.appPrincipalId.value, "[reference('runtime').outputs.appPrincipalId.value]")
+  const keys = ['employeeId', 'name', 'endpoint', 'tenantId', 'objectId', 'revision', 'version', 'imageDigest']
+  assert.deepEqual(vars.receiptKeys, keys)
+  for (const template of [main, application]) {
+    const list = template.parameters.specialistBindings
+    assert.equal(list.type, 'array')
+    assert.equal(list.maxLength, Object.keys(hostedPosts).length)
+    assert.deepEqual(list.defaultValue, [])
+    assert.deepEqual(list.items, { $ref: '#/definitions/SpecialistBinding' })
+    const receipt = template.definitions.SpecialistBinding
+    assert.equal(receipt.type, 'object')
+    assert.equal(receipt.additionalProperties, false)
+    assert.deepEqual(Object.keys(receipt.properties).sort(), [...keys, 'role'].sort())
+    for (const field of keys) {
+      assert.deepEqual(receipt.properties[field], field === 'revision'
+        ? { type: 'int', minValue: 1, maxValue: Number.MAX_SAFE_INTEGER }
+        : { type: 'string' })
+    }
+    assert.equal(receipt.properties.role.type, 'string')
+    assert.deepEqual(receipt.properties.role.allowedValues.toSorted(), Object.keys(hostedPosts).sort())
+    assert.doesNotMatch(JSON.stringify(template.outputs), /specialistBindings/)
+  }
+  assert.equal(params.specialistBindings.value, "[parameters('specialistBindings')]")
+  const specialistField = app.properties.template.containers[0].env.filter(e => e.name === 'VIVANT_SPECIALIST_BINDINGS')
+  assert.equal(specialistField.length, 1)
+  assert.equal(specialistField[0].value,
+    "[if(and(variables('bound'), not(empty(parameters('specialistBindings')))), string(parameters('specialistBindings')), '')]")
+  assert.match(vars.bound, /modelProfile.*hayatoBinding.*specialistBindings.*false\(\).*validProfile.*validBindings.*fail\(/)
+  assert.match(vars.validProfile, /fields.*textRoute.*voiceRoute.*decisionRoute.*approval/)
+  assert.doesNotMatch(vars.validProfile, /keyResourceGroup|keyEnv|keyHeader|url/)
+  assert.equal(vars.bindings, "[concat(createArray(parameters('hayatoBinding')), parameters('specialistBindings'))]")
+  assert.equal(vars.approvedAgents, "[if(variables('bound'), variables('bindings'), createArray())]")
+  assert.match(vars.roles, /map\(parameters\('specialistBindings'\).*\.role/)
+  assert.match(vars.identifiers, /flatten\(map\(variables\('bindings'\).*employeeId.*objectId/)
+  for (const list of ["variables('roles')", "variables('identifiers')"]) {
+    assert.ok(vars.validBindings.includes(`equals(length(union(${list}, ${list})), length(${list}))`))
+  }
+  assert.match(vars.validBindings, /hayatoBinding.*8.*fields.*receiptKeys.*specialistBindings.*9.*fields.*receiptKeys.*role/)
+  assert.match(vars.validBindings, /filter\(variables\('bindings'\).*uuid.*employeeId.*uuid.*objectId.*appPrincipalId.*projectPrincipalId.*agentNameFor/)
+  assert.match(vars.validBindings, /projectEndpoint.*services\.ai\.azure\.com\/api\/projects\/.*endpoint.*projectEndpoint.*tenant\(\)\.tenantId/)
+  assert.match(vars.validBindings, /revision.*validVersion.*version.*digest.*imageDigest/)
+  const functions = application.functions.find(fn => fn.namespace === '__bicep').members
+  assert.match(functions.agentNameFor.output.value, /va-.*replace\(parameters\('id'\), '-', ''/)
+  assert.match(functions.validVersion.output.value, /16.*startsWith.*only.*0123456789/)
+  assert.equal(employee.existing, true)
+  assert.equal(employee.properties, undefined)
+  assert.ok(employee.copy && invokeEmployee.copy)
+  assert.match(employee.name, /accountName.*projectName.*approvedAgents.*copyIndex\(\).*\.name/)
+  assert.match(invokeEmployee.scope, /Microsoft\.CognitiveServices\/accounts\/projects\/agents'.*accountName.*projectName.*approvedAgents.*copyIndex\(\).*\.name/)
+  assert.equal(invokeEmployee.name,
+    `[guid(${invokeEmployee.scope.slice(1, -1)}, parameters('appPrincipalId'), variables('consumerRole'))]`)
+  assert.match(vars.consumerRole, /eed3b665-ab3a-47b6-8f48-c9382fb1dad6/)
+  assert.deepEqual(invokeEmployee.properties, {
+    principalId: "[parameters('appPrincipalId')]",
+    principalType: 'ServicePrincipal',
+    roleDefinitionId: "[variables('consumerRole')]",
+  })
+  assert.ok(app.dependsOn.includes('invokeEmployee'))
+}
+
+function checkAccess(main, { application }) {
+  const deployment = main.resources.application
+  assert.deepEqual(main.parameters.phase.allowedValues.toSorted(), ['access', 'application', 'foundation'])
+  assert.equal(main.parameters.phase.defaultValue, 'foundation')
+  assert.equal(deployment.condition, "[not(equals(parameters('phase'), 'foundation'))]")
+  assert.equal(deployment.properties.parameters.enableIngress.value, "[equals(parameters('phase'), 'access')]")
+  for (const key of ['operatorObjectId', 'allowedIPv4', 'loginClientId', 'imageDigest']) {
+    assert.equal(deployment.properties.parameters[key].value, `[parameters('${key}')]`)
+  }
+  assert.equal(application.parameters.enableIngress.defaultValue, false)
+  const { ingress, secrets } = application.resources.app.properties.configuration
+  assert.equal(ingress.external, "[parameters('enableIngress')]")
+  assert.equal(ingress.allowInsecure, false)
+  assert.equal(application.variables.ipv4Range, "[format('{0}/32', parameters('allowedIPv4'))]")
+  assert.match(application.variables.singleHost, /parseCidr.*variables\('ipv4Range'\), fail\(/)
+  const rule = "createObject('name', 'operator', 'action', 'Allow', 'ipAddressRange', variables('singleHost'))"
+  assert.equal(
+    ingress.ipSecurityRestrictions,
+    `[if(parameters('enableIngress'), createArray(${rule}), createArray())]`,
+  )
+  const auth = application.resources.auth.properties
+  assert.equal(auth.platform.enabled, true)
+  assert.equal(auth.httpSettings.requireHttps, true)
+  assert.equal(auth.globalValidation.unauthenticatedClientAction, 'RedirectToLoginPage')
+  assert.deepEqual(auth.globalValidation.excludedPaths ?? [], [])
+  const provider = auth.identityProviders.azureActiveDirectory
+  assert.equal(provider.enabled, true)
+  assert.equal(provider.registration.clientId, "[parameters('loginClientId')]")
+  assert.deepEqual(provider.validation.allowedAudiences, [provider.registration.clientId])
+  assert.match(provider.registration.openIdIssuer, /tenant\(\)\.tenantId/)
+  assert.deepEqual(provider.validation.defaultAuthorizationPolicy.allowedPrincipals, {
+    identities: ["[parameters('operatorObjectId')]"],
+  })
+  // The only two reads pass the secure parameter to the module and then to ACA.
+  for (const template of [main, application]) {
+    const secret = template.parameters.loginClientSecret
+    assert.equal(secret.type.toLowerCase(), 'securestring')
+    assert.ok(!secret.defaultValue)
+  }
+  const ref = "parameters('loginClientSecret')"
+  assert.equal(JSON.stringify(main).split(ref).length - 1, 2)
+  assert.ok(deployment.properties.parameters.loginClientSecret.value === '[' + ref + ']')
+  assert.ok(secrets.length === 1 && secrets[0].value === '[' + ref + ']')
+  assert.equal(provider.registration.clientSecretSettingName, secrets[0].name)
+}
+
+const main = compile()
+const modules = checkModules(main)
+checkData(modules)
+checkRuntime(modules)
+checkModelProfile(main, modules)
+checkHosted(main, modules)
+checkAccess(main, modules)
+console.log(`Bicep ${files.length}件のlint、mainのビルド、試作環境の構成検査に合格しました。Azureへの接続はありません。`)

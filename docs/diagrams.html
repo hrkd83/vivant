@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>AI組織の設計図 ｜ NECの事例とVivantの製品案</title>
+<style>
+:root{
+  color-scheme:light;
+  --ink:#102740; --soft:#425c72; --rule:#c7d6e0; --blue:#1550b0; --aqua:#00685e;
+  --ice:#eff5ff; --mint:#eaf8f5; --warn:#96431c; --sand:#fff6ed;
+  font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Yu Gothic",Meiryo,"Noto Sans JP",sans-serif;
+  color:var(--ink); font-feature-settings:"tnum"; background:#eef3f7;
+}
+*{box-sizing:border-box}
+body,h1,h2,p,figure{margin:0}
+a{color:var(--blue);text-underline-offset:.23em;text-decoration-thickness:1px}
+a:hover{color:var(--aqua)}
+a:focus-visible,[tabindex]:focus-visible{outline:3px solid #267def;outline-offset:3px}
+body>header{background:var(--ink);color:white;padding:20px clamp(16px,4vw,60px)}
+.head,nav,footer,.links,.tag{display:flex;align-items:center;flex-wrap:wrap}
+.head{max-width:1160px;margin:auto;justify-content:space-between;gap:15px}
+h1{font-size:19px;letter-spacing:.04em}
+h1 span{font-size:16px;letter-spacing:.12em;margin-right:21px;color:#78dece}
+nav,.links{gap:8px 20px}
+nav a{font-size:14px;color:#fff}
+nav a:hover{color:#78dece}
+main{max-width:1300px;margin:auto;padding:0 clamp(10px,3vw,40px)}
+article{background:white;border:1px solid #d4e0e9;box-shadow:0 6px 22px #0f2a4210;
+  padding:clamp(16px,3vw,36px);margin:30px auto;scroll-margin-top:16px}
+.tag{gap:13px;font-size:14px;letter-spacing:.055em;font-weight:700;color:var(--blue)}
+.tag b{font-size:15px;letter-spacing:.1em;font-weight:700}
+.tag::after{content:"";height:1px;flex:1;background:var(--rule)}
+.product{color:var(--aqua)}
+h2{margin:7px 0 6px;font-size:clamp(23px,2.65vw,34px);letter-spacing:.015em;line-height:1.4}
+.intro{font-size:clamp(15px,1.4vw,18px);line-height:1.7;color:var(--soft)}
+.scroll{width:100%;overflow-x:auto;margin:17px 0 13px}
+.scroll>svg{display:block;width:100%;height:auto;min-width:922px;overflow:hidden}
+svg text{font-size:18px;font-weight:500;fill:var(--ink)}
+svg .sub{font-size:17px;fill:var(--soft)}
+svg .lead{font-size:22px;font-weight:700}
+svg .small{font-size:16px;font-weight:650}
+svg .value{font-size:24px;font-weight:700;letter-spacing:.01em}
+svg .key{font-size:18px;font-weight:700}
+svg .blue{fill:var(--blue)}
+svg .teal{fill:var(--aqua)}
+svg .rust{fill:var(--warn)}
+svg .white{fill:white}
+svg .mid{text-anchor:middle}
+svg .end{text-anchor:end}
+svg .line{fill:none;stroke:var(--rule);stroke-width:1.3}
+svg .box{stroke:var(--rule);stroke-width:1.4;fill:white}
+svg .light{fill:var(--ice);stroke:#a5bfe8;stroke-width:1.4}
+svg .green{fill:var(--mint);stroke:#98c9c1;stroke-width:1.4}
+svg .amber{fill:var(--sand);stroke:#dfb495;stroke-width:1.4}
+svg .flow{fill:none;stroke-width:2.1;stroke-linejoin:round;stroke:var(--blue)}
+svg .return{stroke:var(--aqua)}
+svg .reject{stroke:var(--warn)}
+svg .mono{font:600 18px ui-monospace,"SFMono-Regular",Menlo,Consolas,monospace}
+figcaption{font-size:14px;line-height:1.75;color:var(--soft);border-top:1px solid var(--rule);padding-top:12px}
+figcaption b{color:var(--ink)}
+.links{column-gap:18px;row-gap:2px}
+footer{gap:13px 24px;justify-content:center;font-size:15px;padding:4px 16px 34px}
+.mobile{display:none}
+@media screen and (max-width:1050px){
+  .mobile{display:block;font-size:13px;margin-top:10px;color:var(--aqua)}
+  .scroll{margin-top:8px;scrollbar-color:var(--soft) #e5edf5}
+}
+@media print{
+  @page{size:A4 landscape;margin:8mm}
+  :root{background:white}
+  *{print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  body>header,footer,.mobile{display:none}
+  main,body{padding:0;margin:0;max-width:none}
+  article{width:273mm;padding:0;margin:0 auto;border:none;box-shadow:none;break-inside:avoid;page-break-inside:avoid}
+  article+article{break-before:page;page-break-before:always}
+  .tag,.tag b{font-size:10pt;line-height:1.4}
+  h2{font-size:19pt;margin:1mm 0}
+  .intro{font-size:10.5pt;line-height:1.45}
+  .scroll{overflow:visible;margin:3mm 0 2mm}
+  .scroll>svg{min-width:0}
+  figcaption{padding-top:1.5mm;font-size:9pt;line-height:1.55}
+  .links{column-gap:4mm}
+}
+</style>
+</head>
+<body>
+<header><div class="head">
+  <h1><span>VIVANT</span>AI組織の設計図</h1>
+  <nav aria-label="図の目次">
+    <a href="#organization">01　組織と監督</a>
+    <a href="#weekly-sales">02　営業週報</a>
+    <a href="#improvement">03　改善と配属</a>
+  </nav>
+</div></header>
+<main>
+<article id="organization">
+  <div class="tag"><b>01</b> NECの公開事例　／　組織と監督</div>
+  <h2>AIだけの部門を、人はどこで監督するか</h2>
+  <p class="intro">部門長から実務担当までの4層をAIが担う。人は目標を定め、成果を評価し、重要な判断を引き受ける。</p>
+  <figure>
+    <p class="mobile">図は左右にスクロールできます。</p>
+    <div class="scroll" tabindex="0" aria-label="図1　組織と監督">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 606" role="img" aria-labelledby="title1 desc1">
+      <title id="title1">NECのAI自律型組織と運用センターの役割</title>
+      <desc id="desc1">人が方向を定める。AI部門長が全体を管理し、AIボードが複数の視点から審議する。マネージャーが品質や費用を管理し、実務担当が成果物を返す。AIOCは部門全体の稼働を監視し、人が異常時の緊急停止を判断する。</desc>
+      <defs>
+        <marker id="a1" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L6 3.5 0 7Z" fill="#1550b0"/></marker>
+        <marker id="r1" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L6 3.5 0 7Z" fill="#00685e"/></marker>
+      </defs>
+      <rect x="5" y="5" width="1150" height="82" rx="8" fill="#102740"/>
+      <g class="mid">
+        <text x="165" y="54" class="white lead">人の経営層・管理者</text>
+        <text x="505" y="54" class="white">目的と方針を決め、成果を評価する</text>
+        <text x="934" y="54" class="white">配属や権限の変更、緊急停止を判断する</text>
+      </g>
+      <path d="M326 25V67 M698 25V67" stroke="#7990a5"/>
+      <path class="flow" d="M80 88V148" marker-end="url(#a1)"/>
+      <path class="flow" d="M930 88V148" marker-end="url(#a1)"/>
+      <path class="flow return" d="M650 149V88" marker-end="url(#r1)"/>
+      <path class="flow return" d="M1113 149V88" marker-end="url(#r1)"/>
+      <text x="98" y="124" class="blue small">方針・目標</text>
+      <text x="630" y="124" class="teal small end">成果の報告・判断依頼</text>
+      <text x="946" y="124" class="blue small">指示</text>
+      <text x="1096" y="124" class="teal small end">異常報告</text>
+
+      <rect x="5" y="150" width="731" height="82" rx="8" class="light"/>
+      <rect x="5" y="270" width="731" height="82" rx="8" class="box"/>
+      <rect x="5" y="390" width="731" height="82" rx="8" class="box"/>
+      <rect x="5" y="510" width="731" height="82" rx="8" class="box"/>
+      <path class="line" d="M214 165V217 M214 285V337 M214 405V457 M214 525V577"/>
+      <g fill="#1550b0">
+        <circle cx="36" cy="191" r="16"/><circle cx="36" cy="311" r="16"/>
+        <circle cx="36" cy="431" r="16"/><circle cx="36" cy="551" r="16"/>
+      </g>
+      <g class="mid">
+        <text x="36" y="197" class="white small">1</text><text x="36" y="317" class="white small">2</text>
+        <text x="36" y="437" class="white small">3</text><text x="36" y="557" class="white small">4</text>
+      </g>
+      <text x="64" y="199" class="lead">AI部門長</text>
+      <text x="64" y="318" class="lead">AIボード</text>
+      <text x="64" y="438" class="key">AIマネージャー</text>
+      <text x="64" y="558" class="lead">AI社員</text>
+
+      <text x="237" y="184" class="key blue">部門全体の状況を把握する</text>
+      <text x="237" y="213" class="sub">稼働、所要時間、費用、品質、リスクを確認する</text>
+      <text x="237" y="304" class="key blue">変革　／　財務　／　人事　／　戦略　／　リスク</text>
+      <text x="237" y="333" class="sub">各役員が意見を交わし、組織の改善策を決める</text>
+      <text x="237" y="424" class="key blue">品質管理　／　育成　／　検証　／　コスト管理</text>
+      <text x="237" y="453" class="sub">担当を割り当て、部門を横断して仕事を管理する</text>
+      <text x="237" y="544" class="key blue">経営分析　／　営業支援　／　情報収集など</text>
+      <text x="237" y="573" class="sub">職務と社内規定に沿って業務を進め、成果物を提出する</text>
+
+      <path class="flow" d="M80 233V268" marker-end="url(#a1)"/>
+      <path class="flow" d="M80 353V388" marker-end="url(#a1)"/>
+      <path class="flow" d="M80 473V508" marker-end="url(#a1)"/>
+      <path class="flow return" d="M650 269V234" marker-end="url(#r1)"/>
+      <path class="flow return" d="M650 389V354" marker-end="url(#r1)"/>
+      <path class="flow return" d="M650 509V474" marker-end="url(#r1)"/>
+      <text x="98" y="257" class="small blue">検討課題</text>
+      <text x="98" y="377" class="small blue">改善方針</text>
+      <text x="98" y="497" class="small blue">業務の割り当て</text>
+      <text x="630" y="257" class="small teal end">決議・未解決事項</text>
+      <text x="630" y="377" class="small teal end">課題・改善案</text>
+      <text x="630" y="497" class="small teal end">成果物・業務上の課題</text>
+
+      <path d="M747 153H757V590H747" class="line"/>
+      <path d="M757 319H866" class="flow return" marker-end="url(#r1)"/>
+      <path d="M867 444H758" class="flow" marker-end="url(#a1)"/>
+      <text x="812" y="307" class="small teal mid">稼働記録</text>
+      <text x="812" y="432" class="small blue mid">運用・停止</text>
+      <rect x="868" y="150" width="287" height="442" rx="8" class="green"/>
+      <text x="892" y="188" class="lead teal">AIOC</text>
+      <text x="892" y="216" class="key">AI社員の運用センター</text>
+      <path stroke="#9ac8bd" d="M892 235H1131 M892 345H1131 M892 450H1131"/>
+      <text x="892" y="264" class="key teal">配属前</text>
+      <text x="892" y="292" class="sub">IDと業務ごとの権限を管理</text>
+      <text x="892" y="318" class="sub">スキル確認と受入検査</text>
+      <text x="892" y="375" class="key teal">稼働中</text>
+      <text x="892" y="403" class="sub">品質・費用・操作を監視</text>
+      <text x="892" y="429" class="sub">異常にはAIが一次対処</text>
+      <text x="892" y="480" class="key teal">解決できないとき</text>
+      <text x="892" y="509" class="sub">人に判断を求め、必要なら</text>
+      <text x="892" y="535" class="sub">対象のAI社員を緊急停止</text>
+      <text x="892" y="570" class="small teal">独立監査AIも段階的に導入</text>
+    </svg>
+    </div>
+    <figcaption>
+      <p>NECの公表内容から役割別に再構成。矢印は主な情報の流れを示す。案件ごとの回覧順は公開情報からは確定できない。</p>
+      <div class="links"><b>出典</b>
+        <a href="https://jpn.nec.com/press/202608/20260810_01.html">NEC 8月10日発表</a>
+        <a href="https://jpn.nec.com/press/202608/images/1001-01-01.pdf">組織図・業務例（別紙）</a>
+        <a href="https://wisdom.nec.com/ja/feature/ai/2026102901/index.html">マネージャーの分担</a>
+        <a href="https://jpn.nec.com/press/202612/20261214_01.html">NEC 12月14日発表</a>
+      </div>
+    </figcaption>
+  </figure>
+</article>
+<article id="weekly-sales">
+  <div class="tag product"><b>02</b> Vivantの製品案　／　営業週報の動作例</div>
+  <h2>週報を渡す前に、どこで間違いを止めるか</h2>
+  <p class="intro">架空の営業案件で、2026年12月4日と11日を比較する。AIが数値と根拠を揃え、人が次の対応を決める。</p>
+  <figure>
+    <p class="mobile">図は左右にスクロールできます。</p>
+    <div class="scroll" tabindex="0" aria-label="図2　営業週報">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 606" role="img" aria-labelledby="title2 desc2">
+      <title id="title2">営業週報の入力検査、集計、検算、判断依頼</title>
+      <desc id="desc2">受付担当は金額と単位を検査し、単位が千円なら人に修正を依頼する。修正後に分析担当が進行中の金額を集計し、検証担当が段階別合計と案件別増減で照合する。今週は420万円。営業責任者に北斗食品の見積について確認を依頼するか尋ねる。</desc>
+      <defs>
+        <marker id="r2" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L6 3.5 0 7Z" fill="#00685e"/></marker>
+        <marker id="b2" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L6 3.5 0 7Z" fill="#96431c"/></marker>
+      </defs>
+      <rect x="5" y="5" width="240" height="150" rx="8" class="green"/>
+      <rect x="309" y="5" width="240" height="150" rx="8" class="green"/>
+      <rect x="613" y="5" width="240" height="150" rx="8" class="green"/>
+      <rect x="917" y="5" width="238" height="150" rx="8" class="light"/>
+      <text x="24" y="34" class="small teal">AI　01</text>
+      <text x="24" y="69" class="lead">受付担当</text>
+      <text x="24" y="103">2週分のCSVを受け取り</text>
+      <text x="24" y="130">重複、単位、金額を確認</text>
+      <text x="328" y="34" class="small teal">AI　02</text>
+      <text x="328" y="69" class="lead">分析担当</text>
+      <text x="328" y="103">案件IDで前週と照合し</text>
+      <text x="328" y="130">停滞と期日超過を検出</text>
+      <text x="632" y="34" class="small teal">AI　03</text>
+      <text x="632" y="69" class="lead">検証担当</text>
+      <text x="632" y="103">2通りの計算で照合し</text>
+      <text x="632" y="130">根拠と提案を確認</text>
+      <text x="936" y="34" class="small blue">人</text>
+      <text x="936" y="69" class="lead">営業責任者</text>
+      <text x="936" y="103">週報と根拠を読み</text>
+      <text x="936" y="130">次の行動を決める</text>
+      <path class="flow return" d="M246 85H307" marker-end="url(#r2)"/>
+      <path class="flow return" d="M550 85H611" marker-end="url(#r2)"/>
+      <path class="flow return" d="M854 85H915" marker-end="url(#r2)"/>
+      <text x="277" y="72" class="small teal mid">合格</text>
+      <text x="581" y="72" class="small teal mid">集計</text>
+      <text x="885" y="72" class="small teal mid">合格</text>
+      <path class="flow reject" d="M25 156V226" marker-end="url(#b2)"/>
+      <text x="39" y="197" class="small rust">不備あり</text>
+      <path class="flow return" d="M212 226V157" marker-end="url(#r2)"/>
+      <text x="226" y="197" class="small teal">人が修正し、新しい版を再検査</text>
+      <path d="M732 156V227" stroke="#00685e" stroke-width="1.7" stroke-dasharray="5 5"/>
+      <text x="747" y="197" class="small teal">検算の内訳</text>
+
+      <rect x="5" y="228" width="464" height="241" rx="8" class="amber"/>
+      <text x="25" y="264" class="lead rust">単位が違えば、週報全体を保留</text>
+      <text x="25" y="295" class="sub">12月11日　北斗食品（D103）の例</text>
+      <path d="M25 311H449" stroke="#dfb495"/>
+      <text x="25" y="342" class="key rust">差し戻し</text>
+      <text x="147" y="342" class="mono">800,千円</text>
+      <text x="25" y="374" class="key teal">再提出</text>
+      <text x="147" y="374" class="mono">800000,JPY</text>
+      <text x="25" y="416" class="sub">自動換算も、該当行の除外もしない。</text>
+      <text x="25" y="443" class="sub">担当者は元の見積を確認し、円単位で再提出。</text>
+
+      <rect x="489" y="228" width="666" height="241" rx="8" class="box"/>
+      <text x="511" y="264" class="lead">進行中の4件を検算</text>
+      <text x="1131" y="264" class="key teal end">今週 420万円　前週比 −23.6%</text>
+      <text x="511" y="295" class="sub">受注・失注は残高から外す。図中の金額は万円単位。</text>
+      <path d="M511 311H1131" class="line"/>
+      <text x="511" y="341" class="small teal">段階別</text>
+      <text x="618" y="341" class="sub">初回 90 ＋ 提案 180 ＋ 交渉 150</text>
+      <text x="1131" y="342" class="key teal end">＝ 420</text>
+      <text x="511" y="375" class="small teal">案件別</text>
+      <text x="618" y="375" class="sub">前週 550 ＋ 新規 90 ＋ 増額 30</text>
+      <text x="618" y="402" class="sub">　　　　− 受注 200 − 失注 50</text>
+      <text x="1131" y="402" class="key teal end">＝ 420</text>
+      <text x="511" y="444" class="key">130万円減の主因は、港工業の200万円の受注。</text>
+
+      <rect x="5" y="490" width="1150" height="111" rx="8" fill="#102740"/>
+      <text x="30" y="535" class="lead white">判断依頼</text>
+      <text x="30" y="568" class="small white">D103　北斗食品</text>
+      <path d="M197 511V580" stroke="#7990a5"/>
+      <text x="225" y="535" class="lead white">佐藤さんに、見積への回答状況の確認を依頼しますか？</text>
+      <text x="225" y="571" class="white">提案から21日、期日超過2日。記録漏れの可能性あり。Vivantは顧客に連絡しません。</text>
+    </svg>
+    </div>
+    <figcaption>
+      <p>図では執筆工程を省略。品質担当マネージャーが検証する。同じ段階で14日以上なら停滞、期日が集計日前なら超過。D103は両方に該当する1件。</p>
+      <div class="links"><b>検証用データ</b>
+        <a href="../examples/weekly-sales/deals.csv">正常な入力</a>
+        <a href="../examples/weekly-sales/invalid.csv">差し替え用の異常行</a>
+        <a href="../examples/weekly-sales/report.md">週報全文</a>
+        <a href="../examples/weekly-sales/README.md">検証手順</a>
+        <a href="https://ai.watch.impress.co.jp/docs/news/2164602.html">設計の背景となった単位誤りの報道</a>
+      </div>
+    </figcaption>
+  </figure>
+</article>
+
+<article id="improvement">
+  <div class="tag"><b>03</b> NECの公開事例とVivantの製品案　／　改善と配属</div>
+  <h2>振り返りから業務を改善し、必要なAI社員を配属する</h2>
+  <p class="intro">繰り返す問題を見つけたら、今いるAI社員で解決できるかを確かめる。新しい職務が必要なときは、試作して人が配属を決める。</p>
+  <figure>
+    <p class="mobile">図は左右にスクロールできます。</p>
+    <div class="scroll" tabindex="0" aria-label="図3　改善と配属">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1160 606" role="img" aria-labelledby="title3 desc3">
+      <title id="title3">NECの週次改善とVivantで提案するAI社員配属の二つの経路</title>
+      <desc id="desc3">NECでは金曜に課題を集め月曜に審議し、AIか人が対応して翌週の調査で効果を確かめる。Vivantでは人からの依頼と成果物へのコメントを基にしたAIの提案から始め、既存の担当で対応できるか検討する。新設時のみ試作、受入検査、人の承認を経て配属する。</desc>
+      <defs>
+        <marker id="a3" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L6 3.5 0 7Z" fill="#1550b0"/></marker>
+        <marker id="r3" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L6 3.5 0 7Z" fill="#00685e"/></marker>
+      </defs>
+      <rect x="5" y="4" width="6" height="25" rx="2" fill="#1550b0"/>
+      <text x="24" y="24" class="lead blue">NECの公開事例</text>
+      <text x="229" y="24" class="key">毎週、課題への対応とその効果を確認する</text>
+
+      <rect x="5" y="74" width="217" height="124" rx="8" class="light"/>
+      <rect x="273" y="74" width="220" height="124" rx="8" class="light"/>
+      <rect x="559" y="46" width="292" height="80" rx="8" class="box"/>
+      <rect x="559" y="146" width="292" height="80" rx="8" class="box"/>
+      <rect x="919" y="74" width="236" height="124" rx="8" class="light"/>
+      <text x="24" y="108" class="key blue">金曜 16時</text>
+      <text x="24" y="145">全AI社員から課題と</text>
+      <text x="24" y="172">改善提案を集める</text>
+      <text x="292" y="108" class="key blue">月曜 9時</text>
+      <text x="292" y="145">AI役員会で審議し</text>
+      <text x="292" y="172">対応先を決める</text>
+      <text x="577" y="77" class="key blue">AIが対応</text>
+      <text x="577" y="105" class="sub">権限内で仕事の進め方を改善</text>
+      <text x="577" y="177" class="key blue">人に依頼</text>
+      <text x="577" y="205" class="sub">データや権限の不足を解決</text>
+      <text x="938" y="108" class="key blue">翌週の調査</text>
+      <text x="938" y="145">改善の効果を確認し</text>
+      <text x="938" y="172">残った課題を抽出</text>
+      <path d="M223 136H271" class="flow" marker-end="url(#a3)"/>
+      <path d="M494 136H525V86H557" class="flow" marker-end="url(#a3)"/>
+      <path d="M525 136V186H557" class="flow" marker-end="url(#a3)"/>
+      <path d="M852 86H885V136H917" class="flow" marker-end="url(#a3)"/>
+      <path d="M852 186H885V136" class="flow"/>
+      <path d="M1037 199V258H113V200" class="flow" marker-end="url(#a3)"/>
+      <rect x="404" y="239" width="341" height="34" fill="white"/>
+      <text x="575" y="264" class="small blue mid">未解決の課題を次の議論へ戻す</text>
+      <path d="M5 295H1155" class="line"/>
+
+      <rect x="5" y="319" width="6" height="25" rx="2" fill="#00685e"/>
+      <text x="24" y="339" class="lead teal">Vivantの製品案</text>
+      <text x="229" y="339" class="key">業務の依頼と、現場の知見から生まれた提案を同じ手順で審査する</text>
+
+      <rect x="5" y="366" width="281" height="94" rx="8" class="green"/>
+      <rect x="5" y="485" width="281" height="110" rx="8" class="green"/>
+      <text x="23" y="401" class="key teal">A　人からの依頼</text>
+      <text x="23" y="434" class="sub">対話で目的と必要資料を確認</text>
+      <text x="23" y="517" class="key teal">B　AIからの提案</text>
+      <text x="23" y="548" class="sub">週報への修正コメントから</text>
+      <text x="23" y="574" class="sub">繰り返し使える判断基準を抽出</text>
+      <path d="M287 413H314V476H343 M287 540H314V476" class="flow return"/>
+      <path d="M314 476H343" class="flow return" marker-end="url(#r3)"/>
+      <rect x="345" y="414" width="200" height="125" rx="8" class="box"/>
+      <text x="445" y="449" class="key teal mid">職務を照合</text>
+      <text x="445" y="484" class="mid">既存の担当で</text>
+      <text x="445" y="511" class="mid">対応できるか？</text>
+      <path d="M546 476H569V408H652" class="flow return" marker-end="url(#r3)"/>
+      <path d="M569 476V542H652" class="flow return" marker-end="url(#r3)"/>
+      <text x="610" y="395" class="small teal mid">できる</text>
+      <text x="610" y="530" class="small teal mid">新設</text>
+      <rect x="655" y="366" width="500" height="84" rx="8" class="box"/>
+      <text x="674" y="399" class="key teal">既存のAI社員を活用</text>
+      <text x="674" y="429" class="sub">必要に応じて検査項目や手順の変更を提案する</text>
+      <rect x="655" y="488" width="168" height="107" rx="8" class="green"/>
+      <rect x="867" y="488" width="150" height="107" rx="8" class="light"/>
+      <rect x="1060" y="488" width="95" height="107" rx="8" fill="#00685e"/>
+      <text x="739" y="531" class="key teal mid">試作・受入検査</text>
+      <text x="739" y="565" class="small mid">技能・権限を確認</text>
+      <text x="942" y="531" class="key blue mid">人の承認</text>
+      <text x="942" y="565" class="small mid">責任者が判断</text>
+      <text x="1107" y="549" class="key white mid">配属</text>
+      <path d="M824 542H865" class="flow return" marker-end="url(#r3)"/>
+      <path d="M1018 542H1058" class="flow return" marker-end="url(#r3)"/>
+    </svg>
+    </div>
+    <figcaption>
+      <p>下段はNECの2経路を参考にした設計案。受入検査に通らない、または人が承認しない場合は配属しない。</p>
+      <div class="links"><b>出典</b>
+        <a href="https://jpn.nec.com/corporateblog/202610/03.html">NECの週次改善</a>
+        <a href="https://www.youtube.com/watch?v=WwS7b9iPIuw&amp;t=295s">説明会動画 4分55秒・業務依頼</a>
+        <a href="https://www.youtube.com/watch?v=WwS7b9iPIuw&amp;t=132s">同 2分12秒・知見の抽出</a>
+        <a href="https://jpn.nec.com/press/202612/20261214_01.html">受入検査と承認</a>
+      </div>
+    </figcaption>
+  </figure>
+</article>
+</main>
+<footer>
+  <a href="nec-research.md">NEC調査ノート</a>
+  <a href="visual-evidence.md">映像・画面の調査記録</a>
+  <a href="product-spec.md">製品仕様</a>
+  <a href="cockpit.html">画面案</a>
+</footer>
+</body>
+</html>

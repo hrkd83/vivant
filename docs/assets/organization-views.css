@@ -1,0 +1,59 @@
+.operations {grid-template-rows:auto 1fr;min-width:0}
+.operations [hidden]{display:none!important}
+.operations .head{flex-wrap:wrap;padding-block:10px;gap:8px}
+#viewSwitch{display:flex;align-items:center;background:#0a1524;border:1px solid #2b4057;padding:3px;border-radius:9px}
+#viewSwitch button{padding:6px 13px;color:#bdcde0;font-size:12px;white-space:nowrap;border-radius:6px;text-align:center}
+#viewSwitch button:hover{color:#fff;background:#19293c}
+#viewSwitch button[aria-pressed=true]{background:#214441;color:#8df8d8;font-weight:650}
+#view-flow {display:grid;grid-template-rows:1fr 1fr}
+#view-org,#view-office{display:flex;flex-direction:column;justify-content:space-evenly;gap:10px;padding:12px 0}
+.group-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(16px,2vw,28px)}
+.team{--unit:#8cc3ff;--shade:#1d3550;position:relative;min-width:0}
+.team.sec{--unit:#c2b2fe;--shade:#332d54}
+.team+.team:before{content:"";position:absolute;left:calc(clamp(16px,2vw,28px) / -2);top:0;height:100%;width:1px;background:var(--line)}
+.team h3{display:flex;align-items:center;color:var(--unit);gap:6px;font-size:14px}
+.team .between{gap:4px}
+.team .action{font-size:12px}
+.team .action svg{width:13px}
+.tree{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 8px;margin-top:12px;position:relative}
+.tree:before{content:'';position:absolute;top:calc(50% - 1px);height:12px;left:calc(25% - 2px);right:calc(25% - 2px);border:1.5px solid #536d8c;border-bottom:none;border-radius:6px 6px 0 0}
+.person{position:relative;display:flex;align-items:center;justify-content:center;gap:9px;background:#182839;border:1px solid #324962;border-radius:9px;padding:9px 5px;min-height:76px}
+.person.lead{grid-column:1/-1;justify-self:center;width:60%;background:var(--shade);border-color:color-mix(in srgb,var(--unit) 47%, transparent)}
+.person.lead:after{content:'';position:absolute;top:100%;left:50%;height:12px;width:1px;background:#536d8c}
+.person:hover,.seat:hover .seat-name{border-color:var(--unit);background:#24394e}
+.portrait{background:#34526a;flex:none;width:36px;height:36px;border-radius:50%;overflow:hidden}
+.sec .portrait{background:#534878}
+.person b,.seat-name b{font-size:14px}
+.person span,.seat-name span{font-size:11px;color:var(--muted);margin-left:6px}
+.person small{display:block;line-height:1.65;color:var(--unit);font-size:11.5px}
+.ledger{border-top:1px solid var(--line);padding-top:9px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px;color:var(--muted);font-size:12px}
+.ledger em{font-style:normal;color:var(--amber)}
+.ledger button{color:#bdd8f9;font-weight:500;border-radius:5px;border:1px solid #405875;padding:2px 8px;font-size:11px}
+.ledger button:hover{background:#1d3652}
+.room{position:relative;margin-top:3px;background:radial-gradient(ellipse at 50% 60%,var(--shade),transparent 70%)}
+.seats{display:flex;align-items:stretch;gap:5px}
+.seat{flex:1;min-width:0;text-align:center}
+.seat-name{display:block;border:1px solid transparent;padding:4px 1px;border-radius:6px}
+.seat-name small{display:block;color:var(--unit);font-size:11px}
+.seat-name b{font-size:13px}
+.seat-hit{position:absolute;width:24%;height:calc((100% - 52px)*.46);left:var(--x);top:calc((100% - 52px)*var(--y));transform:translate(-50%,-50%);border-radius:40%}
+.seat:is(:hover,:focus-visible) .seat-hit{box-shadow:0 0 14px #97c3f83d,inset 0 0 13px #91baff24;outline:1px solid var(--unit)}
+@media(max-width:1120px) and (min-width:951px),(max-width:750px){
+  .person{gap:6px}.person.lead{width:68%}.portrait{width:28px;height:28px}.person b{font-size:13px}.person small{font-size:11px}
+  .person span,.seat-name span{margin-left:3px;font-size:10px}
+  #viewSwitch button{padding-inline:9px}
+}
+@media(max-width:650px){
+  .group-grid{grid-template-columns:1fr;gap:12px}
+  .team+.team{border-top:1px solid var(--line);padding-top:12px}
+  .team+.team:before{display:none}
+  .person{min-height:60px}.portrait{height:32px;width:32px}
+  .person.lead{width:58%}.tree{margin-top:9px}
+  .operations .head{display:grid;grid-template-columns:1fr}
+  #viewSwitch{width:100%}#viewSwitch button{flex:auto;font-size:12px;padding:7px 3px}
+  .room{max-width:430px;margin-inline:auto}.ledger{font-size:11px}
+}
+@media(max-width:370px){
+  .person{gap:4px}.portrait{width:24px;height:24px}.person small{font-size:10px}
+  #viewSwitch button{font-size:11px}.seat-name b{font-size:12px}
+}

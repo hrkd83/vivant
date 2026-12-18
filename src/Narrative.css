@@ -1,0 +1,437 @@
+dialog.narrative-dialog {
+  --pad: clamp(18px, 3.3vw, 34px);
+  width: min(960px, 95vw);
+  max-height: 92dvh;
+  padding: 0;
+  border: 1px solid #344c70;
+  border-radius: 17px;
+  background: #101b30;
+  overflow: hidden;
+}
+.narrative-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.narrative-dialog > header,
+.narrative-dialog > footer {
+  flex: none;
+  padding: 16px var(--pad);
+  background: #111f36;
+}
+.narrative-dialog > header,
+.narrative-field > div,
+.narrative-modes,
+.narrative-modes button,
+.narrative-controls,
+.narrative-dialog h3,
+.narrative-version,
+.narrative-prompt,
+.narrative-references > div {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.narrative-dialog > header {
+  gap: 14px;
+  background: radial-gradient(ellipse at 0 0, #2458885e, transparent 72%), #11213b;
+  border-bottom: 1px solid #2b4265;
+}
+.narrative-dialog > header .square {
+  margin-left: auto;
+}
+.narrative-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  color: #79dafc;
+  background: #113458;
+  box-shadow: 0 0 0 5px #21548730;
+  border: 1px solid #36679a;
+  border-radius: 100%;
+}
+.narrative-icon svg.lucide {
+  width: 26px;
+  height: 26px;
+  stroke-width: 1.4;
+}
+.narrative-dialog > header small {
+  color: #96bce9;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+}
+.narrative-scroll {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  padding: 20px var(--pad) 24px;
+}
+.narrative-purpose {
+  margin-bottom: 16px;
+  padding: 11px 15px;
+  background: linear-gradient(108deg, #142e47, #10223c);
+  border-left: 2px solid #64d9ea;
+  border-radius: 0 9px 9px 0;
+}
+.narrative-purpose h3 {
+  font-size: 12px;
+  color: #86e1f2;
+  gap: 6px;
+  letter-spacing: 0.04em;
+}
+.narrative-purpose h3 svg.lucide {
+  width: 14px;
+  height: 14px;
+  color: inherit;
+}
+.narrative-purpose p {
+  font-size: 13px;
+  margin: 5px 0 0;
+  line-height: 1.7;
+  color: #d3e6fb;
+}
+.narrative-scroll > p {
+  margin: 0 0 14px;
+}
+.narrative-scroll .narrative-message {
+  color: #78e1d1;
+}
+.narrative-modes {
+  flex-wrap: wrap;
+  width: fit-content;
+  gap: 3px;
+  margin-bottom: 20px;
+  padding: 4px;
+  border-radius: 10px;
+  border: 1px solid #2b4164;
+  background: #0a1426;
+}
+.narrative-modes button {
+  justify-content: center;
+  gap: 7px;
+  padding: 7px 16px;
+  border-radius: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #adc2df;
+}
+.narrative-modes button:hover {
+  color: white;
+}
+.narrative-modes button[aria-pressed='true'] {
+  color: #c4deff;
+  background: #203e6c;
+  box-shadow: inset 0 0 0 1px #3b6192;
+}
+.narrative-modes svg.lucide,
+.narrative-dialog h3 svg.lucide {
+  width: 16px;
+  height: 16px;
+  color: #8cc8ff;
+}
+.narrative-grid,
+.narrative-report {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 24px;
+}
+.narrative-field > div {
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.narrative-field label {
+  color: #eff5ff;
+}
+.narrative-field small {
+  font-size: 11px;
+  margin-top: 0;
+}
+.narrative-counter {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.narrative-field textarea {
+  background: #091529;
+  min-height: 78px;
+  font-size: 14px;
+}
+.narrative-field textarea::placeholder {
+  font-size: 13px;
+  color: #92a6c5;
+}
+.narrative-counter[data-invalid='true'] {
+  color: #ffaf91;
+}
+.narrative-field textarea[aria-invalid='true'] {
+  border-color: #ffaf91;
+}
+.narrative-guide {
+  display: grid;
+  grid-template-columns: 182px 1fr;
+  gap: 22px;
+}
+.narrative-guide ol {
+  display: grid;
+  gap: 6px;
+  list-style: none;
+  padding: 0;
+  align-content: start;
+}
+.narrative-guide button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 8px 11px;
+  gap: 10px;
+  border-radius: 7px;
+  color: #9db1d1;
+  text-align: left;
+  font-size: 12px;
+}
+.narrative-guide button[aria-current],
+.narrative-guide button:hover {
+  background: #20385d;
+  color: #dbeaff;
+}
+.narrative-guide button svg.lucide {
+  width: 14px;
+  color: #68deca;
+}
+.narrative-guide button span {
+  font-size: 13px;
+}
+.narrative-prompt {
+  margin-bottom: 20px;
+  gap: 15px;
+}
+.narrative-prompt img {
+  width: 55px;
+  height: 55px;
+  object-fit: cover;
+  object-position: top;
+  border-radius: 12px;
+  background: radial-gradient(#164d73, #081528);
+}
+.narrative-prompt p {
+  font-size: 16px;
+  color: #e5f3ff;
+  margin: 0;
+}
+.narrative-guide .narrative-field + small {
+  margin-top: 8px;
+}
+.narrative-version {
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+.narrative-version select {
+  width: auto;
+  font-size: 13px;
+  padding: 6px 10px;
+}
+.narrative-report {
+  gap: 22px 32px;
+}
+.narrative-report > section {
+  min-width: 0;
+}
+.narrative-dialog h3 {
+  letter-spacing: 0.03em;
+  font-size: 14px;
+}
+.narrative-report dl {
+  margin: 0;
+}
+.narrative-report dl > div,
+.narrative-report article {
+  margin-top: 13px;
+  padding-top: 12px;
+  border-top: 1px solid #273955;
+}
+.narrative-report dt,
+.narrative-report article strong {
+  color: #b1caed;
+  font-weight: 600;
+  font-size: 12px;
+}
+.narrative-report article b {
+  color: #77e5dc;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  margin-right: 8px;
+}
+.narrative-report dd,
+.narrative-report article p {
+  color: #e1edff;
+  margin: 5px 0 0;
+  white-space: pre-wrap;
+  font-size: 13px;
+  line-height: 1.8;
+}
+.narrative-references {
+  margin-top: 20px;
+}
+.narrative-references h3 span {
+  font-size: 12px;
+  color: var(--muted);
+}
+.narrative-references > div {
+  align-items: flex-start;
+  margin-top: 10px;
+}
+.narrative-references details {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+}
+.narrative-references summary {
+  padding: 5px 9px;
+  border-radius: 7px;
+  background: #132746;
+}
+.narrative-references blockquote {
+  margin: 10px;
+  border-left: 2px solid #3b6697;
+  padding: 2px 10px;
+  color: #b2c4dc;
+  white-space: pre-wrap;
+}
+.narrative-references blockquote b {
+  display: block;
+  font-size: 12px;
+}
+.narrative-disclosure {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 20px;
+  padding: 14px;
+  background: #122947;
+  border-radius: 10px;
+  color: #87c7ff;
+}
+.narrative-disclosure p {
+  margin: 0;
+  color: #c2d8f6;
+  font-size: 12px;
+}
+.narrative-disclosure p + p {
+  margin-top: 6px;
+  color: #ffd497;
+  font-weight: 600;
+}
+.narrative-dialog > footer {
+  border-top: 1px solid #2b4265;
+}
+.narrative-dialog > footer p {
+  margin: 0 0 10px;
+  color: #ffb499;
+}
+.narrative-controls {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.narrative-controls > :first-child {
+  margin-right: auto;
+}
+.narrative-controls button {
+  font-size: 13px;
+}
+@media (max-width: 680px) {
+  dialog.narrative-dialog {
+    --pad: 16px;
+    max-height: 95dvh;
+  }
+  .narrative-dialog > header,
+  .narrative-dialog > footer {
+    padding-block: 12px;
+  }
+  .narrative-scroll {
+    padding-block: 14px;
+  }
+  .narrative-grid,
+  .narrative-guide,
+  .narrative-report {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .narrative-modes {
+    width: 100%;
+  }
+  .narrative-modes button {
+    padding: 8px 3px;
+    font-size: 12px;
+    flex: 1;
+    white-space: nowrap;
+  }
+  .narrative-modes button svg {
+    display: none;
+  }
+  .narrative-guide ol {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px;
+  }
+  .narrative-guide button {
+    padding: 3px 7px;
+    gap: 6px;
+  }
+  .narrative-guide button span {
+    font-size: 11px;
+  }
+  .narrative-prompt p {
+    font-size: 14px;
+  }
+  .narrative-field textarea {
+    font-size: 16px;
+  }
+  .narrative-controls button {
+    font-size: 12px;
+    padding-inline: 10px;
+  }
+  .narrative-controls strong {
+    width: 100%;
+    font-size: 13px;
+  }
+}
+.narrative-source-link {
+  width: fit-content;
+  max-width: 100%;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.narrative-source-link b {
+  border: 1px solid #466991;
+  border-radius: 4px;
+  color: #a2d5ff;
+  padding: 1px 4px;
+  font-size: 10px;
+}
+.narrative-source-link svg.lucide {
+  width: 13px;
+  height: 13px;
+}
+.narrative-source-link:hover {
+  color: #d5ecff;
+}
+.narrative-references details > a {
+  margin: 6px 0;
+}
+.narrative-evidence {
+  margin-top: 5px;
+  padding: 0;
+  border: none;
+  font-size: 12px;
+}
+.narrative-evidence[open] > summary {
+  margin-bottom: 6px;
+}
+.narrative-evidence blockquote {
+  margin: 5px 0;
+  padding: 8px 10px;
+  border-left: 2px solid #4774a9;
+  background: #0e192b;
+  white-space: pre-wrap;
+}
+.narrative-evidence blockquote p {
+  margin: 4px 0 0;
+}

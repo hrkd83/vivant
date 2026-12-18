@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' file:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Vivant ｜ 朝の判断会議</title>
+<style>
+:root{color-scheme:dark;--bg:#0a1421;--panel:#111f31;--inner:#182b40;--line:#2c4055;--muted:#b0c1d1;--green:#77e1bc;--blue:#9ecbff;--amber:#ffcb87;--accent:var(--green)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#f4f8fc;font:14px/1.65 system-ui,"Hiragino Sans","Yu Gothic",sans-serif;font-variant-numeric:tabular-nums}
+body.security{--accent:var(--amber)}main{max-width:1230px;padding:0 clamp(14px,3vw,36px) 18px;margin:auto}
+header,nav,.row,.profile,.act,footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,.spread,footer{justify-content:space-between}header{border-bottom:1px solid var(--line);padding:16px 0}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(21px,2.4vw,29px);font-weight:650}h2{font-size:18px}h3{font-size:14px}
+.brand{font-size:21px;font-weight:700;letter-spacing:-.6px;margin-right:12px}.brand svg{vertical-align:-4px;margin-right:7px}
+small,.meta,footer{font-size:12px;color:var(--muted)}.accent{color:var(--accent);font-weight:600}.tag{font-size:12px;padding:2px 8px;border:1px solid var(--line);border-radius:6px;color:var(--muted)}
+button,select{border:1px solid var(--line);background:var(--inner);color:inherit;border-radius:9px;font:inherit;cursor:pointer;min-height:40px;padding:8px 14px}
+button:hover,select:hover{border-color:var(--accent)}button:disabled{cursor:default;color:var(--muted);background:#213245;border-color:var(--line)}
+button:focus-visible,a:focus-visible,summary:focus-visible,select:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+a{color:var(--blue);text-underline-offset:4px}.plain{background:none;color:var(--muted);font-size:12px;min-height:34px}
+.intro{margin:23px 0 19px;gap:16px}nav{background:#101e2f;padding:4px;border-radius:12px;border:1px solid var(--line);gap:4px}
+nav button{background:none;border:0;color:var(--muted);font-weight:600}nav button[aria-pressed=true]{background:#254052;color:var(--accent)}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:16px}
+.stat{padding:12px 18px;border:1px solid var(--line);border-radius:12px;background:var(--panel);display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+.stat b{color:var(--accent);font-size:24px}.stat span{font-size:13px;color:#d1deeb}
+.layout{display:grid;grid-template-columns:minmax(300px, .95fr) minmax(0,1.7fr);gap:16px;align-items:start}
+.panel{background:var(--panel);border:1px solid var(--line);padding:20px;border-radius:16px}
+.caption{font-size:12px;letter-spacing:.035em;color:var(--accent);font-weight:600}
+.choices{display:grid;gap:10px;margin-top:13px}
+.option{width:100%;text-align:left;background:transparent;display:grid;gap:5px;padding:14px;border-radius:11px}
+.option[aria-pressed=true]{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,var(--panel))}
+.option strong{font-size:15px;font-weight:600}.option .marker{font-size:11px;color:var(--accent);font-weight:bold}
+.option small{line-height:1.55}.n{font-size:12px;color:var(--muted)}.rule{border-top:1px solid var(--line);margin-top:17px;padding-top:15px}
+.lead{font-size:clamp(19px,1.8vw,23px);line-height:1.55;letter-spacing:.01em;margin:10px 0 7px;text-wrap:balance}
+.copy{font-size:15px;line-height:1.92;color:#e0eaf5;white-space:pre-line}
+.notes{padding:12px 0 3px;display:grid;gap:12px}.profile{align-items:flex-start;display:grid;grid-template-columns:47px 1fr;gap:12px}
+.profile img{width:47px;height:47px;border-radius:50%;object-fit:cover;object-position:50% 25%;border:1px solid #425a72}
+.profile h3{font-size:13px;font-weight:600;color:var(--green)}.profile:last-child h3{color:var(--amber)}
+.profile p{font-size:13px;color:#d7e4f2;line-height:1.7}
+.fact{padding:12px 15px;border-left:3px solid var(--amber);background:#362d27;color:#ffddb0;border-radius:0 8px 8px 0;margin-top:13px;font-size:13px}
+.clear{background:#102e32;border-left-color:var(--green);color:#a5edd9}
+.act{margin-top:16px}.primary{border:0;background:var(--accent);color:#0b2025;font-weight:650}.primary:hover{filter:brightness(1.07)}
+select{font-size:13px;padding:7px}.trail{margin-top:14px;color:var(--muted);font-size:12px}
+.timeline{list-style:none;padding:0;margin:13px 0}.timeline li{display:grid;grid-template-columns:54px 1fr;align-items:baseline;line-height:1.5;margin:9px 0;gap:8px}
+time{font-size:12px;font-weight:600;color:var(--blue)}
+.impact{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0}
+.impact div{padding:10px 12px;border-radius:8px;background:var(--inner);display:grid;gap:1px}
+.impact strong{font-size:15px}.bar{height:5px;background:#283e54;border-radius:9px;overflow:hidden;margin:4px 0}
+.bar i{display:block;background:var(--amber);height:100%;border-radius:8px}.security .option:nth-child(2) i{background:#9ecbff}.security .option:nth-child(3) i{background:#94b0c5}
+footer{padding:14px 0;border-top:1px solid var(--line);margin-top:18px}summary{cursor:pointer;color:var(--blue)}
+@media(max-width:810px){.layout{grid-template-columns:1fr}.choices{grid-template-columns:repeat(3,minmax(0,1fr))}.panel{padding:15px}.option{align-content:start;padding:10px}.stat{padding:10px 12px}.stat b{font-size:21px}.option strong{font-size:14px}}
+@media(max-width:620px){.choices{grid-template-columns:1fr;gap:6px}.option{gap:2px}.option small{display:none}.intro{margin:16px 0 12px}.layout,.stats{gap:8px}.stat{padding:8px;display:grid;gap:0}.stat span{font-size:11px}.stat b{font-size:19px}.stats{margin-bottom:10px}nav{width:100%}nav button{font-size:13px;flex:1;padding:7px 2px}.impact div{padding:7px}.impact strong{font-size:13px}.impact small{font-size:11px}.option .bar{height:3px}.primary{flex-grow:1}.copy{font-size:14px}.profile{grid-template-columns:39px 1fr}.profile img{width:39px;height:39px}header{padding:10px 0}.brand{margin-right:2px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<div class="row"><span class="brand"><svg width="25" height="23" viewBox="0 0 26 24" aria-hidden="true"><path fill="#61debd" d="M0 1h6l8 15 8-15h4L14 24h-2Z"/><path fill="#83aeff" d="M9 1h9l-4.5 9Z"/></svg>Vivant</span><span class="tag">操作デモ</span><small>2026.12.16　09:00 JST</small></div>
+<div class="row"><a href="management-cockpit.html">← 経営コックピット</a><button class="plain" id="reset">最初に戻す</button></div>
+</header>
+<div class="row spread intro">
+<div><h1>朝の判断会議</h1><p class="meta" id="subtitle"></p></div>
+<nav aria-label="業務を選択"><button id="pr" aria-pressed="true">AIニュース広報</button><button id="sec" aria-pressed="false">社内の脅威</button></nav>
+</div>
+<section class="stats" id="stats" aria-label="処理件数"></section>
+<div class="layout">
+<section class="panel">
+<div class="row spread"><h2 id="listTitle"></h2><span id="origin" class="tag"></span></div>
+<div id="choices" class="choices"></div>
+<div class="rule meta" id="process"></div>
+</section>
+<section class="panel" aria-live="polite" aria-atomic="true" id="detail"></section>
+</div>
+<footer><span>広報は公表済みの資料を使った固定例。社内データ・社員の発言は架空です。実際の収集、投稿、通知、システム変更は行いません。</span><a href="member-room.html">固定メンバーと話すデモへ →</a></footer>
+</main>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const news=[
+{id:'google',date:'12/15',source:'Google',url:'https://blog.google/intl/ja-jp/company-news/technology/gemini-live-task/',
+ subject:'通話が終わっても、AIの仕事は続く',reason:'毎日の会議で「次は誰がやる？」が変わる。',
+ title:'「じゃあ、あとはお願い」で電話を切ったら、何が届く？',
+ body:'移動中に相談して、スマホを閉じる。デスクに着くころ、頼んでおいた作業の完了通知が届く。そんな使い方がGemini Liveで始まります。\nGoogleは、話しながら複数の用事を頼める更新を発表。通話後も作業を続けられます。AndroidとiOSに順次提供中です。',
+ miz:'「昨日の会議の宿題を、次の会議で初めて思い出す」。その経験がある人に届けたい一本です。',
+ san:'Googleの発表はスマホ向けです。開発用APIでも同じ動作になるとは書かず、提供範囲を明記しました。'},
+{id:'nec',date:'12/14',source:'NEC',url:'https://jpn.nec.com/press/202612/20261214_01.html',
+ subject:'17体から約200体へ。誰がAI社員を監督する？',reason:'「売上4.1倍」という下書きを検査で保留。',
+ title:'AI社員が約200体に。組織が大きくなっても、人が握る二つの判断。',
+ body:'8月に17体で始まったNECのAI組織は、約200体に拡大。12月に運用を始めたAIOCでは、人が配属を承認し、必要に応じて緊急停止します。\n営業支援で注目すべき数字は、新規案件の起票額の伸び率。支援を使った11社で＋87％、使わなかった顧客群で＋21％でした。',
+ miz:'社員が増えるにつれて、経営者にどんな判断が残るのか。そこに焦点を置きましょう。',
+ san:'発表の4.1倍は伸び率の比較です。売上の倍率や、AIだけで得た効果とは言えません。',
+ wrong:'AI社員の導入で売上4.1倍？',fix:'「売上」を裏付ける記述がありません。原典の注2に合わせて比較対象と伸び率を明示します。'},
+{id:'techtouch',date:'12/11',source:'テックタッチ',url:'https://techtouch.jp/news/20261209_techtouchuiagent/',
+ subject:'APIのない業務画面にも、AIの手が届く',reason:'入力とファイル添付を、身近な経費申請で考える。',
+ title:'経費申請、最後のコピペをAIに任せられたら？',
+ body:'領収書の数字を読み取った後に残る、画面への転記とファイルの添付。テックタッチが発表したUI Agentは、ブラウザの業務画面でその作業を引き受けます。最後の確定は人が担当します。\n業務別のAIは提供中。自社で作ったAIとの連携はβ版の先行検証段階です。',
+ miz:'「このシステムにはAPIがない」と諦めていた業務を、社内で一つ挙げてもらう記事にします。',
+ san:'業務別AIと自社AI連携は提供段階が異なります。経費申請は利用場面の例です。'}
+];
+const cases=[
+ {id:'INC-21',title:'販売管理のアカウントで普段と異なる操作',rank:'高',asset:'販売管理',scope:'ID 1件',impact:'調査中',owner:'ID管理班',by:'09:30',
+ events:[['08:12','通常と異なる環境からのサインイン通知'],['08:15','同じIDで新しい端末の利用を記録'],['08:23','同じIDで帳票の閲覧件数が増加']],
+ miz:'販売管理は受注処理に関わるため、先に担当者の確認を取りましょう。業務停止は報告されていません。',
+ san:'3件は同じIDに関する通知です。出張や端末の交換でも起こり得ます。本人確認が済むまで、不正利用や情報流出とは断定できません。',
+ task:'本人の利用状況と帳票の利用目的を確認し、影響の有無と未確認点を報告する。'},
+ {id:'INC-22',title:'設計資料の共有範囲に変更',rank:'中',asset:'設計資料',scope:'文書 2件',impact:'未確認',owner:'文書管理班',by:'10:00',
+ events:[['08:30','資料Aの共有範囲を拡大'],['08:31','同じ案件の資料Bも共有範囲を拡大']],
+ miz:'取引先向けの共同作業か、プロジェクト責任者に確認しましょう。',
+ san:'同じ案件の文書2件です。共有設定の変更だけでは、社外の誰かが内容を閲覧したかは分かりません。',
+ task:'共有範囲の変更が承認済みか、想定した共有先と実際の閲覧範囲が一致するかを確認する。'},
+ {id:'INC-23',title:'経理端末の状態報告が途切れている',rank:'要確認',asset:'経理端末',scope:'端末 1台',impact:'観測不足',owner:'端末管理班',by:'11:00',
+ events:[['08:47','管理台帳の最終受信時刻が更新されず、状態報告の遅延を通知']],
+ miz:'点検や入れ替えの予定を端末管理班に確認します。経理業務への影響は未確認です。',
+ san:'状態報告がない時間帯について、安全とも異常とも判断できません。観測できていない時間を明示します。',
+ task:'点検予定と最後に状態を確認できた時刻を突合し、次回確認時刻を記録する。'}
+];
+let view='pr',ix={pr:0,sec:0};
+const approved=new Set(),assigned=new Set(),fixed=new Set(),shorter=new Set();
+const countSignals=cases.reduce((n,c)=>n+c.events.length,0);
+function people(x){
+ return '<div class="notes rule">'+[['mizuno','水野','AI部門長',x.miz],['sanada','真田','AI品質管理',x.san]].map(([src,n,role,t])=>
+ '<div class="profile"><img alt="" src="assets/members/'+src+'.png"><div><h3>'+n+'　'+role+'</h3><p>'+t+'</p></div></div>').join('')+'</div>';
+}
+function show(){
+ const pr=view==='pr',i=ix[view],data=pr?news:cases;
+ document.body.classList.toggle('security',!pr);
+ for(const id of ['pr','sec'])$(id).setAttribute('aria-pressed',String(id===view));
+ $('subtitle').textContent=pr?'今週の発表から、読者に届ける一本を選びます。':'既存の通知をまとめ、誰が何を確認するかを決めます。';
+ $('listTitle').textContent=pr?'今週の候補':'確認の優先順位';
+ $('origin').textContent=pr?'公式発表から選定':'架空データ';
+ const stats=pr?[['候補記事',news.length+'件'],['要修正',news.filter((v,k)=>v.wrong&&!fixed.has(k)).length+'件'],['原稿承認済み',approved.size+'件']]:
+ [['元の通知',countSignals+'件'],['関連付け後',cases.length+'案件'],['担当未割当',cases.length-assigned.size+'件']];
+ $('stats').innerHTML=stats.map(([k,v])=>'<div class="stat"><span>'+k+'</span><b>'+v+'</b></div>').join('');
+ $('choices').innerHTML=data.map((v,k)=>{
+ const label=pr?v.date+'　'+v.source:v.id+'　優先度 '+v.rank;
+ const flag=pr?(approved.has(k)?'承認済み':v.wrong&&!fixed.has(k)?'要修正':'承認待ち'):(assigned.has(k)?'割当済み':'未割当');
+ const info=pr?'<small>'+(fixed.has(k)?'集計指標を訂正し、原典を明記。':v.reason)+'</small>':
+ '<div class="bar"><i style="width:'+v.events.length/countSignals*100+'%"></i></div><small>通知 '+v.events.length+'件　／　'+v.scope+'　・　'+v.by+'まで</small>';
+ return '<button class="option" data-ix="'+k+'" aria-pressed="'+(k===i)+'"><span class="row spread"><span class="n">'+label+'</span><span class="marker">'+flag+'</span></span><strong>'+(pr?v.subject:v.title)+'</strong>'+info+'</button>';
+ }).join('');
+ $('process').textContent=pr?'調査担当が発表日と原典を確認 → 編集担当が投稿案を作成 → 真田が事実を照合 → 人が原稿を承認':'分析担当が関連する通知を集約 → 水野が業務への影響を整理 → 真田が未確認点を明示 → 人が担当を決定。棒の長さは全通知に占める割合です。';
+ if(pr)renderPost(data[i],i);else renderCase(data[i],i);
+}
+function renderPost(d,i){
+ const hold=d.wrong&&!fixed.has(i),done=approved.has(i),compact=shorter.has(i);
+ $('detail').innerHTML='<div class="row spread"><span class="caption">広報原稿　／　'+(compact?'短い見出し':fixed.has(i)?'第2稿':'初稿')+'</span><a href="'+d.url+'" target="_blank" rel="noopener noreferrer">'+d.source+'の原典 ↗</a></div>'
+ +'<h2 class="lead">'+(hold?'【検査で保留】'+d.wrong:compact?d.subject:d.title)+'</h2>'
+ +(hold?'<div class="fact">'+d.fix+'</div>':'<p class="copy">'+d.body+'</p>')
+ +people(d)+(done?'<div class="fact clear">原稿を承認しました。外部への投稿はありません。</div>':'')
+ +'<div class="act">'+(hold?'<button id="fix" class="primary">根拠に沿って書き直す</button>':'')
+ +'<button class="primary" id="approve" '+(hold||done?'disabled':'')+'>'+(done?'承認済み':'デモ内で原稿を承認')+'</button>'
+ +(!hold&&!done?'<button id="revise">'+(compact?'元の見出しに戻す':'見出しを短くする')+'</button>':'')+'</div>'
+ +'<div class="trail" id="feedback">'+(hold?'訂正するまで承認できません。':done?'公開処理は行いません。':'この版を承認するか、短い見出しも比較してみてください。')+'</div>';
+ if(hold)$('fix').onclick=()=>{fixed.add(i);show();$('approve').focus()};
+ $('approve').onclick=()=>{if(!hold&&!done){approved.add(i);show()}};
+ if($('revise'))$('revise').onclick=()=>{if(compact)shorter.delete(i);else shorter.add(i);show();$('revise').focus()};
+}
+function renderCase(d,i){
+ const done=assigned.has(i);
+ $('detail').innerHTML='<div class="row spread"><span class="caption">'+d.id+'　／　影響の確認</span><span class="tag">'+(done?'確認を依頼済み':'人の判断待ち')+'</span></div>'
+ +'<h2 class="lead">'+d.title+'</h2><div class="impact">'+[['対象業務',d.asset],['確認対象',d.scope],['被害の有無',d.impact]].map(([k,v])=>'<div><small>'+k+'</small><strong>'+v+'</strong></div>').join('')+'</div>'
+ +'<h3>根拠となる通知</h3><ul class="timeline">'+d.events.map(([t,event])=>'<li><time>'+t+'</time><span>'+event+'</span></li>').join('')+'</ul>'+people(d)
+ +'<div class="fact '+(done?'clear':'')+'"><b>'+d.owner+'　／　本日 '+d.by+' まで</b><br>'+d.task+'</div>'
+ +'<div class="act"><button id="assign" class="primary" '+(done?'disabled':'')+'>'+(done?'割当済み・調査待ち':'デモ内で'+d.owner+'に割り当てる')+'</button></div>'
+ +'<p class="trail">'+(done?'割り当てても案件は未解決です。実際の通知や端末操作はありません。':'閲覧と担当の指定のみ。自動遮断やアカウント停止は行いません。')+'</p>';
+ $('assign').onclick=()=>{assigned.add(i);show()};
+}
+for(const id of ['pr','sec'])$(id).onclick=()=>{view=id;show()};
+$('choices').onclick=e=>{const b=e.target.closest('button[data-ix]');if(!b)return;ix[view]=Number(b.dataset.ix);show();$('choices').children[ix[view]].focus({preventScroll:true});if(matchMedia('(max-width:620px)').matches)$('detail').scrollIntoView({block:'start'})};
+$('reset').onclick=()=>{approved.clear();assigned.clear();fixed.clear();shorter.clear();view='pr';ix={pr:0,sec:0};show()};
+function openFromHash(){
+ const id=location.hash.slice(1);
+ const incident=cases.findIndex(c=>c.id===id);
+ view=incident>=0?'sec':'pr';
+ ix[view]=incident>=0?incident:Math.max(0,news.findIndex(n=>n.id===id));
+ show();
+}
+window.addEventListener('hashchange',openFromHash);
+openFromHash();
+</script>
+</body>
+</html>

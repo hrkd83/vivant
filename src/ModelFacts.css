@@ -1,0 +1,108 @@
+.catalog-source {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  overflow-wrap: anywhere;
+}
+.catalog-source svg.lucide {
+  height: 13px;
+  width: 13px;
+}
+.connections .model-info {
+  display: block;
+  margin-top: 4px;
+  padding: 3px 0;
+  min-height: 0;
+  line-height: 1.4;
+  font-size: 12px;
+  text-align: left;
+  white-space: normal;
+}
+.connections .model-info:hover {
+  text-decoration: underline;
+}
+.connections .model-retirement {
+  color: #ffd19a;
+  display: block;
+  margin-block: 5px;
+  line-height: 1.5;
+  font-weight: 500;
+}
+.model-retirement time {
+  white-space: nowrap;
+}
+.connection-state small {
+  display: block;
+  padding-top: 4px;
+  color: #a6bcd5;
+  font-size: 11px;
+}
+.model-facts {
+  width: min(94vw, 625px);
+  overflow-wrap: anywhere;
+}
+.model-facts > header {
+  margin-bottom: 6px;
+}
+.model-facts > header button {
+  flex-shrink: 0;
+}
+.model-facts dl {
+  display: grid;
+  grid-template-columns: 9em minmax(0, 1fr);
+  column-gap: 14px;
+  row-gap: 9px;
+  border-block: 1px solid var(--line);
+  margin: 18px 0;
+  padding: 16px 0;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.model-facts dt {
+  color: #a2bad6;
+}
+.model-facts dd {
+  margin: 0;
+}
+.model-facts small {
+  line-height: 1.65;
+  font-size: 12px;
+}
+.catalog-rates h3 {
+  font-size: 15px;
+  margin-bottom: 8px;
+}
+.catalog-rates p[role='status'] {
+  color: #ffd19a;
+}
+.catalog-rate {
+  display: grid;
+  align-items: baseline;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 38%);
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+}
+.catalog-rate small {
+  display: block;
+}
+.catalog-rate > div:last-child {
+  color: #95e2d5;
+  text-align: right;
+}
+@media (max-width: 520px) {
+  .model-facts dl {
+    grid-template-columns: 6.5em minmax(0, 1fr);
+    column-gap: 7px;
+  }
+  .catalog-rate {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  .catalog-rate > div:last-child {
+    text-align: left;
+  }
+}

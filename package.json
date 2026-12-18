@@ -1,0 +1,53 @@
+{
+  "name": "vivant",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24.12.0"
+  },
+  "scripts": {
+    "infra:check": "node scripts/check-azure-infra.mjs",
+    "container:check": "node scripts/check-containers.mjs",
+    "container:foundry": "node scripts/container-foundry.mjs",
+    "postgres:check": "node scripts/check-local-postgres.mjs",
+    "agents:plan": "node scripts/plan-hosted-agents.ts",
+    "agents:setup": "UV_PROJECT_ENVIRONMENT=\"$PWD/.tools/maf\" uv sync --project agents --locked --python 3.13 --no-dev --no-install-project --no-cache",
+    "build": "tsc --noEmit && vite build",
+    "test": "node --test server/*.test.ts",
+    "check": "tsc --noEmit",
+    "start": "node server/main.ts",
+    "dev": "vite",
+    "demo": "pnpm build && pnpm start",
+    "worker": "cargo build --release --manifest-path worker/Cargo.toml",
+    "smoke": "node scripts/browser-check.mjs"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.3.14",
+    "fast-xml-parser": "^5.12.1",
+    "lucide-react": "^0.577.0",
+    "parse5": "^8.1.1",
+    "pg": "^8.16.3",
+    "react": "^19.2.4",
+    "react-dom": "^19.2.4",
+    "saxes": "^6.0.0",
+    "undici": "7.30.5",
+    "unpdf": "^3.1.0",
+    "ws": "^8.23.3",
+    "yauzl": "^3.4.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.1",
+    "@types/pg": "^8.16.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@types/ws": "^8.18.2",
+    "@types/yauzl": "^3.4.0",
+    "@vitejs/plugin-react": "^5.1.1",
+    "playwright-core": "^1.58.0",
+    "prettier": "^3.10.3",
+    "typescript": "~5.9.3",
+    "vite": "^7.3.1"
+  },
+  "license": "MIT"
+}

@@ -1,0 +1,109 @@
+.employee-directory .employee-role {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.employee-directory[data-group='headquarters'] .directory-entry > summary {
+  padding-block: 5px;
+}
+.employee-directory[data-group='headquarters'] .directory-entry > summary:hover {
+  background: #172a43;
+}
+.employee-role .post-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 21px;
+  height: 21px;
+  border-radius: 6px;
+  color: #9bd1ff;
+  border: 1px solid #29486e;
+  background: #122d4b;
+}
+.employee-role .post-icon[data-quality='true'] {
+  color: #79e5cf;
+  border-color: #275055;
+  background: #12373c;
+}
+.directory-entry > summary .post-icon svg.lucide {
+  height: 13px;
+  width: 13px;
+  color: inherit;
+  transform: none;
+}
+.directory-entry > summary .employee-status[data-active='true'] {
+  background: #155f5c;
+  color: #adfff1;
+}
+.board-room .board-member.directory-entry {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  margin: -4px 0 12px;
+  overflow: hidden;
+}
+.board-room .board-member.directory-entry > summary {
+  color: #a9cfff;
+  padding: 9px 12px;
+  grid-template-columns: 1fr auto;
+  font-size: 12px;
+  background: #102039;
+}
+
+/* Keep all six destinations visible in both the panel and the full-screen view. */
+@container floor (max-width: 980px) {
+  .floor .floor-head .switches button {
+    padding-inline: 7px;
+  }
+  .floor .floor-head h2 span {
+    display: none;
+  }
+}
+@container floor (max-width: 810px) {
+  .floor .floor-head .switches button svg {
+    display: none;
+  }
+  .floor .floor-head .switches button {
+    font-size: 11px;
+    padding-inline: 6px;
+  }
+}
+@container floor (max-width: 630px) {
+  .floor .floor-head h2 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .floor .floor-head .switches {
+    flex: 1;
+    margin: 0;
+    justify-content: space-around;
+  }
+}
+@container floor (max-width: 500px) {
+  .floor .floor-head .switches {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    row-gap: 2px;
+  }
+  .floor .floor-head .switches button {
+    min-height: 27px;
+    font-size: 11px;
+  }
+  .employee-directory[data-group='headquarters'] .directory-entry > summary {
+    padding-block: 7px;
+  }
+}
+@container floor (max-width: 415px) {
+  .employee-directory .directory-entry > summary {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+  .employee-directory .directory-entry > summary small {
+    display: none;
+  }
+  .employee-directory .employee-role {
+    gap: 6px;
+  }
+}

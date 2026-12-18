@@ -1,0 +1,237 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { charge, currentRates, pricedAt } from './modelRegistry.ts'
+import { assetCharge } from './assetCharge.ts'
+import type { Command, CostSummary, CostTotal } from './schema.ts'
+import type { Database, Query } from './ledger.ts'
+
+type Context = { target: string; phase: string; reference: string }
+type Entry = Context & {
+  event: string
+  model: string
+  yen?: number
+  input: number
+  output: number
+  seconds: number
+  characters: number
+  // Undefined for non-search calls. Null means a provider search was
+  // observed without a trustworthy billable request count.
+  webRequests?: number | null
+  webYen?: number
+  rateDate: string
+  at: string
+}
+type Sink = (entry: Entry) => Promise<void>
+const context = new AsyncLocalStorage<Context>()
+let sink: Sink | undefined
+export function recordCharges(write?: Sink) {
+  sink = write
+}
+const pending = new Set<Promise<void>>()
+export const flushCharges = () => Promise.all([...pending])
+export function costScope<T>(scope: Partial<Context>, run: () => T) {
+  const parent = context.getStore()
+  return context.run(
+    {
+      target: scope.target ?? parent?.target ?? 'platform',
+      phase: scope.phase ?? parent?.phase ?? '連絡官',
+      reference: scope.reference ?? parent?.reference ?? crypto.randomUUID(),
+    },
+    run,
+  )
+}
+export function commandPhase(cmd: Command) {
+  switch (cmd.action) {
+    case 'approve':
+      return '開始審議'
+    case 'reviewBoard':
+      return '日次審議'
+    case 'reviewPortfolio':
+    case 'resolvePortfolio':
+      return '週次審議'
+    case 'trial':
+      return '試行後審議'
+    case 'run':
+      return '業務実行'
+    case 'intake':
+    case 'design':
+    case 'nameTeam':
+    case 'nameJob':
+      return '設計'
+    case 'narrative':
+      return '企業情報'
+    default:
+      return '連絡官'
+  }
+}
+
+function save(
+  model: string,
+  yen?: number,
+  input = 0,
+  output = 0,
+  seconds = 0,
+  characters = 0,
+  voice?: Context,
+  web?: { webRequests: number | null; webYen?: number },
+) {
+  if (!sink) return
+  const scope = voice ??
+    context.getStore() ?? { target: 'platform', phase: '連絡官', reference: crypto.randomUUID() }
+  const record = {
+    ...scope,
+    event: voice?.reference ?? crypto.randomUUID(),
+    model,
+    at: new Date().toISOString(),
+    yen,
+    input,
+    output,
+    seconds,
+    characters,
+    ...web,
+    rateDate: pricedAt(),
+  }
+  const writing = sink(record).catch(() => {
+    console.error('モデルの使用量を記録できませんでした。')
+  })
+  pending.add(writing)
+  void writing.finally(() => pending.delete(writing))
+  return writing
+}
+const whole = (n: unknown) => (typeof n === 'number' && Number.isSafeInteger(n) && n > 0 ? n : 0)
+export function captureUsage(model: string, raw: unknown, webRequests?: number | null) {
+  if (!sink) return
+  const u = raw as Record<string, unknown> | undefined
+  const input = whole(u?.input_tokens ?? u?.prompt_tokens)
+  const output = whole(u?.output_tokens ?? u?.completion_tokens)
+  let yen: number | undefined
+  if (model.startsWith('text-embedding-') || model.startsWith('gpt-image-')) yen = assetCharge(model, raw)
+  else if (u) yen = charge(model, u)
+  if (webRequests === undefined) return save(model, yen, input, output)
+  const price = currentRates().find(
+    (r) =>
+      r.model === 'web-iq:search' &&
+      r.unit === '1K' &&
+      r.meter === 'Web Transactions' &&
+      Date.parse(r.effective) <= Date.now(),
+  )
+  const webYen = price && webRequests !== null ? (price.yen * webRequests) / 1000 : undefined
+  return save(model, yen, input, output, 0, 0, undefined, { webRequests, webYen })
+}
+export function captureSpeech(model: 'speech:tts' | 'speech:stt', quantity?: number) {
+  if (!quantity || quantity <= 0 || !Number.isFinite(quantity)) quantity = undefined
+  const audio = model === 'speech:stt'
+  const unit = currentRates().find((r) => r.model === model && r.unit === (audio ? '1 Hour' : '1M'))?.yen
+  const yen = quantity && unit !== undefined ? (quantity * unit) / (audio ? 3600 : 1e6) : undefined
+  return save(model, yen, 0, 0, audio ? quantity : 0, audio ? 0 : quantity)
+}
+export async function captureDuration(model: string, seconds: number, target?: string, reference?: string) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return
+  const price = currentRates().find((r) => r.model === model && r.unit === '1 Hour')?.yen
+  await save(model, price !== undefined ? (price * seconds) / 3600 : undefined, 0, 0, seconds, 0, {
+    phase: '音声通話',
+    target: target ?? 'platform',
+    reference: reference ?? crypto.randomUUID(),
+  })
+}
+
+export async function initializeUsage(q: Query) {
+  await q(
+    'CREATE TABLE IF NOT EXISTS vivant_usage_start(singleton boolean PRIMARY KEY CHECK(singleton),since timestamptz NOT NULL DEFAULT clock_timestamp())',
+  )
+  await q('INSERT INTO vivant_usage_start(singleton) VALUES(true) ON CONFLICT DO NOTHING')
+  await q(`CREATE TABLE IF NOT EXISTS vivant_usage(
+    event text PRIMARY KEY, at timestamptz NOT NULL, reference text NOT NULL, target text NOT NULL,
+    phase text NOT NULL, model text NOT NULL, yen numeric, input_tokens bigint NOT NULL, output_tokens bigint NOT NULL,
+    seconds double precision NOT NULL, characters bigint NOT NULL, rate_date text NOT NULL)`)
+  await q(
+    'ALTER TABLE vivant_usage ADD COLUMN IF NOT EXISTS web_requests bigint DEFAULT 0, ADD COLUMN IF NOT EXISTS web_yen numeric',
+  )
+  await q('CREATE INDEX IF NOT EXISTS vivant_usage_ref ON vivant_usage(reference,phase)')
+  await q('CREATE INDEX IF NOT EXISTS vivant_usage_target ON vivant_usage(target,at DESC)')
+}
+const webUnknown = 'web_requests IS NULL OR (web_requests > 0 AND web_yen IS NULL)'
+// Count each Responses call once even when it incurred several search
+// transactions. Keep the known subtotal when either meter is missing.
+const sum = `(COALESCE(SUM(yen),0)+COALESCE(SUM(web_yen),0))::float8 AS yen,COUNT(*)::int AS calls,
+  COUNT(*) FILTER (WHERE yen IS NULL OR ${webUnknown})::int AS unpriced,
+  COUNT(*) FILTER (WHERE ${webUnknown})::int AS "webSearchUnpriced",
+  COALESCE(SUM(web_requests),0)::float8 AS "webSearchRequests",
+  COALESCE(SUM(web_yen),0)::float8 AS "webSearchYen",
+  COALESCE(SUM(input_tokens),0)::float8 AS "inputTokens",COALESCE(SUM(output_tokens),0)::float8 AS "outputTokens",
+  COALESCE(SUM(seconds),0)::float8 AS seconds`
+export function usageStore(db: Database) {
+  return {
+    write: (e: Entry) =>
+      db.transaction(async (q) => {
+        await q(
+          `INSERT INTO vivant_usage(event,at,reference,target,phase,model,yen,input_tokens,output_tokens,seconds,characters,rate_date,web_requests,web_yen)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT DO NOTHING`,
+          [
+            e.event,
+            e.at,
+            e.reference,
+            e.target,
+            e.phase,
+            e.model,
+            e.yen ?? null,
+            e.input,
+            e.output,
+            e.seconds,
+            e.characters,
+            e.rateDate,
+            e.webRequests === undefined ? 0 : e.webRequests,
+            e.webYen ?? null,
+          ],
+        )
+      }),
+    async forJob(id: string) {
+      await flushCharges()
+      return db.transaction(async (q) => {
+        const row = (await q<CostTotal>('SELECT ' + sum + ' FROM vivant_usage WHERE target=$1', [id]))
+          .rows[0]
+        return row.calls ? row : undefined
+      })
+    },
+    async summary(): Promise<CostSummary> {
+      await flushCharges()
+      return db.transaction(async (q) => {
+        const start = (await q<{ since: Date }>('SELECT since FROM vivant_usage_start')).rows[0]
+        const total = (where = '') =>
+          q<CostTotal>('SELECT ' + sum + ' FROM vivant_usage ' + where).then((r) => r.rows[0])
+        const groups = (key: 'target' | 'phase' | 'model') =>
+          q<CostTotal & { key: string }>(
+            'SELECT ' +
+              key +
+              ' AS key,' +
+              sum +
+              ' FROM vivant_usage GROUP BY ' +
+              key +
+              ' ORDER BY yen DESC',
+          ).then((r) => r.rows)
+        const recent = await q<CostTotal & { reference: string; target: string; phase: string; at: Date }>(
+          'SELECT reference,target,phase,MAX(at) AS at,' +
+            sum +
+            ' FROM vivant_usage GROUP BY reference,target,phase ORDER BY MAX(at) DESC LIMIT 60',
+        )
+        return {
+          since: new Date(start.since).toISOString(),
+          total: await total(),
+          month: await total(
+            "WHERE at >= (date_trunc('month',now() AT TIME ZONE 'Asia/Tokyo') AT TIME ZONE 'Asia/Tokyo')",
+          ),
+          byReference: (
+            await q<CostTotal & { key: string }>(
+              'SELECT reference AS key,' +
+                sum +
+                " FROM vivant_usage WHERE phase='業務実行' GROUP BY reference",
+            )
+          ).rows,
+          byJob: await groups('target'),
+          byPhase: await groups('phase'),
+          byModel: await groups('model'),
+          recent: recent.rows.map((r) => ({ ...r, at: new Date(r.at).toISOString() })),
+        }
+      })
+    },
+  }
+}

@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vivant ｜ AI部門の運用デモ</title>
+<style>body{margin:0;background:#090f1d}#vivant-demo{max-width:1320px;margin:auto}</style>
+</head>
+<body>
+<div id="vivant-demo" lang="ja">
+<style>
+#vivant-demo{--night:#0b1222;--pane:#111c30;--deep:#0d1729;--line:#28374e;--dim:#a8bad3;--white:#f4f8ff;--blue:#92baff;--mint:#62dfc0;--amber:#ffca78;--sky:#20385e;--gap:12px;--pad:16px;container-type:inline-size;color-scheme:dark;background:var(--night);color:var(--white);font:14px/1.62 -apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP","Yu Gothic",sans-serif;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;overflow-wrap:anywhere}
+#vivant-demo *{box-sizing:border-box}
+#vivant-demo :is(h1,h2,h3,p,ul,ol){margin:0;padding:0}
+#vivant-demo .shell{padding:0 clamp(12px,2.2vw,28px) 18px}
+#vivant-demo .flex{display:flex;align-items:center;flex-wrap:wrap;gap:9px}
+#vivant-demo .split{justify-content:space-between}
+#vivant-demo .brand{display:flex;align-items:center;gap:9px;font:bold 21px/1.2 system-ui;letter-spacing:-.8px}
+#vivant-demo .topline{padding:18px 0 14px;gap:16px}
+#vivant-demo .demo{font-size:11px;letter-spacing:.08em;border:1px solid var(--line);border-radius:5px;padding:3px 9px;color:var(--dim)}
+#vivant-demo button{font:inherit;color:inherit;background:none;border:1px solid transparent;position:relative;min-height:35px;padding:6px 11px;border-radius:7px;transition:background .15s,border-color .15s;text-align:left}
+#vivant-demo button:hover:not(:disabled){background:#253954;border-color:#435e84}
+#vivant-demo button:focus-visible,#vivant-demo summary:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+#vivant-demo button:disabled{opacity:.5}
+#vivant-demo button.lite{font-size:12px;padding:4px 9px;color:var(--blue)}
+#vivant-demo button.outline{border-color:#43546e;color:#cfdef4}
+#vivant-demo button.action{background:var(--mint);color:#09231e;font-weight:650;border-color:var(--mint);text-align:center}
+#vivant-demo button.action:hover:not(:disabled){background:#90f5db;color:#0f2523}
+#vivant-demo nav{border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:0 clamp(3px,1.4vw,18px)}
+#vivant-demo nav button{font-size:13px;color:var(--dim);padding:8px 3px 10px;border:0;border-radius:0;border-bottom:2px solid transparent}
+#vivant-demo nav button[aria-pressed=true]{color:var(--white);font-weight:650;border-color:var(--mint)}
+#vivant-demo .titlebar{margin:19px 0 15px;gap:8px}
+#vivant-demo h1{font-size:clamp(18px,2vw,22px);line-height:1.35;letter-spacing:.015em;font-weight:650}
+#vivant-demo h2{font-size:14px;line-height:1.6;font-weight:650}
+#vivant-demo h3{font-size:13px}
+#vivant-demo .dim,#vivant-demo small{color:var(--dim);font-size:12px}
+#vivant-demo .cap{font:600 10px/1.55 ui-monospace,monospace;letter-spacing:.12em;color:var(--dim)}
+#vivant-demo .tag{display:inline-flex;align-items:center;gap:5px;font-weight:500;padding:3px 8px;border-radius:5px;background:#153b37;color:var(--mint);font-size:12px;white-space:nowrap}
+#vivant-demo .pending{color:var(--amber);background:#3b3025}
+#vivant-demo .stop{color:#ffb8b2;background:#492735}
+#vivant-demo .grid{display:grid;gap:var(--gap);align-items:stretch;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+#vivant-demo .three{grid-template-columns:minmax(0,1.08fr) minmax(0,1.1fr) minmax(192px,.83fr)}
+#vivant-demo .two{grid-template-columns:minmax(0,1.65fr) minmax(0,1fr)}
+#vivant-demo .grid>*{min-width:0}
+#vivant-demo .panel,#vivant-demo .metric{background:var(--pane);border:1px solid var(--line);border-radius:11px;min-width:0}
+#vivant-demo .panel{padding:var(--pad)}
+#vivant-demo .panelhead{padding-bottom:11px;margin-bottom:12px;border-bottom:1px solid var(--line);gap:4px}
+#vivant-demo .metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(123px,100%),1fr));gap:9px;margin-bottom:var(--gap)}
+#vivant-demo .metric{padding:12px 14px;display:grid;align-content:space-between;gap:4px}
+#vivant-demo .metric b{font:600 23px/1.3 system-ui;letter-spacing:-.025em}
+#vivant-demo .metric .label{font-size:12px;color:#c2d0e1}
+#vivant-demo .accent{color:var(--mint)}
+#vivant-demo .blue{color:var(--blue)}
+#vivant-demo .yellow{color:var(--amber)}
+#vivant-demo .flow{display:flex;gap:4px;margin-top:5px}
+#vivant-demo .flow i{height:4px;flex:1;background:var(--line);border-radius:3px}
+#vivant-demo .flow i.done{background:var(--mint)}
+#vivant-demo .net{position:relative;height:260px;background-image:radial-gradient(circle,#2c3c57 1px,transparent 1.3px);background-size:16px 16px;background-position:center}
+#vivant-demo .net>svg{position:absolute;top:0;left:0;width:100%;height:100%}
+#vivant-demo .net .node{position:absolute;transform:translate(-50%,-50%);width:84px;text-align:center;padding:2px 0 0;font-size:12px;font-weight:500}
+#vivant-demo .bubble{width:38px;height:38px;background:#1c2b43;border:1px solid #537299;box-shadow:0 0 0 4px #101b2e;display:grid;place-items:center;border-radius:50%;color:#c6d8f7;font-weight:650;margin:0 auto 6px;font-size:14px}
+#vivant-demo .node.current .bubble{color:var(--mint);border:1.5px solid var(--mint);background:#123934;box-shadow:0 0 0 5px #163d3d,0 0 24px #43d2ae44}
+#vivant-demo .node.current{color:var(--mint);font-weight:700}
+#vivant-demo .node span:last-child{background:var(--pane);padding:2px 4px;border-radius:4px}
+#vivant-demo .note{background:var(--deep);border:1px solid var(--line);border-radius:7px;padding:12px;font-size:13px;color:#d5e2f4}
+#vivant-demo .note p,#vivant-demo .item p{margin-top:6px}
+#vivant-demo .line{height:1px;background:var(--line);margin:14px 0}
+#vivant-demo .stack{display:flex;flex-direction:column;gap:var(--gap)}
+#vivant-demo .item{font-size:13px;line-height:1.65}
+#vivant-demo .ava{display:inline-grid;place-items:center;flex:none;width:25px;height:25px;border-radius:8px;background:var(--sky);font-size:12px;color:#c0d8ff;font-weight:650}
+#vivant-demo .stamp{margin-left:auto;font-size:11px;color:var(--dim);font-family:ui-monospace,monospace}
+#vivant-demo .quote{margin:7px 0 0 32px;font-size:13px;padding:9px 11px;background:#1b2a43;border-radius:2px 10px 10px 10px;line-height:1.6}
+#vivant-demo .phase{width:100%;display:flex;align-items:center;gap:8px;font-size:13px;margin-bottom:4px;padding:8px}
+#vivant-demo .phase[aria-pressed=true],#vivant-demo .emp[aria-pressed=true]{background:#1e3556;border:1px solid #5885c4;color:#f3f8ff}
+#vivant-demo .phase b{font:600 12px ui-monospace,monospace;color:var(--blue)}
+#vivant-demo .phase .ok{margin-left:auto;color:var(--mint);font-size:12px}
+#vivant-demo .primaryfull{width:100%;margin-top:10px}
+#vivant-demo .footer{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;margin-top:14px}
+#vivant-demo .chartrow{display:flex;gap:4px;align-items:end;height:74px;border-bottom:1px solid #435675;margin-top:11px}
+#vivant-demo .chartrow>i{background:#5988cc;flex:1;border-radius:4px 4px 0 0}
+#vivant-demo .chartrow>i:last-child{background:var(--mint)}
+#vivant-demo .row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:6px;padding:9px 0;border-bottom:1px solid var(--line);font-size:13px}
+#vivant-demo .row:last-child{border-bottom:0}
+#vivant-demo .row b{font-weight:550}
+#vivant-demo .hex{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+#vivant-demo .hex button{padding:0;width:40px;height:44px;display:grid;place-items:center;background:#263750;clip-path:polygon(50% 0,100% 25%,100% 75%,50% 100%,0 75%,0 25%);color:#c9dbed;font-size:13px}
+#vivant-demo .hex button.active{background:#4570b2;color:#fff}
+#vivant-demo .hex button[aria-pressed=true],#vivant-demo .hex button:focus-visible{background:var(--mint);color:#09231e}
+#vivant-demo .hex button:hover{background:var(--blue);color:#0b1222}
+#vivant-demo .emp{flex:1 1 88px;background:var(--deep);padding:10px 8px;border-color:var(--line);text-align:center}
+#vivant-demo .emp span{display:block}
+#vivant-demo .treeGroup{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
+#vivant-demo .treeGroup>.emp{max-width:184px;font-size:13px}
+#vivant-demo .twig{margin:auto;width:1px;height:15px;background:#506984}
+#vivant-demo .test{margin-top:14px;font-size:13px}
+#vivant-demo details{margin-top:10px}
+#vivant-demo summary{color:var(--blue);padding:6px 0}
+#vivant-demo .number{font:600 19px system-ui;color:var(--blue)}
+#vivant-demo .warnbox{border-left:3px solid var(--amber);padding-left:12px;margin-top:16px}
+#vivant-demo .space{margin-top:14px}
+#vivant-demo .field{display:grid;gap:7px;font-size:13px}
+#vivant-demo .field select{width:100%;min-height:44px;font:inherit;font-size:16px;border-radius:7px;color:var(--white);background:var(--deep);border:1px solid #43546e;padding:7px 10px}
+@container(max-width:820px){
+#vivant-demo .three{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+#vivant-demo .three>.panel:last-child{grid-column:1/-1}
+#vivant-demo .steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:3px}
+#vivant-demo .shell{--pad:12px;--gap:10px}
+}
+@container(max-width:610px){
+#vivant-demo .grid{grid-template-columns:1fr}
+#vivant-demo .titlebar{margin:14px 0}
+#vivant-demo .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+#vivant-demo .metric{padding:9px 10px}
+#vivant-demo .metric b{font-size:19px}
+#vivant-demo .topline{gap:8px}
+#vivant-demo .quote{margin-left:0}
+#vivant-demo .three>.panel:nth-child(3){grid-row:1}
+#vivant-demo .phase{padding:5px}
+#vivant-demo .shell{padding-inline:10px}
+}
+@media(pointer:coarse){#vivant-demo button,#vivant-demo summary{min-height:44px}}
+</style>
+<div class="shell">
+  <div class="topline flex">
+    <div class="brand"><svg width="26" height="24" viewBox="0 0 26 24" aria-hidden="true"><path fill="#61debd" d="M0 1h6l8 15 8-15h4L14 24h-2Z"/><path fill="#83aeff" d="M9 1h9l-4.5 9Z"/></svg>Vivant</div>
+    <span class="dept">営業分析部</span><span class="demo">操作デモ ・ 架空データ</span>
+  </div>
+  <nav aria-label="画面を切り替える"></nav>
+  <div class="view"></div>
+  <div class="footer"><span class="dim">2026.12.11　18:30 JST　／　操作はこの画面内だけに反映</span><button type="button" class="lite" data-do="reset">デモを初期化 ↺</button></div>
+  <div class="announce" aria-live="polite" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)"></div>
+</div>
+<script>
+(()=>{
+const root=document.getElementById('vivant-demo'), view=root.querySelector('.view'), nav=root.querySelector('nav');
+const pages=['業務フロア','組織図','仕事の記録','週報と承認','改善会議','運用管理','＋ 部門作成'];
+const deptNames=['営業分析部','営業企画室','事業推進部'];
+const staff=[
+ ['統','水野','AI部門長','部門全体の目標と判断待ちを確認し、対応先を決める。','稼働集計、例外、承認状況','平日 18:30'],
+ ['企','柏木','事業役員','顧客にとって必要な判断材料がそろうかを問う。','匿名化した週報・採用記録','月曜 9:00'],
+ ['費','原田','費用役員','追加費用と作業削減の両面から提案を評価する。','費用と処理時間の集計','月曜 9:00'],
+ ['律','杉原','リスク役員','閲覧範囲や根拠の不備を見つけ、承認の条件を出す。','監査概要、方針、匿名事例','月曜 9:00'],
+ ['進','早川','進行管理','週報の予定を作り、工程を割り当て、遅れを人に伝える。','処理予定、実行記録、予算','金曜 17:55'],
+ ['検','真田','品質管理','元の案件表と週報を照合し、検算と根拠の確認を行う。','案件表、週報案、集計規則','週報の提出前'],
+ ['受','戸田','受付・整形','集計対象の日付と案件ID、列の単位を確かめる。','案件表の読み取り','金曜 18:00'],
+ ['析','森川','差分分析','2週の差と停滞・期日超過の案件を特定する。','検査済みの案件行','受付完了後'],
+ ['稿','白石','週報作成','事実と未確定事項を分けて営業責任者へ提出する。','集計、警告、出所','分析完了後']
+];
+const groups=[['部門長',[0]],['AI役員',[1,2,3]],['管理職',[4,5]],['実務担当',[6,7,8]]];
+const steps=[
+ ['入力確認',6,'18:00','日付と案件IDの組を確認。2週分の11行はすべて円単位です。','12月4日分は5件、11日分は6件。今週の新規1件を含め、差分を取ります。',7,'原本 v2','deals.csv ・ 11行／単位 JPY'],
+ ['差分集計',7,'18:01','進行中の残高が550万円から420万円に減少。純減は130万円です。','新規90、増額30、受注200、失注50万円。案件別の合計と一致しました。',5,'計算結果','550 ＋ 90 ＋ 30 − 200 − 50 ＝ 420万円'],
+ ['注意案件',7,'18:02','北斗食品のD103が提案から21日経過。確認期日も2日過ぎています。','同じ案件のため、2件の警告をまとめて1件の確認事項にします。',8,'D103 ・ 北斗食品','提案開始 11/20　確認期日 12/09'],
+ ['週報作成',8,'18:04','残高減少の主因は港工業の受注。北斗食品は状況確認を提案します。','顧客が未返信と断定していないか、案件表の記録に戻って検査します。',5,'週報草稿','進行中4件 ・ 人への確認1件'],
+ ['独立検査',5,'18:05','残高420万円を元表から再計算。前週比と、D103の期日を照合しました。','検査を通過した週報を営業責任者へ。北斗食品への確認を提案しています。',4,'検査記録','集計一致 ・ 根拠あり ・ 禁止操作なし']
+];
+const initial=()=>({p:2,k:4,i:5,decision:0,stopped:false,review:false,dept:0,draft:1,trial:0});
+let s=initial();
+function restore(input){const st=input?.privateContent;if(!st||!Number.isInteger(st.p)||!pages[st.p]||!Number.isInteger(st.k)||!steps[st.k]||!Number.isInteger(st.i)||!staff[st.i]||![0,1,2].includes(st.decision))return;s={p:st.p,k:st.k,i:st.i,decision:st.decision,stopped:!!st.stopped,review:!!st.review,dept:[0,1,2].includes(st.dept)?st.dept:0,draft:[0,1,2].includes(st.draft)?st.draft:1,trial:[0,1,2].includes(st.trial)?st.trial:0}}
+restore(window.openai?.widgetState);
+const btn=(cmd,label,cls='',extra='')=>'<button type="button" class="cursor-interaction '+cls+'" data-do="'+cmd+'" '+extra+'>'+label+'</button>';
+const tag=(name,cls='')=>'<span class="tag '+cls+'">'+name+'</span>';
+const hd=(name,side='')=>'<div class="flex split panelhead"><h2>'+name+'</h2>'+side+'</div>';
+const cap=t=>'<span class="cap">'+t+'</span>';
+const title=(h,side)=>'<div class="titlebar flex split"><h1>'+h+'</h1>'+side+'</div>';
+const metrics=arr=>'<div class="metrics">'+arr.map(([a,b,c,d])=>'<div class="metric"><span class="label">'+a+'</span><b class="'+(d||'')+'">'+b+'</b><span class="dim">'+c+'</span></div>').join('')+'</div>';
+const row=(a,b)=>'<div class="row"><span class="dim">'+a+'</span><b>'+b+'</b></div>';
+const panel=body=>'<section class="panel">'+body+'</section>';
+const note=(heading,body)=>'<div class="note"><strong>'+heading+'</strong><p>'+body+'</p></div>';
+const reportStatus=()=>s.decision===1?tag('社内版確定'):s.decision===2?tag('差し戻し済み','pending'):tag('人の判断待ち','pending');
+const message=(i,t,body)=>'<div class="item"><div class="flex"><span class="ava">'+staff[i][0]+'</span><strong>'+staff[i][1]+'</strong><span class="dim">'+staff[i][2]+'</span><span class="stamp">'+t+'</span></div><div class="quote">'+body+'</div></div>';
+function employee(){const a=staff[s.i];return hd('社員の職務',cap('AI–0'+(10+s.i)))+'<div class="flex"><span class="ava">'+a[0]+'</span><b>'+a[1]+'　'+a[2]+'</b></div><p class="space item">'+a[3]+'</p>'+row('読む資料',a[4])+row('稼働条件',a[5])+row('権限','読取・内部記録のみ')+row('状態',s.stopped?tag('停止中','stop'):tag('配属済み'))+btn(s.i<4?'nav4':'goto'+[4,4,4,4,4,4,0,2,3][s.i],s.i<4?'改善会議を見る →':'担当した工程を見る →','outline primaryfull')}
+function org(){return title(deptNames[s.dept]+'の組織図',tag('4階層　9体'))+'<div class="grid two">'+panel(hd('AI部門',cap('DIRECTORY'))+groups.map(([name,ids])=>'<div class="treeGroup">'+ids.map(i=>btn('who'+i,'<span class="blue">'+staff[i][2]+'</span><span>'+staff[i][1]+'</span>','emp','aria-pressed="'+(i===s.i)+'"')).join('')+'</div>').join('<div class="twig"></div>')+'<div class="line"></div>'+row('部門外の承認者','営業責任者（人）'))+panel(employee())+'</div>'}
+function createDept(){
+ const options=deptNames.map((n,i)=>i===s.dept?'':'<option value="'+i+'" '+(i===s.draft?'selected':'')+'>'+n+'</option>').join('');
+ const form='<div class="stack">'+hd('1　仕事を決める',cap('TEMPLATE'))+'<label class="field">新設する部門の例<select>'+options+'</select></label>'+note('営業週報の作成','案件の変化と、次の月曜に確認すべき案件を、毎週金曜にまとめる。')+row('承認者','営業責任者（人）')+row('入力','2週分の案件表 ・ 円')+row('許可','読取と内部提出')+row('上限','月額 10,000円')+'</div>';
+ const status=[tag('未実施','pending'),tag('入力の修正待ち','pending'),tag('試運転合格')][s.trial];
+ const info=[note('配属前に試運転','単位が異なる行を含むサンプルを流し、検査で止まることを確かめます。'),note('保留　12月11日 ／ D103','800・千円を検出。集計と提出を止めました。元の見積を確認した想定で、800,000円の修正版に切り替えます。'),note('検査結果　2件とも合格','不正な単位を検出し、修正後は進行中420万円、注意1件。自分の出力を自分で検査する役はありません。')][s.trial];
+ const acts=['不備を含むCSVで試す','修正版で再検査','配属を承認して組織図を見る'];
+ return title('営業週報を任せる部門を作る',cap('SANDBOX'))+'<div class="grid">'+panel(form)+panel(hd('2　AIの編成案',tag('9体'))+groups.map(([g,ids])=>row(g,ids.map(i=>staff[i][1]).join('・'))).join('')+'<div class="line"></div>'+hd('3　受入検査と配属',status)+info+btn('trial',acts[s.trial],'action primaryfull',s.stopped?'disabled':'')+'<p class="dim space">配属すると、表示中の例を新部門のサンプルに切り替え、デモの操作履歴を初期化します。</p>')+'</div>'
+}
+function floor(){
+const waits=s.decision?0:1;
+const map=groups.map(([n,ids])=>'<div class="row"><b>'+n+' <small> / '+ids.length+'</small></b><div class="hex">'+ids.map(i=>btn('who'+i,staff[i][1],i>=4?'active':'','aria-pressed="'+(s.i===i)+'" aria-label="'+staff[i][1]+' '+staff[i][2]+'"')).join('')+'</div></div>').join('');
+return title('業務フロア',tag('直近1時間　5体が参加'))+metrics([['今日の成果物','1 件','営業週報'],['人が閲覧','1 件','責任者が確認'],['修正依頼',s.decision===2?'1 件':'0 件','今回の週報'],['知識候補',s.review?'1 件':'0 件','週次の改善会議'],['判断待ち',waits+' 件',waits?'最長 25分':'未処理なし','yellow'],['作成時間','5 分','検査完了まで']])+'<div class="grid">'+panel(hd('AI社員の稼働',cap('17:30 – 18:30'))+map+'<p class="dim space">青は参加した社員、緑は選択中の社員</p><div class="line"></div>'+employee())+'<div class="stack">'+panel(hd('人への依頼',reportStatus())+note('営業週報　12月11日分',s.decision===1?'社内週報を確定しました。顧客への送信はありません。':s.decision===2?'作成担当に修正を依頼しました。':'北斗食品の確認期日を2日超過。佐藤さんへの確認を提案します。')+btn('nav3','週報を開く →','action primaryfull'))+panel(hd('出来事の記録',cap('JST'))+row('18:30',s.decision===1?'社内版確定':s.decision===2?'修正依頼':'責任者が閲覧')+row('18:05','検査合格・内部提出')+row('18:04','週報草稿を作成')+row('18:02','要確認の案件を検出')+row('18:00','2週分の受付完了')+btn('nav2','仕事の記録を見る →','lite'))+'</div></div>'
+}
+function trace(){
+const [phase,actor,time,text,response,next,label,ref]=steps[s.k];
+const positions={4:[50,15],5:[77,50],6:[23,50],7:[31,84],8:[69,84]};
+const edges=[[4,6],[6,7],[7,8],[8,5],[7,5],[5,4]];
+const line=(a,b,on)=>'<line x1="'+positions[a][0]+'" y1="'+positions[a][1]+'" x2="'+positions[b][0]+'" y2="'+positions[b][1]+'" stroke="'+(on?'#62dfc0':'#3c5272')+'" stroke-width="'+(on?2:1.3)+'" vector-effect="non-scaling-stroke"/>';
+const net='<div class="net"><svg aria-hidden="true" viewBox="0 0 100 100" preserveAspectRatio="none">'+edges.map(e=>line(...e,false)).join('')+line(actor,next,true)+'</svg>'+Object.entries(positions).map(([id,xy])=>btn('goto'+({4:4,5:4,6:0,7:2,8:3}[id]),'<span class="bubble">'+staff[id][0]+'</span><span>'+staff[id][2]+'</span>','node '+(+id===actor?'current':''),'style="left:'+xy[0]+'%;top:'+xy[1]+'%" aria-label="'+staff[id][1]+' '+staff[id][2]+'の記録"')).join('')+'</div>';
+const flow='<span class="flow">'+steps.map((a,i)=>'<i class="'+(i<=s.k?'done':'')+'"></i>').join('')+'</span>';
+const left=panel(hd('担当者の連携',cap('5 AGENTS'))+net+'<div class="note flex split"><span class="accent">'+staff[actor][1]+'</span><span class="dim">引き継ぎ →</span><span>'+staff[next][1]+'</span></div>');
+const center=panel(hd('やり取り',cap('STEP 0'+(s.k+1)))+'<div class="stack">'+message(actor,time,text)+message(next,time,response)+'<div class="line"></div>'+note(label,ref)+'</div>');
+const right=panel(hd('実行工程',cap('LOG'))+'<div class="steps">'+steps.map((a,i)=>btn('goto'+i,'<b>0'+(i+1)+'</b>'+a[0]+'<span class="ok">✓</span>','phase','aria-pressed="'+(s.k===i)+'"')).join('')+'</div><div class="line"></div><h2>成果物</h2><div class="space">'+reportStatus()+'</div>'+btn('nav3','営業週報を開く →','action primaryfull'));
+return title('営業週報　12月11日分','<div class="flex">'+cap('RUN 1211–01')+btn('goto'+(s.k===0?4:s.k-1),'← 前へ','outline')+btn('goto'+((s.k+1)%5),s.k===4?'最初の工程 ↺':'次へ →','outline')+'</div>')+metrics([['選択した工程',phase,flow,'blue'],['経過時間',s.k===0?'開始時':[0,1,2,4,5][s.k]+' 分',time+' 時点'],['照合元','11 行','12/04 ＋ 12/11'],['検査',s.k===4?'合格':'検査前',s.k===4?'3項目を確認':'最終工程で確認',s.k===4?'accent':'']])+'<div class="grid three">'+left+center+right+'</div>'
+}
+function report(){
+const body=hd('営業週報　v1',cap('2026 / 12 / 11'))+'<div class="item"><p>進行中は4件で、合計 <b class="number">420万円</b>。前週より130万円減少しました。減少の主因は港工業の受注です。</p></div>'+row('前週残高','550万円')+row('新規 D106 ／ 増額 D101','＋90万円 ／ ＋30万円')+row('受注 D102 ／ 失注 D105','−200万円 ／ −50万円')+row('今週残高','420万円（−23.6%）')+'<div class="warnbox"><h2>北斗食品　80万円</h2><p class="item">提案から21日、確認期日を2日過ぎています。記録の更新漏れも考えられます。次の月曜に担当の佐藤さんへ確認することを提案します。</p></div><details><summary>根拠を開く　D103</summary>'+note('deals.csv　2026-12-11 ／ D103','11月20日に提案。次の行動は見積への回答確認で、期限は12月9日。案件IDが同じため2警告を1件にまとめました。')+'</details>';
+const decision=s.decision?note(s.decision===1?'承認済み ・ v1':'作成担当へ差し戻し',s.decision===1?'営業責任者が社内用の週報として確定しました。':'北斗食品の期日を冒頭にも明記してください。修正後に再検査が必要です。'):note('営業責任者が判断','週報をこの内容で社内版として確定しますか。')+'<div class="stack space">'+btn('approve','社内版として承認','action',s.stopped?'disabled':'')+btn('revise','期日の冒頭明記を依頼','outline',s.stopped?'disabled':'')+'</div>';
+return title('週報と承認',reportStatus())+'<div class="grid two">'+panel(body)+panel(hd('最終確認',tag('検査済み'))+decision+'<p class="space dim">人や顧客への連絡は実行しません。</p><div class="line"></div>'+btn('goto4','← 検査の記録へ','lite')+btn('nav4','改善会議を確認 →','lite'))+'</div>'
+}
+function board(){
+return title('改善会議　単位の誤りを防ぐ',tag('12月7日の議事録'))+'<div class="grid two">'+panel(hd('役員の意見と反論',cap('WEEKLY BOARD'))+'<div class="stack">'+message(1,'09:00','先週は入力の単位が混在し、集計後に修正が発生しました。受付で最初に確認しましょう。')+message(2,'09:01','全件を人が確認すると時間がかかります。単位は計算処理で判定できます。')+message(3,'09:02','自動で円に置き換えると誤りを見逃します。合わない場合は保留し、人に元表を確認してもらいます。')+note('合意案','受付で単位を検査し、不一致なら提出を保留。変更後の誤通過と再集計を比べる。')+'</div>')+panel(hd('改善の記録',cap('IM–04'))+row('12/04　調査','単位の混在')+row('12/07　審議','対策を合意')+row('12/07　人の承認','検査を先頭へ移動')+row('12/11　再確認','1回検出、誤通過0')+'<div class="space">'+note('次の対応',s.review?'登録済み。ほかの帳票にも使うか、適用先と期限を次の会議で検討します。':'他の帳票でも単位の事前検査を使うか、知識候補として提案できます。')+'</div>'+btn('review',s.review?'候補に追加済み':'知識候補に追加','outline primaryfull',s.review||s.stopped?'disabled':''))+'</div>'
+}
+function ops(){
+return title('運用管理',s.stopped?tag('部門停止中','stop'):tag('稼働可'))+metrics([['配属済み','9 体',deptNames[s.dept]],['今月の実行費','¥2,400','上限 ¥10,000'],['未実行','0 件','本日の予定1件'],['書込権限','0 件','外部システム']])+'<div class="grid">'+panel(hd('当月の日別実行費',cap('JPY'))+'<div class="chartrow" role="img" aria-label="1日から11日までの日別費用。合計2400円">'+[110,180,210,380,50,40,290,220,190,270,460].map(v=>'<i style="height:'+v/5+'%"></i>').join('')+'</div><div class="flex split dim"><span>12/01</span><span>12/11</span></div><details><summary>金額の内訳を見る</summary><p class="dim">1日から順に 110、180、210、380、50、40、290、220、190、270、460円</p></details>'+row('12/11　入力の不整合','1件 ・ 修正済み')+row('未解決の異常','0件'))+panel(hd('部門の停止と復旧',cap('ADMIN'))+note(s.stopped?'停止中 ・ 新規実行を遮断':'対象　'+deptNames[s.dept]+'の9体',s.stopped?'記録は閲覧できます。試験用の確認手順を完了すると再開できます。':'停止すると、この部門の実行、承認、知識登録を保留します。過去の記録は残ります。')+btn('stop',s.stopped?'復旧テストを完了して再開':'停止を試す','outline primaryfull')+'<p class="dim space">このデモでは停止と復旧の動作だけを模擬します。</p>')+'</div>'
+}
+const opts={compact:false};
+function layout(){root.style.setProperty('--gap',opts.compact?'7px':'12px');root.style.setProperty('--pad',opts.compact?'11px':'16px')}
+function draw(){
+root.querySelector('.dept').textContent=deptNames[s.dept];
+nav.innerHTML=pages.map((p,i)=>btn('nav'+i,p,'','aria-pressed="'+(i===s.p)+'"')).join('');
+view.innerHTML=(s.stopped?'<div class="flex space">'+tag('部門停止中','stop')+btn('nav5','運用管理で確認','lite')+'</div>':'')+[floor,org,trace,report,board,ops,createDept][s.p]();
+
+root.querySelector('.announce').textContent=pages[s.p]+'　'+(s.p===6?['未実施','入力の修正待ち','試運転合格'][s.trial]:s.p===2?steps[s.k][0]:s.p===3?['判断待ち','確定','差し戻し'][s.decision]:s.p<2?staff[s.i][2]:s.p===4?(s.review?'候補登録済み':'議事録'):s.stopped?'停止中':'稼働可');
+}
+function save(){window.openai?.setWidgetState?.({modelContent:{screen:pages[s.p],phase:steps[s.k][0],department:deptNames[s.dept]},privateContent:{...s}})?.catch(()=>{})}
+root.addEventListener('change',e=>{if(e.target.matches('select')&&s.p===6){s.draft=Number(e.target.value);s.trial=0;draw();root.querySelector('select').focus({preventScroll:true});save()}});
+root.addEventListener('click',e=>{
+ const el=e.target.closest('button[data-do]');if(!el||el.disabled)return;
+ const cmd=el.dataset.do,num=Number(cmd.slice(-1)),prev=s.p;
+ if(cmd.startsWith('nav'))s.p=num;
+ else if(cmd.startsWith('goto')){s.p=2;s.k=num}
+ else if(cmd.startsWith('who'))s.i=num;
+ else if(cmd==='stop')s.stopped=!s.stopped;
+ else if(cmd==='approve'&&!s.stopped)s.decision=1;
+ else if(cmd==='revise'&&!s.stopped)s.decision=2;
+ else if(cmd==='review'&&!s.stopped)s.review=true;
+ else if(cmd==='trial'&&!s.stopped){
+   if(s.trial<2)s.trial++;
+   else s={...initial(),dept:s.draft,draft:s.dept,p:1,i:0};
+ }
+ else if(cmd==='reset')s=initial();
+ draw();
+ const target=Array.from(root.querySelectorAll('button')).find(b=>b.dataset.do===cmd&&b.className===el.className);
+ if(prev===s.p&&target&&!target.disabled)target.focus({preventScroll:true});
+ else nav.querySelector('button[aria-pressed=true]').focus({preventScroll:true});
+ save();
+});
+window.addEventListener('openai:set_globals',e=>{if(e.detail?.globals?.widgetState){restore(e.detail.globals.widgetState);draw()}});
+layout();draw();
+if(globalThis.Tweak){const tweak=new Tweak({container:root,onChange:layout});tweak.addToggle(opts,'compact',{label:'余白を詰める'})}
+})();
+</script>
+</div>
+</body>
+</html>

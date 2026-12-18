@@ -1,0 +1,131 @@
+.foundry-candidates {
+  scroll-margin-top: 16px;
+}
+.foundry-candidates:focus-visible {
+  outline: 2px solid var(--link);
+  outline-offset: 3px;
+}
+.foundry-candidates > p {
+  margin-top: -8px;
+  font-size: 13px;
+}
+.catalog-usage {
+  display: block;
+  color: #a9c9ff;
+  font-size: 12px;
+  margin-bottom: 3px;
+}
+.catalog-switch {
+  display: flex;
+  border-bottom: 1px solid var(--line);
+}
+.catalog-switch button {
+  padding: 4px 12px 10px;
+  font-size: 13px;
+  color: var(--muted);
+  border-bottom: 2px solid transparent;
+}
+.catalog-switch button[aria-pressed='true'] {
+  color: #acd0ff;
+  font-weight: 600;
+  border-color: var(--link);
+}
+.catalog-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.catalog-filters label {
+  position: relative;
+}
+.catalog-filters label > input {
+  padding-left: 42px;
+  margin: 0;
+}
+.catalog-filters label svg {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  left: 13px;
+  color: var(--muted);
+}
+.catalog-counter {
+  font-variant-numeric: tabular-nums;
+}
+.catalog-counter [role='status'] {
+  color: #bed4f0;
+  font-size: 13px;
+}
+.catalog-counter nav .secondary {
+  min-height: 34px;
+  padding: 7px;
+}
+.catalog-counter nav select {
+  width: auto;
+  font-size: 13px;
+  padding: 5px 10px;
+}
+.foundry-candidates .connection-table thead th:first-child {
+  width: 21%;
+}
+.foundry-candidates .connection-table thead th:nth-child(2) {
+  width: clamp(134px, 14vw, 154px);
+}
+.foundry-candidates .connection-table thead th:nth-child(3) {
+  width: 13%;
+}
+.foundry-candidates .connection-table thead th:nth-child(4) {
+  width: auto;
+}
+.foundry-candidates .connection-table thead th:nth-child(5) {
+  width: 14%;
+}
+.foundry-candidates .connection-table thead th:last-child {
+  width: 108px;
+}
+.foundry-candidates .connection-state span {
+  margin-inline: auto;
+}
+.foundry-candidates [data-coverage] {
+  display: block;
+  font-size: 12px;
+  font-weight: 550;
+  color: #abc8fc;
+}
+.foundry-candidates [data-coverage='unknown'] {
+  color: var(--muted);
+}
+.foundry-candidates details {
+  border: 0;
+  padding: 0;
+}
+.foundry-candidates details > summary {
+  margin: 2px 0;
+  font-size: 12px;
+  font-weight: 450;
+}
+@media (min-width: 781px) {
+  .connections .connection-table tbody :is(th, td) {
+    padding-block: 10px;
+  }
+}
+@media (max-width: 930px) {
+  .catalog-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .catalog-filters select {
+    font-size: 13px;
+    padding-inline: 6px;
+  }
+  .catalog-counter nav .secondary,
+  .catalog-counter nav select {
+    min-height: 42px;
+  }
+}
+@media (max-width: 385px) {
+  .catalog-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

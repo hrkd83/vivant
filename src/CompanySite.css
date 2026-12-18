@@ -1,0 +1,136 @@
+.company-site {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+  container: site / inline-size;
+  margin-bottom: 18px;
+  scroll-margin-top: 12px;
+  padding: 16px 18px;
+  border: 1px solid #30567a;
+  border-radius: 12px;
+  background: radial-gradient(ellipse at top left, #1b558255, transparent 68%), #0e2039;
+}
+.company-site p,
+.company-site summary {
+  font-size: 13px;
+  line-height: 1.7;
+}
+.company-site > p {
+  margin: 0;
+  color: #cadbf1;
+}
+.site-scope,
+.site-report details {
+  padding-top: 0;
+  border-top: none;
+}
+.site-scope[open] > summary {
+  margin-bottom: 5px;
+}
+.site-inputs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(140px, 27%) auto;
+  gap: 8px;
+  margin-block: 4px;
+}
+.site-inputs input,
+.site-inputs select {
+  background-color: #09172c;
+}
+.site-inputs button {
+  white-space: nowrap;
+}
+.site-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid #2d4967;
+}
+.site-options > label {
+  max-width: 410px;
+}
+.narrative-option {
+  display: flex;
+  align-items: start;
+  gap: 8px;
+  color: #c1daf4;
+  cursor: pointer;
+}
+.narrative-option > input[type='checkbox'] {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  padding: 0;
+  accent-color: #4785ff;
+}
+.narrative-option small {
+  margin-top: 2px;
+}
+.site-scope summary,
+.site-report summary {
+  width: fit-content;
+  font-size: 12px;
+}
+.site-report {
+  padding-top: 12px;
+  border-top: 1px solid #30567a;
+  font-size: 13px;
+}
+.site-report h3,
+.site-report h3 svg.lucide {
+  color: #78e1d1;
+}
+.site-report details {
+  margin-top: 6px;
+}
+.site-report details[open] > summary {
+  margin-bottom: 10px;
+}
+.site-coverage {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin-block: 5px;
+  color: #c7d9f1;
+  font-variant-numeric: tabular-nums;
+}
+.site-path {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.company-site .site-issue {
+  color: #ffca93;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .site-report svg.lucide-loader-circle {
+    animation: site-reading 1.6s linear infinite;
+  }
+  @keyframes site-reading {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+}
+@container site (max-width: 600px) {
+  .site-options {
+    gap: 6px 16px;
+  }
+  .site-inputs {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .site-inputs input {
+    grid-column: 1 / -1;
+    font-size: 16px;
+  }
+  .site-inputs button {
+    padding-inline: 10px;
+  }
+}
+@container site (max-width: 355px) {
+  .site-inputs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

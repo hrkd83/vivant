@@ -1,0 +1,183 @@
+/* A consistent hue connects the category selector, table and editor. */
+[data-tag] {
+  --tag-ink: #b7c9e6;
+}
+[data-tag='all'] {
+  --tag-ink: #b6d3ff;
+}
+[data-tag='テキスト生成'] {
+  --tag-ink: #89bbff;
+}
+[data-tag='画像生成'] {
+  --tag-ink: #c3a6ff;
+}
+[data-tag='意思決定'] {
+  --tag-ink: #ffc276;
+}
+[data-tag='埋め込み'] {
+  --tag-ink: #67dec1;
+}
+[data-tag='リアルタイム音声'] {
+  --tag-ink: #69daf7;
+}
+[data-tag='音声'] {
+  --tag-ink: #efa9d7;
+}
+[data-tag='動画生成'] {
+  --tag-ink: #ffafa6;
+}
+[data-tag='検索・文書解析'] {
+  --tag-ink: #c1d990;
+}
+.connection-tag-filter,
+.tag-options,
+.edit-connection-tags {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.connection-tag-filter button,
+.tag-options button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 36px;
+  border-radius: 9px;
+  padding: 6px 11px;
+  font-size: 13px;
+  font-weight: 550;
+  color: #c7d5e9;
+  border: 1px solid #293d59;
+  background: #0d182a;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s;
+}
+.connection-tag-filter svg.lucide,
+.tag-options svg.lucide {
+  color: var(--tag-ink);
+  width: 16px;
+  height: 16px;
+}
+.connection-tag-filter button span {
+  font-size: 12px;
+  line-height: 1.45;
+  padding-inline: 5px;
+  border-radius: 5px;
+  color: #adc1da;
+  background: #1b2b43;
+  font-variant-numeric: tabular-nums;
+}
+:is(.connection-tag-filter, .tag-options) button:hover {
+  background: #142642;
+  border-color: color-mix(in srgb, var(--tag-ink) 55%, transparent);
+}
+:is(.connection-tag-filter, .tag-options) button[aria-pressed='true'] {
+  color: var(--tag-ink);
+  border-color: color-mix(in srgb, var(--tag-ink) 68%, transparent);
+  background: color-mix(in srgb, var(--tag-ink) 14%, #0c1729);
+}
+.connection-tag-filter button[aria-pressed='true'] span {
+  color: inherit;
+  background: #0a162b99;
+}
+.connection-tag-filter [data-tag='all'][aria-pressed='true'] {
+  background: #203e6b;
+  border-color: #5087d3;
+  color: white;
+}
+.connections small.tag-hint {
+  margin-top: -5px;
+  gap: 6px;
+}
+.connections small.tag-hint svg.lucide {
+  width: 14px;
+  height: 14px;
+}
+.edit-connection-tags {
+  gap: 5px;
+  min-height: 32px;
+  border-radius: 6px;
+  text-align: left;
+}
+.edit-connection-tags [data-tag] {
+  color: var(--tag-ink);
+  background: color-mix(in srgb, var(--tag-ink) 11%, transparent);
+  border-radius: 6px;
+  padding: 3px 8px;
+  line-height: 1.6;
+  font-size: 12px;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+.edit-connection-tags svg.lucide {
+  width: 12px;
+  height: 12px;
+  color: #8199bc;
+}
+.edit-connection-tags:hover svg.lucide {
+  color: white;
+}
+.edit-connection-tags:hover [data-tag] {
+  background: color-mix(in srgb, var(--tag-ink) 22%, transparent);
+}
+.connection-tag-editor h2 svg {
+  color: #92c1ff;
+}
+.connection-tag-editor strong {
+  display: block;
+  font-size: 15px;
+  color: #adccff;
+  margin-top: 18px;
+}
+.connection-tag-editor p {
+  margin: 4px 0 16px;
+}
+.connection-tag-editor [role='alert'] {
+  color: #ffbc9e;
+}
+.tag-entry {
+  display: flex;
+  gap: 9px;
+  margin-block: 17px 22px;
+  align-items: stretch;
+}
+.tag-entry input {
+  margin: 0;
+  flex: 1;
+}
+.connection-tag-editor > .row:last-child {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.connection-tag-editor .row .link {
+  font-size: 12px;
+}
+.connection-tag-editor .row .link svg {
+  width: 15px;
+}
+@media (max-width: 780px) {
+  .connection-tag-filter,
+  .tag-options {
+    gap: 6px;
+  }
+  .connection-tag-filter button,
+  .tag-options button {
+    font-size: 12px;
+    padding: 6px 9px;
+    gap: 5px;
+    min-height: 39px;
+  }
+  .edit-connection-tags {
+    min-height: 38px;
+  }
+  .edit-connection-tags svg.lucide {
+    width: 14px;
+    height: 14px;
+  }
+  .connection-tag-editor > .row:last-child .row {
+    margin-inline-start: auto;
+  }
+}

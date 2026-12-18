@@ -1,0 +1,25 @@
+# Only build inputs go to the builder. Never include a local database, model
+# settings, credentials, logs, installed dependencies or an existing dist/.
+**
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.json
+!vite.config.ts
+!index.html
+
+!src/*.ts
+!src/*.tsx
+!src/*.css
+!src/hayato.png
+!public/preview.wav
+!server/*.ts
+server/legacyCatalog.ts
+server/*.test.ts
+!docs/platform.md
+!agents/pyproject.toml
+!agents/uv.lock
+!agents/runtime.py
+!agents/liaison.py
+!agents/hosted.py
+**/.*

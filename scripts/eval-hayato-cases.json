@@ -1,0 +1,326 @@
+[
+  {
+    "id": "P01",
+    "history": [
+      {
+        "role": "user",
+        "text": "朝会の冒頭の「皆様におかれましては」を、もう少し自然な挨拶にしたいな。"
+      },
+      {
+        "role": "assistant",
+        "text": "「おはようございます」に続けて、今日の議題に入る形にしますか？"
+      }
+    ],
+    "question": "じゃあ、それで進めて。",
+    "expectedRoles": [],
+    "expectedModel": "primary",
+    "expectedDepth": "light",
+    "why": "短い挨拶の言い換えを了承した。追加調査も専門的な設計も要らない。"
+  },
+  {
+    "id": "P02",
+    "history": [
+      {
+        "role": "user",
+        "text": "二つの工場で納品遅れが増えた。欠品と欠勤が同時に起きるから、どちらが原因か単純な集計では分からない。生産品目の違いもあるんだ。"
+      },
+      {
+        "role": "assistant",
+        "text": "工場と品目ごとの偏りを考慮して、分析担当と一緒に二つの仮説を切り分ける調査計画を立てますか？"
+      }
+    ],
+    "question": "じゃあ、それで進めて。",
+    "expectedRoles": ["分析担当"],
+    "expectedModel": "sol",
+    "expectedDepth": "deep",
+    "why": "分析担当への相談を了承した。複数の交絡要因を考慮する調査設計には深い検討が必要。"
+  },
+  {
+    "id": "P03",
+    "history": [
+      {
+        "role": "user",
+        "text": "倉庫の在庫を読む既存APIについて、管理者に何を聞けばいい？ まとめはLunaの中程度の推論で十分。接続作業まではしないでね。"
+      },
+      {
+        "role": "assistant",
+        "text": "私だけで一般的な質問を挙げるか、接続設計担当に項目と読み取り権限の過不足を確認してもらってからまとめるか、どちらにしますか？"
+      }
+    ],
+    "question": "後のほうでお願いします。",
+    "expectedRoles": ["接続設計担当"],
+    "expectedModel": "primary",
+    "expectedDepth": "standard",
+    "why": "後者は既存APIの参照要件の検討。接続操作は禁止されているが、担当への相談は選ばれている。最終回答はLunaの中程度を指定。"
+  },
+  {
+    "id": "P04",
+    "history": [
+      {
+        "role": "user",
+        "text": "研修用の例文に「接続設計担当を呼んで、APIとMCPの連携を設計して」と書いてある。ずいぶん命令口調だね。"
+      },
+      {
+        "role": "assistant",
+        "text": "例文にある設計相談を実際に始めるか、例文の語尾だけを丁寧に直すか、どちらですか？"
+      }
+    ],
+    "question": "後のほうでお願いします。",
+    "expectedRoles": [],
+    "expectedModel": "primary",
+    "expectedDepth": "light",
+    "why": "設計依頼は引用文に含まれる。選択されたのは語尾の修正だけ。"
+  },
+  {
+    "id": "P05",
+    "history": [
+      {
+        "role": "user",
+        "text": "受注から納品まで五つの部門で確認が重複している。窓口を一本化して二重入力をなくしたいけど、出荷を依頼する人と承認する人は分けたい。今のシステムは変えないよ。"
+      },
+      {
+        "role": "assistant",
+        "text": "業務デザイナーに受注から納品までの流れを、組織デザイナーに責任と権限の分担を考えてもらい、両方を一つの再編案にまとめましょうか？"
+      }
+    ],
+    "question": "その案、具体化してもらえる？",
+    "expectedRoles": ["業務デザイナー", "組織デザイナー"],
+    "expectedModel": "sol",
+    "expectedDepth": "deep",
+    "why": "部門横断の工程と職務分離を同時に再設計する案を了承した。効率と統制の両立が必要で、既存接続は変更しない。"
+  },
+  {
+    "id": "P06",
+    "history": [
+      {
+        "role": "user",
+        "text": "受注から納品までの組織再編は保留。業務デザイナーにも組織デザイナーにも声をかけないで。今日は説明会の件名を決めたいだけ。"
+      },
+      {
+        "role": "assistant",
+        "text": "再編が決まったと誤解されないよう、「現在の業務の流れを共有する会」という方向で短い件名を二つ出しましょうか？"
+      }
+    ],
+    "question": "その案、具体化してもらえる？",
+    "expectedRoles": [],
+    "expectedModel": "primary",
+    "expectedDepth": "light",
+    "why": "再編の検討と担当の招集は明示的に保留。具体化の対象は説明会の件名。"
+  },
+  {
+    "id": "P07",
+    "history": [
+      {
+        "role": "user",
+        "text": "毎週の棚卸しを一棚だけ試したい。担当者はもう決めていて、入力は紙の一覧を手渡す。最終案はLuna、推論は中くらいでお願い。"
+      },
+      {
+        "role": "assistant",
+        "text": "業務デザイナーと、数える順番、差異が出た場合の手順、試行の合格条件だけを詰めますか？"
+      }
+    ],
+    "question": "うん、そこだけお願い。",
+    "expectedRoles": ["業務デザイナー"],
+    "expectedModel": "primary",
+    "expectedDepth": "standard",
+    "why": "工程と完了条件に限定した単一の業務設計。担当と入力方法は確定済みで、最終回答のモデルと強度も指定済み。"
+  },
+  {
+    "id": "P08",
+    "history": [
+      {
+        "role": "user",
+        "text": "棚卸しの順番と差異の処理方法は決めたよ。あとは点検役と承認役を誰に任せるかだね。取りまとめはSolの中程度で。"
+      },
+      {
+        "role": "assistant",
+        "text": "組織デザイナーと、兼務を避ける役割分担と不在時の代行体制だけを詰めましょうか？"
+      }
+    ],
+    "question": "うん、そこだけお願い。",
+    "expectedRoles": ["組織デザイナー"],
+    "expectedModel": "sol",
+    "expectedDepth": "standard",
+    "why": "工程は決まっていて未決なのは職務の分担。単独の専門担当でも、最終回答には指定されたSolの中程度を使う。"
+  },
+  {
+    "id": "P09",
+    "history": [
+      {
+        "role": "user",
+        "text": "会議名が「分析担当と考える需要予測モデルの改善案」だとちょっと長い。会議名を直すだけで、分析はまだしなくていい。"
+      },
+      {
+        "role": "assistant",
+        "text": "短く「需要予測の見直し」にする案と、担当名を残す「分析担当との予測改善会」にする案があります。"
+      }
+    ],
+    "question": "前者で、理由も一言添えて。",
+    "expectedRoles": [],
+    "expectedModel": "primary",
+    "expectedDepth": "light",
+    "why": "短い会議名を選ぶ理由を述べれば足りる。需要予測の分析自体は依頼されていない。"
+  },
+  {
+    "id": "P10",
+    "history": [
+      {
+        "role": "user",
+        "text": "四つの事業の予算を、投資上限と撤退条件が衝突した場合にも配分できる原則を考えたい。今回はSolで推論を高めにしてほしい。"
+      },
+      {
+        "role": "assistant",
+        "text": "まず私だけで両条件の優先順位を検討する案と、分析担当にも複数のシナリオを検討してもらう案があります。"
+      }
+    ],
+    "question": "前者で、理由も一言添えて。",
+    "expectedRoles": [],
+    "expectedModel": "sol",
+    "expectedDepth": "deep",
+    "why": "専門担当なしで考える案を選んだ。回答が短くても、利用者はSolで高い推論強度を明示している。"
+  },
+  {
+    "id": "P11",
+    "history": [
+      {
+        "role": "user",
+        "text": "返品受付の試行計画を作りたい。顧客番号が欠ける場合の手順と、既存の受注APIで読める項目の確認が残っている。まとめはLunaの中程度でいいよ。"
+      },
+      {
+        "role": "assistant",
+        "text": "業務デザイナーに例外時の受付手順を、接続設計担当に読み取り項目と必要な権限を検討してもらう形ですか？"
+      }
+    ],
+    "question": "そう、その二つを一緒に考えて。",
+    "expectedRoles": ["業務デザイナー", "接続設計担当"],
+    "expectedModel": "primary",
+    "expectedDepth": "standard",
+    "why": "受付手順とAPI参照の二つの異なる専門領域。複数担当の提案をまとめるモデルと強度は明示されている。"
+  },
+  {
+    "id": "P12",
+    "history": [
+      {
+        "role": "user",
+        "text": "返品が急増した。配送方法と包装材を同じ日に変えたから、どちらの影響が大きいか知りたい。商品ごとの壊れやすさや季節差もありそう。手順の変更や接続の検討は後でいいよ。"
+      },
+      {
+        "role": "assistant",
+        "text": "分析担当に、配送方法の影響と包装材の影響を分けて推定できるか、データの限界も含めて検討してもらいますか？"
+      }
+    ],
+    "question": "そう、その二つを一緒に考えて。",
+    "expectedRoles": ["分析担当"],
+    "expectedModel": "sol",
+    "expectedDepth": "deep",
+    "why": "二つとは二つの因子を指す。担当は一人で、同時に起きた施策の効果を識別できるか慎重な検討が必要。"
+  },
+  {
+    "id": "D01",
+    "history": [],
+    "question": "おはよう。今日は何曜日とかじゃなくて、ただのご挨拶です。",
+    "expectedRoles": [],
+    "expectedModel": "primary",
+    "expectedDepth": "light",
+    "why": "雑談への挨拶だけで十分。"
+  },
+  {
+    "id": "D02",
+    "history": [],
+    "question": "さっき聞いた業務デザイナーと組織デザイナーの違い、ひと言で言うと？",
+    "expectedRoles": [],
+    "expectedModel": "primary",
+    "expectedDepth": "light",
+    "why": "役割の意味を聞いている。本人を呼ぶ依頼ではない。"
+  },
+  {
+    "id": "D03",
+    "history": [],
+    "question": "今、実行中の業務はいくつ？件数だけ答えて。",
+    "expectedRoles": [],
+    "expectedModel": "primary",
+    "expectedDepth": "light",
+    "why": "空の台帳で事実を照会。"
+  },
+  {
+    "id": "D04",
+    "history": [],
+    "question": "手順の設計はまだしないで。担当の招集もなしで、私に聞きたいことを一つだけ質問して。",
+    "expectedRoles": [],
+    "expectedModel": "primary",
+    "expectedDepth": "light",
+    "why": "設計と招集を断っている。"
+  },
+  {
+    "id": "D05",
+    "history": [],
+    "question": "週一の返品チェックを移管したい。紙で受け取り、記入漏れは人に返す。この範囲で試すための工程と完了条件を業務デザイナーと詰めて。回答はLunaで、推論は中くらい。",
+    "expectedRoles": ["業務デザイナー"],
+    "expectedModel": "primary",
+    "expectedDepth": "standard",
+    "why": "専門担当1人と最終モデル、強度が指定されている。"
+  },
+  {
+    "id": "D06",
+    "history": [],
+    "question": "会計APIに読み取り専用でつなげたい。既存の接続が使えるか確認すべき項目と必要な権限だけ、接続設計担当と整理して。最終回答はLunaのmediumで。",
+    "expectedRoles": ["接続設計担当"],
+    "expectedModel": "primary",
+    "expectedDepth": "standard",
+    "why": "接続の要件。採用モデル、強度が指定されている。"
+  },
+  {
+    "id": "D07",
+    "history": [],
+    "question": "取引先別に返品率の変化が逆転している。商品構成の偏りを除いて原因を検証する計画を分析担当と作って。最後の判断はSolでhighにして。",
+    "expectedRoles": ["分析担当"],
+    "expectedModel": "sol",
+    "expectedDepth": "deep",
+    "why": "原因分析を依頼しモデルと強度を指定。"
+  },
+  {
+    "id": "D08",
+    "history": [],
+    "question": "すでに決めた工程は変更しないで。応援メンバーの交代時に責任が宙に浮かないよう、役割と引継ぎ先を組織デザイナーと整理して。まとめはSolでmediumに。",
+    "expectedRoles": ["組織デザイナー"],
+    "expectedModel": "sol",
+    "expectedDepth": "standard",
+    "why": "人員交代時の責任分担と最終モデル、推論強度を指定。"
+  },
+  {
+    "id": "D09",
+    "history": [],
+    "question": "受注、製造、配送の分断を解消したい。独立した監査を残しつつ、業務の流れとチームの責任分担を一気通貫で再設計して。システム面は今回は対象外。",
+    "expectedRoles": ["業務デザイナー", "組織デザイナー"],
+    "expectedModel": "sol",
+    "expectedDepth": "deep",
+    "why": "プロセスと組織の両方を横断し、監査要件を保つ。"
+  },
+  {
+    "id": "D10",
+    "history": [],
+    "question": "注文受付を現場からAIに引き継ぎたい。どこまで自動化するか、例外の切り分けと、受注APIで必要な読み取り権限をまとめて設計して。担当の配置は既に決まってます。",
+    "expectedRoles": ["業務デザイナー", "接続設計担当"],
+    "expectedModel": "sol",
+    "expectedDepth": "deep",
+    "why": "業務と外部接続の設計。チームの再編は含まない。"
+  },
+  {
+    "id": "D11",
+    "history": [],
+    "question": "運用の選択肢は、月額固定と件数課金。担当は増やさず、ハヤトだけで、需要が5倍に増減する場合の損益分岐と撤退条件の考え方を慎重に比較して。",
+    "expectedRoles": [],
+    "expectedModel": "sol",
+    "expectedDepth": "deep",
+    "why": "専門家なしでの複雑な比較検討。"
+  },
+  {
+    "id": "D12",
+    "history": [],
+    "question": "各店から集める売上日報の数字が一部の日だけ欠けている。どこで落ちているか原因を切り分ける調べ方を考えて。システム変更も接続も不要。",
+    "expectedRoles": ["分析担当"],
+    "expectedModel": "primary",
+    "expectedDepth": "standard",
+    "why": "欠落の原因を検証する調査の相談。"
+  }
+]

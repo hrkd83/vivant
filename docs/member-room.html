@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' file:">
+<title>固定メンバーと話す｜Vivant</title>
+<style>
+:root{color-scheme:dark;--ink:#f4f7fd;--sub:#afc1d7;--line:#2a3a52;--green:#65ebc2;--blue:#9fc5ff;--sheet:#121f33}
+*{box-sizing:border-box}
+body{margin:0;background:#0a1322;color:var(--ink);font:14px/1.6 system-ui,"Hiragino Sans","Yu Gothic",sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1220px,100%);margin:auto;padding:0 clamp(12px,3vw,34px) 24px}
+p,h1,h2,h3,figure,ol{margin:0}h1{font-size:clamp(19px,2vw,23px)}h2{font-size:17px}h3{font-size:14px}
+a{color:var(--blue);text-underline-offset:3px}
+small,.sub{color:var(--sub);font-size:12px}
+.flex,header,nav,footer{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.split,header,footer{justify-content:space-between}
+header{padding:16px 0;border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:8px;font:700 22px system-ui;letter-spacing:-1px;margin-right:12px}
+.tag{font-size:12px;padding:3px 9px;color:var(--sub);border-radius:5px;border:1px solid var(--line)}
+button,input{font:inherit;font-size:13px;line-height:1.5;background:#182840;border:1px solid #354b66;color:var(--ink);padding:8px 13px;border-radius:8px;min-height:37px;max-width:100%}
+button{cursor:pointer}button:hover{border-color:var(--green)}button:disabled{cursor:default;color:var(--sub)}
+button[aria-pressed=true]{color:var(--green);background:#13383b;border-color:#328d80}
+button:focus-visible,a:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--green);outline-offset:3px}
+button.main{background:var(--green);color:#092326;border:0;font-weight:650}button.main:hover{background:#a7f6df}
+button.flat{background:transparent;border-color:var(--line);color:var(--blue)}
+[hidden]{display:none!important}
+nav{padding:19px 0 14px;justify-content:space-between}
+.layout{display:grid;grid-template-columns:minmax(0,1.85fr) minmax(310px,1fr);gap:17px;align-items:start}
+.layout>*{min-width:0}
+.stage{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.stage.solo{grid-template-columns:1fr}
+figure{height:clamp(204px,23vw,283px);position:relative;isolation:isolate;overflow:hidden;border-radius:15px;background:#26364a;border:2px solid #364b65}
+.stage.solo figure{height:auto;aspect-ratio:16/9;width:100%}
+figure>img{display:block;position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 15%;z-index:-1}
+figure:after{content:"";position:absolute;inset:auto 0 0;background:linear-gradient(transparent,#050f20db);height:32%;z-index:1;pointer-events:none}
+figure.active{border-color:var(--green)}
+figcaption{position:absolute;left:14px;right:10px;bottom:10px;z-index:2;display:flex;gap:7px;align-items:center;color:#fff;font-weight:650;font-size:16px}
+figcaption span{font-size:12px;font-weight:400;color:#e4edf8}
+.state{position:absolute;right:9px;top:9px;border-radius:12px;background:#101929d9;padding:3px 9px;font-size:11px;display:flex;align-items:center;gap:4px}
+.state i{display:inline-block;height:6px;width:6px;background:#adc2d2;border-radius:10px}
+.active .state{color:var(--green)}.active .state i{background:var(--green)}
+.speaking .state i{width:3px;height:10px;margin:0 4px;box-shadow:-4px 0 0 -1px currentColor,4px 0 0 -1px currentColor}
+@media(prefers-reduced-motion:no-preference){.speaking .state i{animation:voice .35s ease-in-out infinite alternate}}
+@keyframes voice{from{transform:scaleY(.45)}to{transform:scaleY(1.15)}}
+.card{background:var(--sheet);border:1px solid var(--line);border-radius:14px;padding:16px}
+.dialogue{margin-top:12px;padding:14px 17px}
+#q{font-size:13px;color:var(--sub);padding-bottom:10px;border-bottom:1px solid var(--line)}
+.response{display:grid;grid-template-columns:54px 1fr;gap:8px;font-size:14px;padding:10px 0 0;align-items:start}
+.response b{font-size:13px;color:var(--green);padding:1px 0}.response.s b{color:#ffd6a6}
+#scope{font-size:12px;color:var(--blue)}
+.suggestions{display:flex;flex-wrap:wrap;gap:7px;padding:14px 0 10px}
+.suggestions button{background:none;color:var(--blue);text-align:left;padding:7px 11px;border-radius:17px}
+form{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+input{flex:1;min-width:140px;background:#0e1929;padding:10px;font-size:14px}
+input::placeholder{color:#90a8c5}
+#notice{font-size:12px;color:var(--sub);margin:8px 0;min-height:21px}
+aside{display:grid;gap:13px}
+.eyebrow{letter-spacing:.12em;color:var(--green);font-size:11px;font-weight:650}
+.amount{font-size:29px;line-height:1.4;letter-spacing:-1px;font-weight:650;margin-top:4px}
+.amount span{font-size:14px;font-weight:500;letter-spacing:0;padding-left:3px}
+.rows{padding:12px 0}
+.data{display:grid;grid-template-columns:4em minmax(0,1fr) 6em;align-items:center;font-size:12px;gap:9px;margin:5px 0}
+.bar{background:#25354b;border-radius:4px;height:10px}.bar i{display:block;border-radius:4px;height:100%;background:var(--green)}.data:nth-child(1) i{background:#8ca7cd}
+.data b{text-align:right}
+.line{height:1px;background:var(--line);margin:12px 0}
+#reasons{font-size:13px;line-height:1.8;color:#d2e0f2}
+#target{border-left:3px solid #ffc785;padding-left:11px;margin:14px 0 8px}
+#target p{font-size:13px;color:#ffdaa1}
+#target small{font-size:12px}
+summary{color:var(--blue);cursor:pointer;font-size:13px}
+details p{font-size:13px;color:#c3d2e7;margin:7px 0}
+#work{width:100%;margin-top:11px}
+#draft{padding-top:12px}#draft .flex{margin-top:11px}
+#draft p,#jobstate{font-size:13px;padding-top:6px}
+#jobstate.ok{color:var(--green)}
+#log{padding-top:11px;border-top:1px solid var(--line);margin-top:7px}
+#history{padding-left:20px;font-size:12px;color:var(--sub);margin:9px 0}
+#history li{margin:6px 0;overflow-wrap:anywhere}
+footer{border-top:1px solid var(--line);margin-top:20px;padding:13px 0;color:var(--sub);font-size:12px}
+@media(max-width:850px){.layout{grid-template-columns:1fr}aside{grid-template-columns:1fr 1fr;align-items:start}figure{height:clamp(195px,34vw,265px)}}
+@media(max-width:590px){main{padding-inline:10px}.stage{gap:6px}aside{grid-template-columns:1fr}nav{padding-top:12px}nav .flex{gap:5px}figure{height:clamp(159px,47vw,225px)}.stage.solo figure{aspect-ratio:3/2}figcaption{font-size:14px;left:7px;bottom:6px;gap:4px}figcaption span{font-size:10px}.state{top:5px;right:4px;padding:2px 6px;font-size:10px}.card{padding:13px}button{font-size:12px;padding:8px;min-height:42px}input{font-size:16px;width:100%;flex-basis:100%}.response{grid-template-columns:38px 1fr;font-size:13px}header{padding:11px 0}.brand{font-size:19px}form .main{flex:1}}
+</style></head>
+<body><main>
+<header><div class="flex"><div class="brand"><svg width="25" height="23" viewBox="0 0 26 24" aria-hidden="true"><path fill="#61debd" d="M0 1h6l8 15 8-15h4L14 24h-2Z"/><path fill="#83aeff" d="M9 1h9l-4.5 9Z"/></svg>Vivant</div><span>営業分析部</span><span class="tag">会話デモ ・ 定型応答</span></div><div class="flex"><button id="sound" aria-pressed="false">読み上げ オフ</button><button id="silence" class="flat" hidden>発話を止める</button></div></header>
+<nav><div><h1>固定メンバーと話す</h1><div id="scope"></div></div><div class="flex" aria-label="相談相手"><button data-who="both" aria-pressed="true">二人と会議</button><button data-who="m" aria-pressed="false">水野と個別</button><button data-who="s" aria-pressed="false">真田と個別</button></div></nav>
+<div class="layout">
+<section aria-label="会話">
+<div class="stage" id="stage">
+<figure data-id="m" class="active"><div class="state"><i></i><span>回答</span></div>
+<img src="assets/members/mizuno.png" alt="水野の実写風ポートレート（AI生成）" width="1672" height="941">
+<figcaption>水野 <span>AI・部門長</span></figcaption></figure>
+<figure data-id="s"><div class="state"><i></i><span>待機</span></div>
+<img src="assets/members/sanada.png" alt="真田の実写風ポートレート（AI生成）" width="1672" height="941">
+<figcaption>真田 <span>AI・品質管理</span></figcaption></figure>
+</div>
+<div class="card dialogue" aria-live="polite"><div id="q"></div><div id="answer"></div></div>
+<div class="suggestions"><button data-q="今週の残高が減ったのはなぜ？">残高が減った理由は？</button><button data-q="北斗食品は未返信なの？ 根拠は？">D103の根拠は？</button><button data-q="次に何を確認すればいい？">次に何を聞く？</button></div>
+<form id="ask"><input id="entry" maxlength="130" placeholder="残高・期日・次の確認について質問" aria-label="質問" autocomplete="off"><button id="mic" type="button" hidden>音声入力</button><button type="submit" class="main">質問する</button></form>
+<p id="notice" aria-live="polite">架空の週報に基づく定型応答です。会話は再読み込みで消えます。外部送信はありません。</p>
+<details id="log"><summary>この会話の履歴</summary><ol id="history"></ol></details>
+</section>
+<aside><section class="card"><div class="flex split"><h2>共有中の営業週報</h2><span class="tag">原本 v2</span></div>
+<div class="sub">2026年12月11日締め　／　進行中4件</div>
+<div class="flex split"><div class="amount">420<span>万円</span></div><span>前週比 −23.6%</span></div>
+<div class="rows"><div class="data">前週<div class="bar"><i style="width:100%"></i></div><b>550万円</b></div><div class="data">今週<div class="bar"><i style="width:76.36%"></i></div><b>420万円</b></div></div>
+<div id="reasons">新規 ＋90万　増額 ＋30万<br>受注 −200万　失注 −50万</div>
+<div class="line"></div>
+<div id="target"><h3>D103　北斗食品　80万円</h3><p>提案から21日 ・ 期日を2日超過</p><small>担当　佐藤　／　見積への回答を確認</small></div>
+<details><summary>元表の該当行と計算を見る</summary><p>提案開始 11月20日、確認期日 12月9日。いずれも締め日の12月11日との差。返信の有無を記録する列はありません。</p><p>進行中残高は550 ＋ 90 ＋ 30 − 200 − 50 ＝ 420万円です。</p></details>
+</section>
+<section class="card"><div class="flex split"><h2>会話から仕事へ</h2><span class="eyebrow" id="phase">未依頼</span></div>
+<p id="jobstate">確認事項だけを進行担当へ渡します。面談の履歴は含めません。</p>
+<button class="main" id="work">D103の依頼案を見る</button>
+<div id="draft" hidden><h3>担当　早川（進行管理）</h3><p>12月14日（月）正午までに、佐藤さんに聞く確認事項の草案を作成。未返信とは断定しない。送信は行わない。</p><p>共有範囲　原本 v2 の D103 と上記依頼文のみ。デモ費用 0円。</p>
+<div class="flex"><button class="main" id="confirm">デモ内で依頼を確定</button><button id="cancel">戻る</button></div></div>
+</section></aside>
+</div>
+<footer><span>Vivant　／　人物はAIで生成した静止画です。会話AI・外部通話には接続しません。</span><a href="cockpit.html">業務フロアへ →</a></footer>
+</main>
+<script>
+'use strict';
+const el=id=>document.getElementById(id);
+const names={m:'水野',s:'真田'},book={both:[],m:[],s:[]};
+const answers={
+balance:{m:'進行中の残高は130万円減りました。港工業の200万円が受注に移った影響が大きいです。',s:'失注分は50万円です。新規90万円と増額30万円を含めて、残高は420万円で一致しました。'},
+basis:{m:'北斗食品の見積は、佐藤さんに状況を聞きましょう。先方から回答があったかは、まだ分かりません。',s:'原本のD103です。提案は11月20日から21日間、確認期限は12月9日で2日超過。未返信を示す記録はありません。'},
+next:{m:'進行担当の早川に、佐藤さんへの確認事項を整理してもらいましょう。依頼案を確認できます。',s:'回答の有無と、元表への反映が済んだかを分けて聞きます。元の金額と期日も添えましょう。'},
+unknown:{m:'このデモでお答えできるのは、今週の残高、北斗食品の状況、次に確認することです。',s:'このデモでは、営業週報の数字とD103の根拠を確認できます。'}
+};
+let who='both',topic='balance',sound=false,seq=0,ready=false,rec=null;
+const synth=window.speechSynthesis;
+function voices(){return synth?synth.getVoices().filter(v=>v.localService&&/^ja/i.test(v.lang)):[]}
+function status(txt){el('notice').textContent=txt}
+function focusSpeaker(id,talking=false){
+ document.querySelectorAll('figure').forEach(f=>{
+  const on=f.dataset.id===id;
+  f.classList.toggle('active',on);f.classList.toggle('speaking',on&&talking);
+  f.querySelector('.state span').textContent=on?(talking?'発話中':'回答'):'待機';
+ });
+}
+function stop(){
+ seq++;if(synth&&el('silence').hidden===false)synth.cancel();
+ el('silence').hidden=true;
+ document.querySelectorAll('figure.speaking').forEach(f=>f.classList.remove('speaking'));
+ const row=book[who].at(-1);if(row)focusSpeaker(row.ids[0]);
+}
+function read(row){
+ stop();if(!sound||!row)return;
+ const vs=voices();if(!vs.length){status('端末内の日本語音声がありません。字幕をお使いください。');return}
+ const token=seq;let index=0;el('silence').hidden=false;
+ function next(){
+  if(token!==seq)return;
+  const id=row.ids[index++];if(!id){el('silence').hidden=true;focusSpeaker(row.ids.at(-1));return}
+  const u=new SpeechSynthesisUtterance(answers[row.topic][id]);u.lang='ja-JP';
+  u.voice=vs[id==='s'&&vs.length>1?1:0];u.rate=id==='s'?1:.94;u.pitch=id==='s'?1.13:.9;
+  u.onstart=()=>{if(token===seq)focusSpeaker(id,true)};
+  u.onend=next;
+  u.onerror=()=>{if(token===seq){stop();status('この環境では読み上げできませんでした。字幕で続けられます。')}};
+  synth.speak(u);
+ }
+ next();
+}
+function show(play=false){
+ const items=book[who],item=items.at(-1);
+ el('q').textContent='あなた　'+item.question;el('answer').replaceChildren();
+ for(const id of item.ids){
+  const row=document.createElement('div');row.className='response '+id;
+  const name=document.createElement('b');name.textContent=names[id];
+  const line=document.createElement('span');line.textContent=answers[item.topic][id];
+  row.append(name,line);el('answer').append(row);
+ }
+ el('history').replaceChildren();
+ items.forEach(msg=>{
+  const li=document.createElement('li');li.textContent=msg.question;
+  msg.ids.forEach(id=>{const p=document.createElement('p');p.textContent=names[id]+'　'+answers[msg.topic][id];li.append(p)});
+  el('history').append(li);
+ });
+ focusSpeaker(item.ids[0]);if(play)read(item);
+}
+function ask(question){
+ const q=question.trim();if(!q)return;
+ cancelMic();stop();
+ const k=/次|どうする|依頼|聞く|確認事項|行動/.test(q)?'next':/北斗|根拠|期限|期日|提案|返信|遅れ|佐藤|103|停滞/.test(q)?'basis':/残高|なぜ|理由|減|増|受注|失注|金額|売上|週報|集計/.test(q)?'balance':'unknown';
+ const ids=who!=='both'?[who]:/^水野/.test(q)?['m']:/^真田/.test(q)?['s']:k==='basis'?['s','m']:['m','s'];
+ if(who!=='both'&&((who==='m'&&/^真田/.test(q))||(who==='s'&&/^水野/.test(q)))){status('この面談には指名した相手がいません。上で相談相手を切り替えてください。');return}
+ topic=k;book[who].push({question:q,topic,ids});show(true);
+ el('entry').value='';status('定型応答 ・ 端末内のデモ。仕事の登録と社外連絡は行っていません。');
+}
+function switchTo(id){
+ if(ready&&id===who)return;
+ stop();cancelMic();who=id;
+ el('entry').value='';el('log').open=false;el('draft').hidden=true;el('work').hidden=created;
+ if(!created)el('phase').textContent='未依頼';
+ el('stage').classList.toggle('solo',id!=='both');
+ document.querySelectorAll('figure').forEach(f=>f.hidden=id!=='both'&&f.dataset.id!==id);
+ document.querySelectorAll('[data-who]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.who===id)));
+ el('scope').textContent=id==='both'?'共同会議　／　あなた・水野・真田':'個別面談　／　あなた・'+names[id]+'のみ';
+ if(!book[id].length){
+  const intro=id==='both'?'今週の残高が減ったのはなぜ？':id==='s'?'北斗食品の判断の根拠は？':'次の確認事項は？';
+  book[id].push({question:intro,topic:id==='s'?'basis':id==='m'?'next':'balance',ids:id==='both'?['m','s']:[id]});
+ }
+ show();if(ready)status('共有済みの週報だけを表示。別の会話で入力した内容は引き継ぎません。');ready=true;
+}
+let created=false;
+function cancelMic(){if(rec){const prev=rec;rec=null;prev.abort();el('mic').textContent='音声入力'}}
+document.querySelectorAll('[data-who]').forEach(b=>b.onclick=()=>switchTo(b.dataset.who));
+document.querySelectorAll('[data-q]').forEach(b=>b.onclick=()=>ask(b.dataset.q));
+el('ask').onsubmit=e=>{e.preventDefault();ask(el('entry').value)};
+el('sound').onclick=()=>{
+ if(!sound&&!voices().length){status('この端末ではローカルの日本語音声が見つかりません。字幕でお試しください。');return}
+ cancelMic();sound=!sound;el('sound').textContent='読み上げ '+(sound?'オン':'オフ');el('sound').setAttribute('aria-pressed',String(sound));
+ if(sound){status('端末の日本語音声で回答を読み上げます。');read(book[who].at(-1))}else{stop();status('読み上げを止めました。')}
+};
+el('silence').onclick=()=>{stop();status('発話を中断しました。依頼済みの仕事は続きます。')};
+el('work').onclick=()=>{if(created)return;el('work').hidden=true;el('draft').hidden=false;el('phase').textContent='確認中'};
+el('cancel').onclick=()=>{el('draft').hidden=true;el('work').hidden=false;el('phase').textContent='未依頼'};
+el('confirm').onclick=()=>{
+ if(created||el('draft').hidden)return;
+ created=true;el('draft').hidden=true;el('work').hidden=true;el('phase').textContent='デモ内で確定';
+ el('jobstate').className='ok';el('jobstate').textContent='VIV-103　早川が担当 ・ 12月14日 正午までに確認事項を作成。履歴の共有、外部への送信はありません。';
+ status('依頼を1件だけデモに登録しました。ページを閉じると消えます。');
+};
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+async function micSupport(){
+ if(!SR||!('processLocally' in SR.prototype)||typeof SR.available!=='function')return;
+ try{if(await SR.available({langs:['ja-JP'],processLocally:true})==='available')el('mic').hidden=false}catch{}
+}
+el('mic').onclick=()=>{
+ if(rec){cancelMic();status('音声入力を終了しました。');return}
+ stop();const listener=new SR();rec=listener;listener.lang='ja-JP';listener.processLocally=true;listener.continuous=false;
+ listener.onresult=e=>{if(rec!==listener)return;el('entry').value=e.results[0][0].transcript.slice(0,130);status('認識内容を確認し「質問する」を押してください。')};
+ listener.onerror=()=>{if(rec===listener)status('音声入力を利用できません。文字で続けられます。')};
+ listener.onend=()=>{if(rec===listener){rec=null;el('mic').textContent='音声入力'}};
+ try{listener.start();el('mic').textContent='入力を中止';status('端末内で日本語音声を認識しています。')}catch{rec=null;status('端末での認識に対応していません。')}
+};
+addEventListener('pagehide',()=>{stop();cancelMic()});
+switchTo('both');micSupport();voices();
+</script>
+</body></html>

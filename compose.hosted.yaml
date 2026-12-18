@@ -1,0 +1,38 @@
+# Only the application can reach the local Foundry protocol worker.
+# No published port, credentials, external network or access to PostgreSQL.
+services:
+  app:
+    environment:
+      VIVANT_HOSTED_LOCAL: "1"
+    networks: [default, agent]
+    depends_on:
+      hayato:
+        condition: service_healthy
+    cpus: 0.5
+    mem_limit: 1g
+  hayato:
+    platform: linux/amd64
+    image: vivant-hayato:prototype-local
+    build:
+      context: .
+      target: hayato
+    pull_policy: never
+    init: true
+    environment:
+      VIVANT_HOSTED_LOCAL: "1"
+    networks: [agent]
+    cpus: 0.25
+    mem_limit: 512m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8088/readiness',timeout=3)"]
+      interval: 10s
+      start_interval: 2s
+      start_period: 60s
+      timeout: 5s
+      retries: 5
+networks:
+  agent:
+    internal: true

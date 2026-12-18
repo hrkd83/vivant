@@ -1,0 +1,253 @@
+.design-preview .design-heading,
+.design-preview h4,
+.designers summary,
+.designers [data-state],
+.design-counts,
+.design-counts span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.design-preview .design-heading {
+  justify-content: space-between;
+  align-items: start;
+}
+.design-heading button.link {
+  min-width: 30px;
+  min-height: 30px;
+  margin-top: -2px;
+  background: #1a3050;
+}
+.design-preview .blueprint svg.lucide {
+  width: 15px;
+  height: 15px;
+}
+.blueprint {
+  --agent: #8ed0fb;
+  --gap: 14px;
+}
+.blueprint details {
+  border: none;
+  padding: 0;
+}
+.blueprint details[open] > summary {
+  margin-bottom: 5px;
+}
+.blueprint summary {
+  border-radius: 6px;
+  list-style: none;
+}
+.blueprint summary::-webkit-details-marker {
+  display: none;
+}
+.blueprint details[open] > summary > svg:last-of-type {
+  transform: rotate(180deg);
+}
+.blueprint p {
+  font-size: 12px;
+  line-height: 1.7;
+  margin: 3px 0 0;
+  color: #b9cae4;
+}
+.blueprint h4 {
+  color: #deeaff;
+  font-size: 13px;
+  font-weight: 600;
+  margin: var(--gap) 0 9px;
+}
+.blueprint h4 svg {
+  color: #8fc0fc;
+}
+.blueprint .designers {
+  margin: 9px 0;
+}
+.designers summary {
+  color: #7997be;
+  justify-content: space-between;
+  font-size: 11px;
+  min-height: 26px;
+  gap: 3px;
+}
+.designers [data-state] {
+  color: #99acc5;
+  gap: 4px;
+}
+.designers .staff-label {
+  display: grid;
+  gap: 1px;
+}
+.designers span[data-state='完了'] {
+  color: #78dfd1;
+}
+.designers span[data-state='設計中'] {
+  color: #9fceff;
+}
+.designers span[data-state='未完了'] {
+  color: #ffc78b;
+}
+.designers small {
+  font-size: 11px;
+}
+.design-counts {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 600;
+  color: #b5d9ff;
+}
+.design-counts span:last-child {
+  color: #92dfdc;
+}
+.design-counts,
+.design-preview p.design-activity {
+  background: linear-gradient(105deg, #1d3455, #113043);
+  color: #c9e2ff;
+  padding: 8px 10px;
+  border-radius: 7px;
+}
+.design-input small {
+  margin-top: 6px;
+}
+.blueprint strong {
+  color: #ebf3ff;
+  font-size: 13px;
+  font-weight: 600;
+}
+.blueprint .design-review h4,
+.blueprint .design-questions h4 {
+  color: #f8cf92;
+}
+.blueprint :is(.design-review, .design-questions) h4 svg {
+  color: inherit;
+}
+.design-columns > div > div + div,
+.design-preview > .blueprint .design-columns > div + div {
+  margin-top: var(--gap);
+  border-top: 1px solid #263953;
+}
+.design-roles > div {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  align-items: center;
+  margin-top: 10px;
+}
+.design-roles > div :is(svg, strong) {
+  color: var(--agent);
+}
+.design-roles > div p,
+.role-steps {
+  grid-column: 2;
+}
+.role-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0 3px;
+}
+.role-steps button {
+  color: var(--agent);
+  background: color-mix(in srgb, var(--agent) 9%, transparent);
+  border: 1px solid color-mix(in srgb, var(--agent) 25%, transparent);
+  border-radius: 5px;
+  padding: 3px 7px;
+  font-size: 11px;
+  min-height: 24px;
+  font-variant-numeric: tabular-nums;
+}
+.role-steps button:hover,
+.role-steps button:focus-visible {
+  border-color: var(--agent);
+}
+.design-access > div {
+  margin-top: 10px;
+}
+.design-access small:has(svg) {
+  color: #92dfdc;
+  gap: 5px;
+}
+.design-access span {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 4px;
+  background: #213d62;
+  color: #b0d7ff;
+  padding: 1px 6px;
+  margin-right: 7px;
+}
+.design-access [data-route='manual'] {
+  color: #93e1d8;
+  background: #173942;
+}
+.design-access [data-route='unknown'] {
+  background: #403631;
+  color: #ffd192;
+}
+.design-dialog {
+  width: min(930px, 94vw);
+  padding-top: 0;
+  overscroll-behavior: contain;
+  background: #101a2c;
+}
+.design-dialog .design-heading {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  align-items: center;
+  padding-block: 15px;
+  background: inherit;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.design-dialog .blueprint {
+  --gap: 20px;
+}
+.design-dialog .designers summary {
+  width: fit-content;
+  gap: 12px;
+  font-size: 12px;
+}
+.design-dialog .design-counts {
+  justify-content: start;
+  gap: 8px 20px;
+  padding: 10px 14px;
+  font-size: 13px;
+}
+.design-dialog .blueprint :is(h4, strong) {
+  font-size: 14px;
+}
+.design-dialog .blueprint p {
+  font-size: 13px;
+}
+@media (min-width: 730px) {
+  .design-dialog .design-columns {
+    margin-top: var(--gap);
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    gap: 26px;
+  }
+  .design-dialog .design-columns > div + div {
+    padding-left: 26px;
+    border-left: 1px solid #253651;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .designers span[data-state='設計中'] svg {
+    animation: designer-working 1.4s linear infinite;
+  }
+  @keyframes designer-working {
+    to {
+      transform: rotate(1turn);
+    }
+  }
+  .design-roles > div {
+    animation: designer-reveal 350ms ease-out both;
+  }
+  @keyframes designer-reveal {
+    from {
+      transform: translateY(4px);
+      opacity: 0;
+    }
+  }
+}

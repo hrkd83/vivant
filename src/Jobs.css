@@ -1,0 +1,315 @@
+.job-switch,
+.job-change,
+.job-row-actions,
+.job-move {
+  display: flex;
+  align-items: center;
+}
+.job-directory .title {
+  gap: 15px;
+}
+.job-directory .title small {
+  margin-top: 3px;
+}
+.job-switch {
+  border-radius: 11px;
+  padding: 4px;
+  gap: 3px;
+  background: #0b1628;
+  border: 1px solid var(--line);
+}
+.job-switch a {
+  min-height: 36px;
+  border-radius: 7px;
+  padding: 6px 14px;
+  color: #aec2e0;
+  font-size: 13px;
+  font-weight: 550;
+  gap: 7px;
+}
+.job-switch [aria-current] {
+  color: #d2e9ff;
+  background: #203c61;
+  box-shadow: inset 0 0 0 1px #35557f;
+}
+.job-switch span {
+  padding: 0 6px;
+  font-size: 11px;
+  background: #89beff21;
+  border-radius: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.job-switch a:hover,
+.related-conversation:hover strong {
+  color: white;
+}
+.job-directory .list > header {
+  color: #b9cce8;
+  font-size: 13px;
+  background: #13233b;
+  border-radius: 13px 13px 0 0;
+}
+.job-directory-row + .job-directory-row,
+header + .job-directory-row {
+  border-top: 1px solid var(--line);
+}
+.job-directory-row .item {
+  padding-bottom: 7px;
+}
+.job-directory-row .item > svg {
+  color: #86b5eb;
+}
+.job-directory-row .item b {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  white-space: normal;
+}
+.job-row-actions {
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 16px 12px 54px;
+  font-size: 12px;
+}
+.related-conversation {
+  min-width: 0;
+  color: #8fbef8;
+  min-height: 34px;
+}
+.related-conversation strong {
+  font-weight: 450;
+  color: #b8cdec;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.related-conversation > span,
+.job-row-actions button,
+.job-change > :last-child {
+  flex: none;
+}
+.job-move {
+  gap: 7px;
+  min-height: 34px;
+  padding: 5px 9px;
+  border-radius: 7px;
+  color: #a6b8d2;
+}
+.job-move:hover:not(:disabled) {
+  background: #46262e;
+  color: #ffc2b3;
+}
+.job-row-actions .secondary {
+  min-height: 36px;
+  padding: 6px 14px;
+  border-radius: 8px;
+}
+.job-switch svg.lucide,
+.job-row-actions svg.lucide {
+  width: 15px;
+  height: 15px;
+}
+.job-change {
+  margin-bottom: 14px;
+  padding: 9px 15px;
+  gap: 9px;
+  font-size: 13px;
+  border-radius: 10px;
+  background: #102537;
+  border: 1px solid #1c4057;
+  color: #d9eeff;
+}
+.job-change svg {
+  color: #78e8cd;
+}
+.job-change > :last-child {
+  margin-left: auto;
+}
+.job-trash-summary {
+  margin-top: 18px;
+  background: #0b1527;
+  border-radius: 9px;
+  padding: 13px 16px;
+  max-height: 35dvh;
+  overflow: auto;
+}
+.job-trash-summary small {
+  margin-top: 5px;
+}
+.job-trash-dialog h2 > svg,
+.job-trash-dialog [role='alert'] {
+  color: #ffb296;
+}
+.job-trash-dialog .actions {
+  gap: 16px;
+}
+.job-trash-dialog .secondary {
+  color: #ffd6c8;
+  background: #492830;
+  border-color: #8d4840;
+}
+.job-trash-dialog .secondary:hover:not(:disabled) {
+  background: #693337;
+}
+@media (max-width: 630px) {
+  .job-switch {
+    width: 100%;
+  }
+  .job-switch a {
+    flex: 1;
+    justify-content: center;
+    padding-inline: 3px;
+  }
+  .job-switch a:nth-last-child(3) svg,
+  .job-switch a:nth-last-child(3) ~ a svg {
+    display: none;
+  }
+  .job-directory-row .item {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 5px;
+  }
+  .job-directory-row .item > svg:first-child {
+    display: none;
+  }
+  .job-directory-row .item > div {
+    display: contents;
+  }
+  .job-directory-row .item b {
+    -webkit-line-clamp: 3;
+  }
+  .job-directory-row .item small {
+    grid-area: 2 / 1;
+    font-size: 11px;
+  }
+  .job-directory-row .chip {
+    grid-area: 2 / 2;
+    padding: 2px 6px;
+    font-size: 11px;
+  }
+  .job-directory-row .item > svg:last-child {
+    justify-self: end;
+  }
+  .job-row-actions {
+    padding: 0 10px 8px 14px;
+    gap: 6px;
+  }
+  .job-row-actions > small {
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .job-row-actions button,
+  .related-conversation {
+    min-height: 40px;
+  }
+}
+.job-buttons {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.job-buttons .job-team {
+  font-size: 12px;
+  color: #98c8fc;
+  background: transparent;
+  border: 0;
+  padding: 6px 0;
+  white-space: nowrap;
+  gap: 5px;
+}
+.job-buttons .job-team:hover {
+  color: #ecf7ff;
+}
+.job-directory .jobs-team {
+  background: #0d192c;
+  border: 0;
+  border-radius: 12px;
+  overflow: hidden;
+  padding: 0;
+}
+.job-directory .jobs-team > summary {
+  cursor: pointer;
+  background: linear-gradient(110deg, #143252, #162640 75%);
+  padding: 17px 18px;
+  display: flex;
+  gap: 14px;
+  align-items: center;
+}
+.jobs-team > summary::-webkit-details-marker {
+  display: none;
+}
+.jobs-team > summary svg {
+  width: 18px;
+  color: #91d6fa;
+  flex: none;
+}
+.jobs-team > summary > div {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.jobs-team > summary strong {
+  font-size: 15px;
+  color: #e0efff;
+  line-height: 1.5;
+}
+.jobs-team > summary small {
+  font-size: 12px;
+  margin-top: 4px;
+  line-height: 1.6;
+  display: block;
+  color: #aac6e7;
+}
+.jobs-team > summary > span {
+  font-size: 12px;
+  color: #bde5f8;
+  white-space: nowrap;
+}
+.jobs-team[open] > summary svg:last-child {
+  transform: rotate(90deg);
+}
+.jobs-team + .job-directory-row,
+.job-directory-row + .jobs-team,
+.jobs-team + .jobs-team {
+  border-top: 1px solid var(--line);
+}
+.value-edit label {
+  display: grid;
+  gap: 7px;
+  color: #bad2f5;
+  font-size: 13px;
+}
+.value-edit p {
+  font-size: 14px;
+  line-height: 1.75;
+  color: #b1c7e5;
+}
+.value-edit select,
+.value-edit input {
+  max-width: 100%;
+  min-width: 0;
+  width: 100%;
+}
+.value-edit strong,
+.value-edit p {
+  overflow-wrap: anywhere;
+}
+.value-edit .actions {
+  justify-content: flex-end;
+}
+@media (max-width: 680px) {
+  .job-row-actions:has(.job-buttons) {
+    flex-wrap: wrap;
+  }
+  .job-buttons {
+    margin-left: auto;
+  }
+  .job-directory .jobs-team > summary {
+    padding: 14px;
+    gap: 8px;
+  }
+  .jobs-team > summary svg:first-child {
+    display: none;
+  }
+}

@@ -1,0 +1,189 @@
+.portfolio-panel,
+.portfolio-result {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  font-size: 13px;
+}
+.portfolio-panel {
+  margin: 14px 0;
+  border: 1px solid #2b5068;
+  border-radius: 10px;
+  background: linear-gradient(115deg, #12304899, #0d1a2d);
+  padding: clamp(10px, 2cqw, 16px);
+}
+.portfolio-panel h3:first-child {
+  margin: 0;
+}
+.portfolio-panel > .row h3 {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: #a5e9fa;
+}
+.portfolio-panel > p,
+.portfolio-panel .board-final p,
+.portfolio-panel .board-report p,
+.portfolio-panel .portfolio-latest p,
+.portfolio-result p {
+  margin: 0;
+}
+.portfolio-result summary > span {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 500;
+  color: #c2d7ef;
+  margin-left: 10px;
+}
+.portfolio-selected ol {
+  padding-left: 20px;
+  color: #c2d7ef;
+}
+.portfolio-panel > small {
+  line-height: 1.75;
+}
+.portfolio-panel .secondary {
+  min-height: 36px;
+  padding: 7px 13px;
+}
+.portfolio-panel .actions {
+  justify-content: flex-start;
+}
+.portfolio-panel details,
+.portfolio-result details {
+  padding-top: 8px;
+  border-top-color: #294563;
+}
+.portfolio-panel details[open] > summary,
+.portfolio-result details[open] > summary {
+  margin-bottom: 8px;
+}
+.portfolio-latest > .portfolio-result {
+  margin-top: 10px;
+}
+.portfolio-result {
+  container: portfolio / inline-size;
+}
+.portfolio-check {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.portfolio-result strong {
+  color: #a8cbf8;
+}
+.portfolio-result [data-verdict='applied'] {
+  color: #7be7d4;
+}
+.portfolio-result :is([data-verdict='pending'], [data-verdict='held'], [data-verdict='failed']) {
+  color: #ffcb85;
+}
+.portfolio-judgment {
+  border-left: 2px solid #efba7d;
+  padding: 9px 12px;
+  background: #201f28;
+  font-size: 13px;
+}
+.portfolio-judgment strong {
+  color: #ffcb85;
+}
+.portfolio-judgment[data-approved='true'] {
+  border-color: #53c8b8;
+  background: #102a36;
+}
+.portfolio-judgment[data-approved='true'] strong {
+  color: #7be7d4;
+}
+.portfolio-judgment p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.portfolio-result > .row svg,
+.portfolio-result dd svg {
+  width: 14px;
+  height: 14px;
+  color: #789abe;
+}
+.portfolio-compare {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.portfolio-compare > div {
+  background: #08162999;
+  border-radius: 7px;
+  padding: 10px 12px;
+}
+.portfolio-compare > div + div {
+  background: #123044;
+}
+.portfolio-jobs > div {
+  padding-top: 6px;
+}
+.portfolio-jobs > div + div {
+  margin-top: 8px;
+  border-top: 1px solid #294563;
+}
+.portfolio-jobs details {
+  padding-top: 4px;
+  border: 0;
+}
+.portfolio-jobs summary {
+  font-size: 12px;
+  font-weight: 500;
+  color: #b8cde3;
+}
+.portfolio-jobs ol {
+  padding-left: 18px;
+}
+.portfolio-jobs li + li {
+  margin-top: 8px;
+}
+.portfolio-staff {
+  margin: 0;
+}
+.portfolio-staff > div {
+  border-top: 1px solid #294563;
+  padding-block: 8px;
+  display: grid;
+  grid-template-columns: minmax(96px, 24%) minmax(0, 1fr);
+  gap: 5px 14px;
+}
+.portfolio-staff dt {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.portfolio-staff [data-move] {
+  font-size: 11px;
+  color: #89befe;
+}
+.portfolio-staff [data-move='休止'] {
+  color: #ffd190;
+}
+.portfolio-staff [data-move='続投'] {
+  color: #7be7d4;
+}
+.portfolio-staff dd {
+  display: grid;
+  align-items: center;
+  margin: 0;
+  font-size: 12px;
+  gap: 4px 8px;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+}
+.portfolio-staff dd small {
+  grid-column: 1 / -1;
+}
+.portfolio-staff code {
+  user-select: all;
+  font-size: 11px;
+}
+@container portfolio (max-width: 510px) {
+  .portfolio-compare,
+  .portfolio-staff > div {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-flow: row;
+  }
+}

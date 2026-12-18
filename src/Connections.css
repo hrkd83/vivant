@@ -1,0 +1,130 @@
+.connection-header {
+  flex-wrap: wrap;
+  gap: 14px;
+}
+.connection-header nav {
+  display: flex;
+  padding: 4px;
+  gap: 3px;
+  border: 1px solid var(--line);
+  background: #0a1324;
+  border-radius: 12px;
+}
+.connection-header nav a {
+  justify-content: center;
+  padding: 8px 17px;
+  border-radius: 8px;
+  color: #abbdd7;
+  font-size: 13px;
+  font-weight: 600;
+}
+.connection-header nav a:hover {
+  color: var(--ink);
+  background: #142642;
+}
+.connection-header nav a[aria-current] {
+  color: #c9defe;
+  background: #1b355c;
+  box-shadow: inset 0 0 0 1px #375d93;
+}
+.connection-header nav a[aria-current] svg {
+  color: #83beff;
+}
+.tool-empty {
+  display: grid;
+  justify-items: center;
+  gap: 9px;
+  padding: clamp(23px, 4vw, 48px) 16px;
+  text-align: center;
+  border-block: 1px solid var(--line);
+  background: radial-gradient(ellipse 40% 90% at 50% 35%, #132c4b8f, transparent);
+}
+.tool-empty > svg.lucide {
+  color: #89c1ff;
+  width: 39px;
+  height: 39px;
+  stroke-width: 1.4;
+  margin-bottom: 6px;
+}
+.tool-empty h3 {
+  font-size: 16px;
+}
+.tool-empty p {
+  max-width: 40em;
+  text-wrap: pretty;
+  line-height: 1.8;
+}
+.tool-requirements .rule {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.tool-requirements .rule > a {
+  margin-left: auto;
+}
+.tool-requirements .sourcecopy {
+  flex: 1 1 60%;
+  min-width: min(240px, 100%);
+}
+.tool-requirements .sourcecopy p {
+  margin-block: 4px;
+}
+.tool-requirements .sourcecopy .link {
+  width: fit-content;
+}
+.sourcecopy .tool-link {
+  display: inline-flex;
+  padding-inline-start: 10px;
+}
+@media (max-width: 520px) {
+  .connection-header nav {
+    flex: 1 0 100%;
+  }
+  .connection-header nav a {
+    flex: 1;
+  }
+}
+
+.tool-links,
+.web-references {
+  display: grid;
+  gap: 8px;
+}
+.tool-links {
+  grid-column: 2;
+  min-width: 0;
+  margin-top: 6px;
+}
+.tool-links a,
+.web-references a {
+  display: inline-flex;
+  width: fit-content;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.tool-links a svg,
+.web-references a svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+.connection-state [data-status='fixed'] {
+  color: #b6cffa;
+  background: #1b3153;
+}
+.web-inputs,
+.web-references {
+  border: 1px solid var(--line);
+  padding: 16px;
+  background: #0a172a;
+  border-radius: 12px;
+}
+.web-references > div {
+  display: grid;
+  gap: 4px;
+}
+.web-inputs small {
+  line-height: 1.7;
+}

@@ -1,0 +1,88 @@
+.routine-card,
+.routine-summary {
+  display: grid;
+  gap: 9px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.routine-summary {
+  padding: 2px 24px 7px 54px;
+  gap: 5px;
+}
+.routine-line,
+.routine-card footer,
+.routine-badge,
+.routine-schedule {
+  display: flex;
+  align-items: center;
+  gap: 6px 13px;
+  flex-wrap: wrap;
+}
+.routine-schedule,
+.routine-card small,
+.routine-summary small {
+  color: #a6bcda;
+  line-height: 1.65;
+  font-size: 12px;
+}
+.routine-schedule time {
+  color: #dceeff;
+  font-variant-numeric: tabular-nums;
+}
+.routine-status,
+.routine-badge {
+  font-size: 12px;
+  font-weight: 550;
+}
+.routine-badge {
+  gap: 6px;
+  color: #addcff;
+  background: #193351;
+  border-radius: 5px;
+  padding: 2px 7px;
+}
+.routine-card svg.lucide,
+.routine-summary svg.lucide {
+  width: 14px;
+  height: 14px;
+}
+.routine-card footer {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.routine-card p {
+  font-size: 13px;
+  color: #cbdcf1;
+  line-height: 1.65;
+}
+.routine-line a,
+.routine-card footer a {
+  font-size: 12px;
+  gap: 3px;
+  min-height: 30px;
+}
+.routine-line a,
+.routine-card footer small {
+  margin-left: auto;
+}
+[data-status='done'] .routine-status {
+  color: #8de6ce;
+}
+[data-status='error'] .routine-status,
+.routine-summary[data-status='error'] small,
+.routine-card[data-status='error'] > small {
+  color: #ffc297;
+}
+@media (max-width: 630px) {
+  .routine-summary {
+    padding: 4px 14px 8px;
+  }
+  .routine-line a {
+    margin-left: 0;
+  }
+  .routine-line,
+  .routine-schedule {
+    gap: 4px 10px;
+  }
+}

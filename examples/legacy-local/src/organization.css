@@ -1,0 +1,363 @@
+.org-layout {
+  --org-line: #dfe5e4;
+  --org-muted: #5e7076;
+  display: grid;
+  grid-template-columns: minmax(262px, 28%) minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
+  color: #192f3c;
+  max-width: 1240px;
+  margin: auto;
+}
+.org-layout :is(.org-directory, .org-editor) {
+  min-width: 0;
+  border: 1px solid var(--org-line);
+  background: white;
+  border-radius: 14px;
+}
+.org-layout :is(h2, h3, strong) {
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.org-layout h2 {
+  font-size: 19px;
+}
+.org-layout h3 {
+  font-size: 16px;
+}
+.org-layout button:not(:disabled) {
+  cursor: pointer;
+}
+.org-layout button:focus-visible {
+  outline: 2px solid #007c69;
+  outline-offset: 2px;
+}
+.org-summary,
+.org-heading,
+.org-roster-heading,
+.org-footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.org-summary {
+  padding: 21px;
+  border-bottom: 1px solid var(--org-line);
+  flex-wrap: nowrap;
+}
+.org-summary p,
+.org-branch small,
+.org-explain,
+.org-guide,
+.org-footer p,
+.org-columns {
+  color: var(--org-muted);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.65;
+}
+.org-company-icon,
+.org-symbol,
+.org-initial,
+.org-remove {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  color: #007c69;
+  background: #e2f3ec;
+  flex: none;
+}
+.org-company-icon {
+  width: 44px;
+  height: 44px;
+  background: #007c69;
+  color: white;
+}
+.org-directory nav {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  max-height: 550px;
+  overflow-y: auto;
+}
+.org-branch {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) 16px;
+  gap: 11px;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+  padding: 13px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  border-radius: 10px;
+}
+.org-branch strong,
+.org-branch small {
+  display: block;
+}
+.org-branch strong {
+  font-size: 15px;
+  margin-bottom: 2px;
+}
+.org-branch > svg {
+  color: #879a9a;
+}
+.org-branch:hover,
+.org-add-team:hover {
+  background: #f6f9f8;
+}
+.org-directory [aria-current='true'],
+.org-directory [aria-current='page'] {
+  background: #edf6f2;
+  color: #006e5b;
+}
+.org-directory .org-branch[aria-current]::after {
+  content: none;
+}
+.org-symbol-blue,
+.org-row:nth-of-type(3n) .org-initial {
+  color: #3b68bf;
+  background: #ebf1fc;
+}
+.org-dot {
+  width: 7px;
+  height: 7px;
+  justify-self: center;
+  background: #bc7723;
+  border-radius: 50%;
+}
+.org-add-team {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  color: #007c69;
+  background: white;
+  border: 1px dashed #b2c9c2;
+  border-radius: 9px;
+  padding: 11px;
+  margin: 8px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.org-guide {
+  display: flex;
+  gap: 8px;
+  padding: 6px 20px 20px;
+}
+.org-guide svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.org-summary + .org-guide {
+  padding-top: 20px;
+}
+.org-intro {
+  color: var(--org-muted);
+  margin-top: 10px;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.org-editor {
+  padding: 24px 28px 20px;
+}
+.org-connected,
+.org-config {
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 10px;
+  color: #00705f;
+  background: #edf6f2;
+  border-radius: 20px;
+}
+.org-config {
+  background: #eff2f5;
+  color: #536370;
+}
+.org-editor fieldset {
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  border: none;
+}
+.org-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin: 20px 0 16px;
+}
+.org-editor label {
+  display: grid;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.org-editor :is(input, textarea) {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.55;
+  font-weight: 400;
+  color: #192f3c;
+  background: white;
+  border: 1px solid #d2dedc;
+  border-radius: 8px;
+  padding: 9px 12px;
+}
+.org-editor textarea {
+  resize: vertical;
+  min-height: 64px;
+}
+.org-editor input[readonly] {
+  background: #f6f8f8;
+  color: #51626b;
+  border-color: #edf1f0;
+}
+.org-editor :is(input, textarea):focus {
+  outline: 2px solid #b6e3d9;
+  border-color: #007c69;
+}
+.org-roster-heading,
+.org-footer {
+  padding-top: 20px;
+  margin-top: 21px;
+  border-top: 1px solid var(--org-line);
+  justify-content: space-between;
+}
+.org-roster-heading h3 span {
+  color: var(--org-muted);
+  font-size: 13px;
+  font-weight: 400;
+  margin-left: 4px;
+}
+.org-row {
+  display: grid;
+  grid-template-columns: 36px repeat(2, minmax(0, 1fr)) 32px;
+  gap: 12px;
+  margin-top: 10px;
+  align-items: center;
+}
+.org-row > svg {
+  color: #768988;
+  justify-self: center;
+}
+.org-initial {
+  border-radius: 50%;
+  font-size: 14px;
+  font-weight: 650;
+}
+.org-row:nth-of-type(3n + 1) .org-initial {
+  color: #805a31;
+  background: #f8f0e7;
+}
+.org-remove {
+  width: 32px;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: var(--org-muted);
+}
+.org-remove:hover:not(:disabled) {
+  background: #fff2ef;
+  color: #b94234;
+}
+.org-remove:disabled {
+  opacity: 0.3;
+}
+.org-explain,
+.org-error {
+  margin-top: 12px;
+}
+.org-error {
+  color: #ae392e;
+  font-size: 14px;
+}
+.org-footer p:empty {
+  display: none;
+}
+.org-footer .btn {
+  margin-left: auto;
+}
+
+@media (max-width: 880px) {
+  .org-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  .org-summary {
+    padding: 14px 16px;
+  }
+  .org-directory nav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-height: 235px;
+  }
+  .org-add-team {
+    margin-top: 0;
+  }
+  .org-guide {
+    padding: 0 16px 14px;
+  }
+}
+@media (max-width: 580px) {
+  .org-editor {
+    padding: 17px 14px;
+  }
+  .org-fields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  .org-directory nav {
+    padding: 8px;
+  }
+  .org-branch {
+    display: block;
+    padding: 8px;
+  }
+  .org-branch :is(.org-symbol, svg) {
+    display: none;
+  }
+  .org-branch strong {
+    font-size: 14px;
+  }
+  .org-branch small {
+    font-size: 11px;
+  }
+  .org-branch .org-dot {
+    display: block;
+    margin-top: 5px;
+  }
+  .org-add-team {
+    grid-column: 1 / -1;
+  }
+  .org-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) 32px;
+    gap: 6px;
+  }
+  .org-initial,
+  .org-columns span:first-child {
+    display: none;
+  }
+  .org-editor :is(input, textarea) {
+    font-size: 16px;
+    padding: 9px 7px;
+  }
+  .org-roster-heading {
+    gap: 5px;
+  }
+  .org-roster-heading .btn {
+    font-size: 13px;
+    padding-inline: 10px;
+  }
+  .org-footer .btn {
+    width: 100%;
+    justify-content: center;
+  }
+}
