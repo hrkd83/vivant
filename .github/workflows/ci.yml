@@ -1,9 +1,7 @@
 name: Vivant CI
 
 on:
-  pull_request:
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -29,8 +27,5 @@ jobs:
           python -m pip install uv==0.11.21
           pnpm install --frozen-lockfile
           pnpm agents:setup
-      - run: pnpm build
-      - name: Test local deployment inputs with synthetic data
-        run: pnpm infra:test
-      - name: Test the server with local model fixtures
-        run: node --test --test-concurrency=2 server/*.test.ts
+      - name: Build and test with local fixtures
+        run: pnpm verify

@@ -174,6 +174,38 @@ AIハヤトは Microsoft Agent Framework の常駐エージェントです。[�
 
 専門相談・設計・実務の各担当も個別のエージェントとセッションを持ちます。業務の実行中や成果物の「実行エージェントの記録」で担当を開くと、社員ID、実行ID、セッションID、実行時のプロセスIDを確認できます。モデル認証はサーバーで共有します。[社員IDとMicrosoft Entra Agent ID、人事システムの連携方針](architecture.md#employee-identity)に実装済みの範囲を記載しました。
 
+<a id="verify"></a>
+
+## push前に検証する
+
+リポジトリのルートで、変更に関係する検証を実行します。失敗したら修正して同じ検証をやり直します。Gitフックは[機微情報の検査](public-data.md)を自動実行します。アプリのテストは自分で選んで実行します。
+
+| 変更した箇所 | 手元での確認例 |
+| --- | --- |
+| 説明文やリンク | Markdownのプレビューとリンク先を確認。作業ブランチのコミットは `git diff --check origin/main...HEAD` で余分な空白などを確認 |
+| 画面や型定義 | `pnpm build` を実行し、変更した画面を確認 |
+| サーバー | 対象のテストを指定。保存先を変更した例では `node --test server/localPaths.test.ts` |
+| Azureの入力設定やBicep | `pnpm infra:test` で架空の入力を確認し、Bicep CLIを用意して `pnpm infra:check` を実行 |
+| Gitフックや機微情報の検査規則 | `pnpm public-data:test` と `pnpm public-data:check` |
+| 複数の機能にまたがる変更やリリース前 | `pnpm verify` で全体を検証 |
+
+### 全体を検証する
+
+[Node.jsでの開発環境](#native)に加えてPowerShell 7.4以降（`pwsh`）を用意します。初回や依存パッケージを変更したときは、先に次の2行を実行します。
+
+```sh
+pnpm install --frozen-lockfile
+pnpm agents:setup
+```
+
+`pnpm verify` は `pnpm build`、`pnpm infra:test`、`pnpm test` の順で実行し、失敗したところで停止します。サーバーテストはファイルを最大2つずつ並列実行します。Azureへの配備や有料モデルの呼び出しは行いません。追加のSDKを使うテストは専用環境がないとスキップされるため、最後に件数を確認してください。[コンテナ結合試験](../infra/local/README.md#コンテナ結合試験)とBicepのコンパイルは個別に実行します。
+
+### GitHubで同じ検証を実行する
+
+Linux環境でも確認したいときは、書き込み権限のある人が GitHub の **Actions → Vivant CI → Run workflow** から検証するブランチを選び、**Run workflow** を押します。対象のコミットと `verify` の結果を確認します。
+
+`Vivant CI` は手動実行専用です。PRやpushでは `Public data check` が引き続き自動で実行され、`main` へのマージには合格が必要です。
+
 ## 検証と移行
 
 `pnpm test` は外部応答を模擬して通信形式・承認・エージェントの生成と回収・再送制御を検査します。`pnpm build` 後の `pnpm smoke` は隔離した一時台帳とChromeを使います。模擬応答を使う画面試験の会話は、普段の台帳には残りません。実際のモデルとの疎通は別に確認します。利用者が任意に登録した業務の定期実行、複数業務の並列実行、任意のツールの自動操作、リアルタイム映像は未実装です。

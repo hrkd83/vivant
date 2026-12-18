@@ -72,7 +72,7 @@ docker compose up --build -d --wait
 | `.local/<environment>/` | 環境固有の入力は `params.local.json`、秘密情報は `secrets/`、状態は `state/`、生成した入力は `generated/`、検証記録は `evidence/` に保存します。 |
 | `.azure/` | Azure Developer CLI（azd）が管理する環境設定と配備出力 |
 
-[開発環境の準備](docs/local-guide.md#native)の後、`pnpm build` と `pnpm test` で本体を検証します。`pnpm infra:check` はBicep CLIでAzure構成をローカル検査します。
+push前に[変更内容に応じてローカルで検証](docs/local-guide.md#verify)します。`pnpm verify` でビルド、配備設定のテスト、サーバーテストをまとめて実行できます。GitHubで同じ検証が必要なときは[ActionsのVivant CI](https://github.com/hrkd83/vivant/actions/workflows/ci.yml)を手動で実行します。機微情報の検査は引き続き自動で実行されます。
 
 任意の委託業務の定時実行、外部システムの更新・自動配信、停止後の自動復旧は今後の開発項目です。[現行仕様](docs/platform.md) · [検証記録](WORKPLAN.md) · [技術設計](docs/architecture.md)
 
