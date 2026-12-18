@@ -45,7 +45,7 @@
 | 引き継ぎと音声 | `context` の引き継ぎ用分量は発言単位でまとめて処理するための目安。新しい発言の先頭を削らず、既読部分は抜粋。音声字幕の分割と即時相談への引用は `voice` で設定 |
 | 検証用の費用 | `scripts/check-two-stage.ts` のモデル呼び出し回数とトークンの停止条件は有料検証の予算管理専用。通常業務には適用しない |
 | 会社資料の登録 | `materials`。ファイル数・容量・展開後容量・整理する本文の合計を画面、取込、整理で共有する。原則の各記入欄は [narrativeRules](../server/narrative.ts) を共用する |
-| 別用途の制御 | [ハヤトの会話からの引用](../server/handoff.ts)、[組織ナレッジの要約](../server/decisionKnowledge.ts)、[接続の待機時間](../infra/azure/README.md) は用途別。引用は議事録や会話原本の書き換えを伴わない |
+| 別用途の制御 | [ハヤトの会話からの引用](../server/handoff.ts)、[組織ナレッジの要約](../server/decisionKnowledge.ts)、[接続の待機時間](../infra/README.md) は用途別。引用は議事録や会話原本の書き換えを伴わない |
 
 ## 検証手順
 
@@ -55,7 +55,7 @@
 node scripts/check-two-stage.ts --real <新規UUID> launch
 node scripts/check-two-stage.ts --real <同じUUID> daily
 node scripts/check-two-stage.ts --real <同じUUID> weekly
-node scripts/report-two-stage.ts .data/board-checks/<同じUUID>
+node scripts/report-two-stage.ts .local/dev/evidence/board-checks/<同じUUID>
 ```
 
 週次は候補が承認待ちになったときだけ人が内容を確認する。承認または見送りの指示を受けて `confirm` または `decline` に案件IDと理由を渡す。欠落時の試験は別の新規UUIDで `reject` を実行する。レポートの生成はローカルで完結する。

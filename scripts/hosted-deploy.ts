@@ -2,6 +2,7 @@
 // The one mutating operation is create-if-absent. No version updates or role assignments.
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
+import { azureNames } from '../server/azureNames.ts'
 import { mkdir, rmdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -58,24 +59,13 @@ export function planHosted(target: unknown) {
     'ACRのイメージダイジェストを確認してください。',
   )
   check(typeof endpoint === 'string', 'Foundryの接続先がありません。')
-  const match =
-    /^https:\/\/fd-vivant-(dev|test)-([a-z0-9]{13})\.services\.ai\.azure\.com\/api\/projects\/prj-vivant-\1$/.exec(
-      endpoint,
-    )
-  check(match, 'Vivantの専用Foundryプロジェクトだけを指定してください。')
-  const [, env, suffix] = match
+  const names = azureNames(/^https:\/\/fd-([a-z0-9-]+)\./.exec(endpoint)?.[1] ?? '')
+  check(names && endpoint === names.endpoint, 'Vivantの専用Foundryプロジェクトだけを指定してください。')
   const name = agentNameFor(employeeId)
-  const registry = 'acrvivant' + env + suffix
-  const group = 'rg-vivant-' + env + '-' + suffix
+  const { registry, group, foundryAccount, project } = names
   const resource = '/subscriptions/' + subscriptionId + '/resourceGroups/' + group + '/providers/'
   const projectId =
-    resource +
-    'Microsoft.CognitiveServices/accounts/fd-vivant-' +
-    env +
-    '-' +
-    suffix +
-    '/projects/prj-vivant-' +
-    env
+    resource + 'Microsoft.CognitiveServices/accounts/' + foundryAccount + '/projects/' + project
   const registryId = resource + 'Microsoft.ContainerRegistry/registries/' + registry
   const definition = hostedDefinition(
     registry + '.azurecr.io/hayato@' + imageDigest,

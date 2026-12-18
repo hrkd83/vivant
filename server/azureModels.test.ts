@@ -90,7 +90,7 @@ test('Azureでは明示した同一Foundryと配備の許可だけを受け付�
   initAIConfig()
   assert.equal(textEndpoint(), undefined)
   env.VIVANT_MODEL_PROFILE = JSON.stringify(profile)
-  env.VIVANT_AI_CONFIG = '.data/ai.json'
+  env.VIVANT_AI_CONFIG = '.local/dev/secrets/ai.json'
   assert.throws(initAIConfig)
   env.VIVANT_AI_CONFIG = ''
   env.VIVANT_RUNTIME = 'local-container'

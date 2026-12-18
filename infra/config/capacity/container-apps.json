@@ -1,0 +1,12 @@
+{
+  "$schema": "./capacity.schema.json",
+  "$comment": "台帳のロックにより、実行中の本体は常に最大1レプリカです。",
+  "common": {
+    "appScale": { "minReplicas": 0, "maxReplicas": 1 }
+  },
+  "profiles": {
+    "dev": { "appResources": { "cpu": 0.5, "memory": "1Gi" } },
+    "stg": { "appResources": { "cpu": 0.5, "memory": "1Gi" } },
+    "prod": { "appResources": { "cpu": 0.5, "memory": "1Gi" } }
+  }
+}

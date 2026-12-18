@@ -23,3 +23,9 @@ server/*.test.ts
 !agents/liaison.py
 !agents/hosted.py
 **/.*
+.local/
+.azure/
+params/
+**/params.local.json
+**/*.parameters.json
+**/*.local.bicepparam

@@ -1,5 +1,6 @@
 // Paid verification only. No credentials/headers or organization records
 // from the running service are copied into the isolated test ledger.
+import { localPaths } from '../server/localPaths.ts'
 import assert from 'node:assert/strict'
 import { mkdir, writeFile, readFile } from 'node:fs/promises'
 import { initAIConfig, aiTextId, boardRoute, textTarget } from '../server/ai-config.ts'
@@ -21,10 +22,10 @@ assert.ok(
 initAIConfig()
 assert.equal(boardRoute()?.name, 'GPT-6.1 Sol')
 assert.equal(textTarget()?.[1], 'gpt-6-luna')
-const dir = '.data/board-checks/' + id
+const dir = localPaths().evidence('board-checks', id)
 const fresh = ['launch', 'reject'].includes(action)
 if (fresh) {
-  await mkdir('.data/board-checks', { recursive: true, mode: 0o700 })
+  await mkdir(localPaths().evidence('board-checks'), { recursive: true, mode: 0o700 })
   await mkdir(dir, { mode: 0o700 })
 } else assert.equal(await readFile(dir + '/scenario', 'utf8'), 'two-stage')
 if (fresh) await writeFile(dir + '/scenario', 'two-stage', { mode: 0o600, flag: 'wx' })

@@ -1,8 +1,9 @@
 // Offline companion to check-two-stage.ts. Each JSON exports one invocation's
 // responses but a cumulative ledger. No DB, runtime imports or requests here.
+import { localPaths } from '../server/localPaths.ts'
 import assert from 'node:assert/strict'
 import { readFile, readdir, stat, writeFile } from 'node:fs/promises'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import type { AgentView, Employee } from '../server/agentTypes.ts'
 import type { Assignment, BoardDecision, BoardMinute, Session, Step } from '../server/schema.ts'
 
@@ -36,9 +37,9 @@ const dir = resolve(process.argv[2] ?? '')
 const stdout = process.argv[3] === '--stdout'
 assert.ok(
   process.argv.length === (stdout ? 4 : 3) &&
-    dirname(dir) === resolve('.data/board-checks') &&
-    /^[a-f\d-]{36}$/i.test(basename(dir)),
-  'node scripts/report-two-stage.ts .data/board-checks/<uuid> [--stdout]',
+    /^[a-f\d-]{36}$/i.test(basename(dir)) &&
+    dir === localPaths().evidence('board-checks', basename(dir)),
+  'node scripts/report-two-stage.ts .local/<environment>/evidence/board-checks/<uuid> [--stdout]',
 )
 assert.equal(await readFile(join(dir, 'scenario'), 'utf8'), 'two-stage')
 const exports: Snapshot[] = []
@@ -613,7 +614,7 @@ else {
   const file = join(dir, 'minutes.md')
   await writeFile(file, content, { mode: 0o600 })
   console.log(
-    file,
+    join(basename(dir), 'minutes.md'),
     meetings.length + '件の議事録',
     calls.length + '応答',
     votes.filter(Boolean).length + '/' + votes.length + '票を照合',

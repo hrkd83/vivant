@@ -1,6 +1,6 @@
 # Hosted Agent の配備前チェック
 
-社員全体の登録予定を調べる手順です。Azure向けに本部12人の配備計画を作成し、初回登録後にEntra Agent IDを照合する場合は[本部社員の登録手順](../infra/azure/hosted.md)を使います。
+社員全体の登録予定を調べる手順です。Azure向けに本部12人の配備計画を作成し、初回登録後にEntra Agent IDを照合する場合は[本部社員の登録手順](../infra/hosted.md)を使います。
 
 ローカルのVivantを起動した状態で、プロジェクトのルートから実行します。Azureへの照会、リソース作成、エージェント配備、外部モデルの呼び出しは行いません。
 
@@ -14,7 +14,7 @@ Azureのアプリでは計画取得用APIを無効にします。ローカルの
 ## 計画の読み方
 
 - `mode: offline` と `azureVerified: false` は、ローカルで作成した計画を表します。Azure用のデプロイテンプレートとしては使用できません。
-- `target.exampleNames` はVivant専用に新設するリソースグループ、Foundryアカウント、プロジェクトの名前の候補です。[試作環境のBicep](../infra/azure/README.md)の命名規則に沿った例です。既存のモデル提供用Foundryは外部サービスのまま維持します。モデルと業務用API・MCP・A2Aは社内ゲートウェイ経由で利用する構想です。
+- `target.exampleNames` はVivant専用に新設するリソースグループ、Foundryアカウント、プロジェクトの名前の候補です。[試作環境のBicep](../infra/README.md)の命名規則に沿った例です。既存のモデル提供用Foundryは外部サービスのまま維持します。モデルと業務用API・MCP・A2Aは社内ゲートウェイ経由で利用する構想です。
 - `ensure-dedicated-agent` は在籍社員1人に対応する個別のHosted Agentを確保する方針です。共有イメージを使い、ローカルの定義版が変わっても同じ登録予定名を維持します。業務が完了・失敗したら実行セッションを停止します。
 - `disable-if-present` はごみ箱内の業務の担当を含む休止・退役社員が対象です。将来、クラウド側に対応するエージェントがあれば無効化し、未配備の社員は新規登録しません。
 - `existingEntraLink` はローカルに連携情報が記録されているかを示します。実際に配備するときは、Foundryが発行する個別の [Entra Agent ID](https://learn.microsoft.com/en-us/entra/agent-id/integrate-microsoft-foundry-agent) を照合し、既存の対応が異なる場合は処理を止めます。社員へのアクセス権の付与は別途必要です。

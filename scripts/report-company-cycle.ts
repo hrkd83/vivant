@@ -1,9 +1,10 @@
 // Read the two exports of check-company-portfolio.ts --real --cycle offline.
 // Reproduce archived decisions and submitted evidence without asking a model
 // to paraphrase or infer what a seat might have considered.
+import { localPaths } from '../server/localPaths.ts'
 import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import type { AgentView } from '../server/agentTypes.ts'
 import type { Assignment, BoardKnowledge, BoardMinute, Session, Step } from '../server/schema.ts'
 
@@ -29,10 +30,12 @@ type Trace = {
   knowledge?: { 関連する判断: { 出典: string; [field: string]: unknown }[] }
 }
 
-const dir = process.argv[2]
+const dir = resolve(process.argv[2] ?? '')
 assert.ok(
-  process.argv.length === 3 && /^(?:\.\/)?\.data\/board-checks\/[a-f\d-]{36}\/?$/i.test(dir),
-  'node scripts/report-company-cycle.ts .data/board-checks/<uuid>',
+  process.argv.length === 3 &&
+    /^[a-f\d-]{36}$/i.test(basename(dir)) &&
+    dir === localPaths().evidence('board-checks', basename(dir)),
+  'node scripts/report-company-cycle.ts .local/<environment>/evidence/board-checks/<uuid>',
 )
 const read = async (file: string) => JSON.parse(await readFile(join(dir, file), 'utf8'))
 const run: Cycle = await read('company.json')
@@ -465,4 +468,9 @@ if (comparison) {
 }
 const path = join(dir, 'minutes.md')
 await writeFile(path, sections.join('\n\n') + '\n', { mode: 0o600 })
-console.log(path, meetings.length + '会議', rounds.length + 'ラウンド', counted.size + '担当応答を照合')
+console.log(
+  join(basename(dir), 'minutes.md'),
+  meetings.length + '会議',
+  rounds.length + 'ラウンド',
+  counted.size + '担当応答を照合',
+)

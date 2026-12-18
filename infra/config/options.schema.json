@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Vivant の標準設定",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "capacityProfile"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "$comment": {
+      "type": "string"
+    },
+    "capacityProfile": {
+      "enum": [
+        "dev",
+        "stg",
+        "prod"
+      ]
+    }
+  }
+}

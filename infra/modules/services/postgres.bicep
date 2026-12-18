@@ -1,9 +1,18 @@
 targetScope = 'resourceGroup'
 
-param environment 'dev' | 'test'
+@minLength(3)
+@maxLength(17)
+param prefix string
 @minLength(13)
 @maxLength(13)
 param suffix string
+param skuName string
+param skuTier 'Burstable' | 'GeneralPurpose' | 'MemoryOptimized'
+@minValue(32)
+param storageSizeGB int
+@minValue(7)
+@maxValue(35)
+param backupRetentionDays int
 param vnetId string
 @description('Microsoft.DBforPostgreSQL/flexibleServers に委任した専用サブネットのリソースID')
 param dbSubnetId string
@@ -14,10 +23,10 @@ param adminGroupObjectId string
 param adminGroupName string
 
 var location = resourceGroup().location
-var expected = 'vivant-${environment}-${suffix}'
+var expected = '${prefix}-${suffix}'
 var validNetwork = vnetId =~ resourceId('Microsoft.Network/virtualNetworks', 'vnet-${expected}')
 var validSubnet = dbSubnetId =~ resourceId('Microsoft.Network/virtualNetworks/subnets', 'vnet-${expected}', 'snet-postgres')
-var stem = resourceGroup().name == 'rg-${expected}' && validNetwork && validSubnet
+var stem = resourceGroup().name == 'rg-${prefix}-svc' && validNetwork && validSubnet
   ? expected
   : fail('Vivant専用のリソースグループ、VNet、DBサブネットの組み合わせを確認してください。')
 
@@ -49,8 +58,8 @@ resource server 'Microsoft.DBforPostgreSQL/flexibleServers@2025-08-01' = {
     type: 'SystemAssigned'
   }
   sku: {
-    name: 'Standard_B1ms'
-    tier: 'Burstable'
+    name: skuName
+    tier: skuTier
   }
   properties: {
     createMode: 'Default'
@@ -66,14 +75,14 @@ resource server 'Microsoft.DBforPostgreSQL/flexibleServers@2025-08-01' = {
       passwordAuth: 'Disabled'
     }
     backup: {
-      backupRetentionDays: 7
+      backupRetentionDays: backupRetentionDays
       geoRedundantBackup: 'Disabled'
     }
     highAvailability: {
       mode: 'Disabled'
     }
     storage: {
-      storageSizeGB: 32
+      storageSizeGB: storageSizeGB
       autoGrow: 'Disabled'
     }
   }

@@ -1,8 +1,9 @@
 // Read only. The snapshot intentionally omits account, subscription, SKU and quota data.
+import { localPaths } from '../server/localPaths.ts'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
 
 if (process.argv.length !== 3 || !['--read-azure', '--from-scan'].includes(process.argv[2]))
   throw Error(
@@ -20,9 +21,9 @@ async function az(args, query) {
   )
   return JSON.parse(stdout)
 }
-const directory = fileURLToPath(new URL('../.data/foundry-scan/', import.meta.url))
+const directory = localPaths().evidence('foundry-scan')
 async function collect() {
-  await mkdir(directory, { recursive: true })
+  await mkdir(directory, { recursive: true, mode: 0o700 })
   const available = await az(
     ['provider', 'show', '--namespace', 'Microsoft.CognitiveServices'],
     "resourceTypes[?resourceType=='accounts'].locations[]",
@@ -39,7 +40,7 @@ async function collect() {
       const location = queue.shift()
       try {
         const items = await az(['cognitiveservices', 'model', 'list', '--location', location], query)
-        await writeFile(directory + location + '.json', JSON.stringify(items))
+        await writeFile(join(directory, location + '.json'), JSON.stringify(items), { mode: 0o600 })
         console.log(location, items.length)
       } catch (error) {
         console.error(location, error.stderr?.match(/\([A-Za-z0-9]+\)/)?.[0] ?? '取得エラー')
@@ -49,8 +50,9 @@ async function collect() {
   }
   await Promise.all(Array.from({ length: 5 }, scan))
   await writeFile(
-    directory + 'scan.json',
+    join(directory, 'scan.json'),
     JSON.stringify({ asOf: new Date().toISOString().slice(0, 10), regions, failures }),
+    { mode: 0o600 },
   )
 }
 
@@ -91,7 +93,7 @@ const protocols = {
   audioSpeech: 'Audio Speech',
 }
 if (process.argv[2] === '--read-azure') await collect()
-const read = async (name) => JSON.parse(await readFile(directory + name + '.json', 'utf8'))
+const read = async (name) => JSON.parse(await readFile(join(directory, name + '.json'), 'utf8'))
 const { asOf, regions, failures } = await read('scan')
 if (failures.length || !regions.includes('eastus2'))
   throw Error('地域の取得が不完全なため、カタログを維持します。')

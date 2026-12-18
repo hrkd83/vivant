@@ -1,0 +1,436 @@
+{
+  "docs/plugin-auth.md": {
+    "azure-resource-host": [
+      "4cbe24575f651bd4638dc39efb53c6de042a0a6b8e69c02073ea6a6f9da4760a"
+    ]
+  },
+  "examples/legacy-local/server/draft.test.ts": {
+    "azure-resource-host": [
+      "3d8dd5aebf6584bfb7de5f9134e84de4e613c25b4ad208e50c8c44b72b554f91"
+    ],
+    "credential-url": [
+      "56c67572490f9e462692a1430d251ed5f5908c0afd6b2340467ffe399db011f8"
+    ],
+    "email-address": [
+      "30382c794b877239abd29b5f98925fd777ae0225c5e95273cbb7dcb8fea91208"
+    ]
+  },
+  "examples/legacy-local/server/feed.test.ts": {
+    "credential-url": [
+      "fc4fd6c647d799d75ff19e9699633f2d7db52c0f52678e393b1aea7ad981ad22"
+    ],
+    "email-address": [
+      "fc4fd6c647d799d75ff19e9699633f2d7db52c0f52678e393b1aea7ad981ad22"
+    ]
+  },
+  "infra/azure/README.md": {
+    "ip-address": [
+      "8e3b6ce6496359e34e33a409a74d561c01d48f496c3a5eaf2460367297d5ef1e"
+    ]
+  },
+  "infra/azure/foundry.bicep": {
+    "azure-resource-host": [
+      "f314da4564959f6f93cad7ce4bc370163b7eee7f78ece6300bb917c1b634b17f"
+    ]
+  },
+  "infra/azure/hosted.md": {
+    "cloud-identifier": [
+      "db846a9867f869eade8ec24fadd23a4f7a0bfda0bcd8bf0883b92cd012b84455"
+    ],
+    "azure-resource-host": [
+      "c604cd0d5b96798bc8d0ac98589604d5d2d56abd84d90f478b361cb8a4744add"
+    ]
+  },
+  "infra/azure/network.bicep": {
+    "ip-address": [
+      "c1aec6d3cf312c3f08b013dbfc694e061eebb02d69b7ffb878870d0c33d1b5c4"
+    ]
+  },
+  "infra/azure/postgres.md": {
+    "azure-resource-host": [
+      "7390b3da6572db386bfc33592beb9bbf3ad5dcc3e87f1bc0d33d3dfd7d8f4610"
+    ]
+  },
+  "infra/hosted.md": {
+    "cloud-identifier": [
+      "db846a9867f869eade8ec24fadd23a4f7a0bfda0bcd8bf0883b92cd012b84455"
+    ],
+    "azure-resource-host": [
+      "51e7822eefdad5450709d169ec6f260eac88c27aaeef60fa0bc1dfebc05ae559"
+    ]
+  },
+  "infra/modules/network/network.bicep": {
+    "ip-address": [
+      "a7de37a11e979e74025043f4d9fc4916bc0d9c0f970499f143830caf98ec5dff"
+    ]
+  },
+  "infra/modules/services/foundry.bicep": {
+    "azure-resource-host": [
+      "f314da4564959f6f93cad7ce4bc370163b7eee7f78ece6300bb917c1b634b17f"
+    ]
+  },
+  "infra/postgres.md": {
+    "azure-resource-host": [
+      "7390b3da6572db386bfc33592beb9bbf3ad5dcc3e87f1bc0d33d3dfd7d8f4610"
+    ]
+  },
+  "params/dev.example.json": {
+    "ip-address": [
+      "e73bd0f30f45e19d0826648dd6c2efcc8cc51906c582cfba502fc63dc0db7859"
+    ]
+  },
+  "params/prod.example.json": {
+    "ip-address": [
+      "0d631f9bbb28b5ed241dd58539e7d0edaa32bb9ecfed59519728f066c916414e"
+    ]
+  },
+  "params/stg.example.json": {
+    "ip-address": [
+      "2f496abe578fe56d5c5ffcbe40a5c19d35708b85b1e130fb01fda85fca83f780"
+    ]
+  },
+  "scripts/check-azure-infra.mjs": {
+    "cloud-identifier": [
+      "17baf636343c1839bb5d5d8f04d065e8239235f695d029da320625439790c59b",
+      "21432eadfc7c0a5313de703e368b4c9e79dff0657a17295fb5ce16e7f04275a2"
+    ],
+    "literal-secret": [
+      "d9c7cb5fec573cd0fcb51247de2096c44b931fab84fb2be80f3eddad41fd0e72"
+    ]
+  },
+  "scripts/check-company-site.mjs": {
+    "azure-resource-host": [
+      "f18bd9e9c3abd4bc053865d90f463ea675d931de3ac8cffcdead0897c0715dc7"
+    ],
+    "ip-address": [
+      "ac9f5e0fa91afb51fb69fa1aaca8da649fe154c4e84e33816e22dec66914b88b"
+    ]
+  },
+  "scripts/check-model-onboarding.mjs": {
+    "azure-resource-host": [
+      "eecffba400c777526527c4fd775bdc0b9cb3ce20d5fc2b8d17037aeb6f16dd2f"
+    ]
+  },
+  "scripts/check-model-plugins.mjs": {
+    "azure-resource-host": [
+      "6691f13fdd23b6d9951bb4c2d6af5ad4012b65b789573a0630392101dcfef6fe"
+    ],
+    "credential-url": [
+      "217cf567b5c4b8363243c281f1f1a04f867a4c4dac6a1157a557e91e52fcf0ef"
+    ],
+    "email-address": [
+      "217cf567b5c4b8363243c281f1f1a04f867a4c4dac6a1157a557e91e52fcf0ef"
+    ]
+  },
+  "scripts/deployment/validate-params.ps1": {
+    "ip-address": [
+      "ab6b9b960bf58fdeee076d9f19b3b0d63a319059d333d5c672244a15b3316d54"
+    ]
+  },
+  "scripts/fixtures/model-catalog.mjs": {
+    "ip-address": [
+      "db2164f252f95ba1dd4dd76de3c6c549b9fd08d9e775726be456708a698e54c0"
+    ],
+    "azure-resource-host": [
+      "403f90e226e7639d80bd3d90663f58dced1038165b9e845864779f3bd3fc46dd"
+    ]
+  },
+  "scripts/fixtures/setup-wizard.mjs": {
+    "azure-resource-host": [
+      "da596eba79f12498587d67df41b6fc3d391c2f67f8c1d91b1d268dca9b75eca1"
+    ]
+  },
+  "scripts/web-renderer-worker.mjs": {
+    "internal-host": [
+      "7e411753a697bd540c91d4796a96f6703fd151f31b67ed8382ad4850d0fc5376"
+    ]
+  },
+  "server/ai-config.test.ts": {
+    "literal-secret": [
+      "cdc2f69303dc0e6b55c7c47e675e8a87d595dbd2043e97497a707d955587e950"
+    ],
+    "azure-resource-host": [
+      "2eda58dee7e42191b6cd7421ff5ade20b0305d9830a94aa7e236ebaf7cb8cf79"
+    ],
+    "credential-url": [
+      "2eca8a6aee53c8fdbca4bc3c4a05ce2f6783170fed8ce18421a8f6995e051c0d"
+    ]
+  },
+  "server/assignmentTrial.test.ts": {
+    "azure-resource-host": [
+      "c40a12024188abde89d22af41699347eab65352da8e590e3ef1f160fe597b62b"
+    ]
+  },
+  "server/azure.test.ts": {
+    "azure-resource-host": [
+      "a27dc927da70fe284f9a092308e59aee54fe5909b9d60ee4bbc5c243fd9f29d3",
+      "d1dc29039645d2b03180834b85473728c06907256eebe08e96b9407c7932cdc3"
+    ],
+    "literal-secret": [
+      "a783bfc3725d6fcd08303cf1b3b676670999a1e058f87f785759003ed7e574f7"
+    ]
+  },
+  "server/azure.ts": {
+    "azure-resource-host": [
+      "15aa562080795760584cb597ce440585d054e1a382738d9b6e0b51c41cb38aa8"
+    ]
+  },
+  "server/azureModels.test.ts": {
+    "literal-secret": [
+      "245fa6cbca9b7a901f867ebab257cbe6dc06909469f2d0200a77ce7f1cb32a3c"
+    ],
+    "azure-resource-host": [
+      "23a0b4c893e5932f02f1413f133590785e0edb3b7fe38ce539315ad10082683b"
+    ],
+    "ip-address": [
+      "590a7b0f1470e2eb8414d04553ff4e49d63353e75ffdb195aecc64a843da63c0"
+    ]
+  },
+  "server/azureServiceCatalog.test.ts": {
+    "ip-address": [
+      "499785f1ce256747e12624d96e92d027beee72f3774e53fbb3179f4c457876ab"
+    ]
+  },
+  "server/blogAuthor.test.ts": {
+    "azure-resource-host": [
+      "a0fd61af8d14fb221da6f6e8317f610c88335c8e174170eb3e72ac122071781c"
+    ]
+  },
+  "server/board.test.ts": {
+    "azure-resource-host": [
+      "a0a3a98e701b234e40fd843927b87b38cd14ee97ea393dbed00d3651690ae809"
+    ]
+  },
+  "server/companyCrawl.test.ts": {
+    "ip-address": [
+      "499785f1ce256747e12624d96e92d027beee72f3774e53fbb3179f4c457876ab"
+    ]
+  },
+  "server/companyImport.test.ts": {
+    "azure-resource-host": [
+      "77d0d4228419234f63e014b0003129b98e81738cca673bceff02e0256c4e2cfa"
+    ],
+    "cloud-identifier": [
+      "9b7150dbbb11541c0b778b319814be09bc182c482925965dce590559f15392c2"
+    ]
+  },
+  "server/customExecution.test.ts": {
+    "literal-secret": [
+      "364a2d01e4051bd0cf51e7f068727e30ffd8f0248d9b797d21eb6f744f712528"
+    ]
+  },
+  "server/decision.test.ts": {
+    "literal-secret": [
+      "a577e1db215e39b572aece956009d6f4d3577b0f8126286e059b827912659092"
+    ],
+    "azure-resource-host": [
+      "649c5eae732faff45912f577adb3c87a1c5fa8f72499a46f8fb91833931cc743"
+    ]
+  },
+  "server/decisionMigration.test.ts": {
+    "azure-resource-host": [
+      "04fcc9874deb8a8a41427ec39b4a89bb39861466e00a6df7eb19388da217881e"
+    ]
+  },
+  "server/designers.test.ts": {
+    "azure-resource-host": [
+      "1330d83bcb1ada76b034a66101b395b431dc865de0e9fe1d3dc7461fafd18c88"
+    ]
+  },
+  "server/executionRouting.test.ts": {
+    "azure-resource-host": [
+      "107760d2eca5c95693455a3e636e99930958de3168c0280470553e599659b643"
+    ]
+  },
+  "server/gateway.test.ts": {
+    "literal-secret": [
+      "b7e30c291fed67bd32f82a5b247de66571186e8adc2d07e9c42ddea97cf0a3b3"
+    ],
+    "azure-resource-host": [
+      "deed3700202f18cedcc35e13ccee64d768ab68932b35db38f86fe4759f467a0f"
+    ],
+    "credential-url": [
+      "e4366fc29dc52f07b6393308075a6f2ad200aecdaeb7c3dc9f61c38608eb47ea"
+    ]
+  },
+  "server/hostedDeployment.test.ts": {
+    "azure-resource-host": [
+      "65d88bd3fa3fce83cabda84d6f7d793ba359e2e9645d2582cba5d37a88cbbc03",
+      "df7393f7821ffe28fe9d328811721a4f136a042b630b3619ba6a6cf441c57cdc"
+    ],
+    "literal-secret": [
+      "c69c2e39c7af2dce3a943084a671158de64d68e8aeac52af577bd16ef86c0895"
+    ]
+  },
+  "server/hostedPlan.test.ts": {
+    "literal-secret": [
+      "4c2cc0af1792d4e883aa1ecfd179caa129ca990edd8883c29d41368e07617f4b"
+    ]
+  },
+  "server/hostedSessions.test.ts": {
+    "azure-resource-host": [
+      "4d15f883aa274dbf80420d113a77ccc11f806e6931e7b8f48686c76a77aec5c3",
+      "b89ada715219cb77aee5fc8f9b681ea52e8ded280c5eaa12372df06cceccef26"
+    ]
+  },
+  "server/idle.test.ts": {
+    "azure-resource-host": [
+      "0a22bcce4fbc5d770ecbf91a0f68b3a5bece161bf0339999776848f4e2bc3b8a",
+      "b2b84a1cbdb4baada9f19e64c71380933e30525f39131c31fb0427b6c3a8e869"
+    ]
+  },
+  "server/installation.test.ts": {
+    "azure-resource-host": [
+      "24d7ea3c1059080c4a915d0e883a1614768ed5b8556452906086831c72193a3e"
+    ],
+    "literal-secret": [
+      "9bef86f83c9411913527f247f9ca1c023d8f808c913cd00e72a8d263e0df4b08"
+    ]
+  },
+  "server/installationServices.test.ts": {
+    "azure-resource-host": [
+      "347960f28d12c32bee93c0f40850386b2c5f183da722fc046606ee323e915b90"
+    ]
+  },
+  "server/modelLifecycle.test.ts": {
+    "azure-resource-host": [
+      "da361dc624800b160e9b66a3edcd9b8ed7345063ee3c731be6dbb0a23e13715e"
+    ]
+  },
+  "server/narrativeSources.test.ts": {
+    "ip-address": [
+      "ac508620638dfab7dec3bdfde54b2e0883f1e280c4c78d87982cc5809e531084"
+    ],
+    "email-address": [
+      "02c78d75cba3948fe7be14846f01979e52a81410654f19a77c8791793ed0b44b"
+    ],
+    "credential-url": [
+      "02c78d75cba3948fe7be14846f01979e52a81410654f19a77c8791793ed0b44b"
+    ],
+    "internal-host": [
+      "160dd88a75ec1787c634dd2ef51193c6d61c00345849ab2122e8aafec459d7f1"
+    ],
+    "azure-resource-host": [
+      "33b5c831f0e81b250bcc5da1586d37a9368d5f2360cfdefde343c2e18a191c6b"
+    ]
+  },
+  "server/narrativeSources.ts": {
+    "ip-address": [
+      "ae2c9c628fa74d3cfa0a72a707211243578c5f43fbe7d553deb92b33a38f9233"
+    ]
+  },
+  "server/officialCatalog.test.ts": {
+    "ip-address": [
+      "499785f1ce256747e12624d96e92d027beee72f3774e53fbb3179f4c457876ab"
+    ]
+  },
+  "server/officialRatesSnapshot.json": {
+    "cloud-identifier": [
+      "dcf30832fb54ddeafd94125f596557e77f15eb222474bb1b0606fedf7834b16f"
+    ]
+  },
+  "server/openapi.test.ts": {
+    "literal-secret": [
+      "2f6da95b422d69cf1a3048896de0688ecd29cd9afcfbb279f0691227356abaa9"
+    ]
+  },
+  "server/organization.test.ts": {
+    "local-home": [
+      "45e793c89c4fa5e2664d315e6cf761120db83c98d443ca54ce03ea2e87dc65d7"
+    ]
+  },
+  "server/platform.test.ts": {
+    "ip-address": [
+      "6236c44f0158d46a164e25c65eb3a804bc0ab700eb661c366e9b889d6b7af811"
+    ]
+  },
+  "server/pluginAuth.test.ts": {
+    "azure-resource-host": [
+      "e86927f3acf175bb02a8ecc81d42a0024e67105537725bb487c03b7335251e26"
+    ],
+    "literal-secret": [
+      "4493c5b8f59d3b858ef2a94e2497c807b7765b085b54b0ecb874f340fb117f62"
+    ],
+    "credential-url": [
+      "e74bb1f70442b4d31d6e571aa66d6b53f684ce16bc3ebe9a030af4089559e635"
+    ],
+    "email-address": [
+      "983d3c02072d1a4a9e0b47a18cc49aeadc61701ddd12706370f14e55392a9acd"
+    ],
+    "authorization-header": [
+      "c78cfce6b1ff273ca2b8944dbbb3b4bad1d7404653384b16c7ca21cb0b264ffe"
+    ]
+  },
+  "server/politeWeb.test.ts": {
+    "ip-address": [
+      "4bc33a287a19feedff637755b6d77fa203dcee58061652c7fccdba833c258694"
+    ],
+    "email-address": [
+      "f66f5f15797da8f5aaf3c57751caed0055ca9ceda616680d121da9c319dafa94"
+    ],
+    "credential-url": [
+      "9e2fd3f944da524a09dd9f34f16b135ce0c966556e08fcb9dce07356545827da"
+    ],
+    "authorization-header": [
+      "d6d161737ba9baaa6edd9693ab525f56bdfb7411f2e1c8bb053df44d36b1efa4"
+    ]
+  },
+  "server/presetCatalogEvidence.test.ts": {
+    "ip-address": [
+      "499785f1ce256747e12624d96e92d027beee72f3774e53fbb3179f4c457876ab"
+    ]
+  },
+  "server/presetExecution.test.ts": {
+    "azure-resource-host": [
+      "b0228209c797630762685a1226532d0bf4c86b1cd55a9d8ffb34bf0b4ec2c882"
+    ]
+  },
+  "server/roleBindings.test.ts": {
+    "azure-resource-host": [
+      "da361dc624800b160e9b66a3edcd9b8ed7345063ee3c731be6dbb0a23e13715e"
+    ]
+  },
+  "server/voice.test.ts": {
+    "literal-secret": [
+      "9f7334fb48d222e294d2c9f43a255b33acdabdc6f3b7fbd58fdf97a7d6b840c6"
+    ]
+  },
+  "server/webPacing.test.ts": {
+    "ip-address": [
+      "ebc9446116fa3be6e8e27f38594b37d386abbf28ed95709076abdaf2a75fc31b"
+    ]
+  },
+  "server/webSearch.test.ts": {
+    "azure-resource-host": [
+      "305767cb517f35e3af2f6d5eae67895feeaa11e70c8fdcda63e2b8f392f5ddec"
+    ],
+    "credential-url": [
+      "42f24583516ce2b820487c78605caa58441f490212e3dc47ac43d5d24a18d83f"
+    ]
+  },
+  "server/webTransport.test.ts": {
+    "ip-address": [
+      "c39e4339a4cf72769a104f2feb3d9dd4dab49806d163079fa73842b531eae522"
+    ]
+  },
+  "server/workTools.test.ts": {
+    "azure-resource-host": [
+      "5dc59f3c22b46cb32a84a1dd4dde2f64b4ecf97eb0861f28c6992df66531e251"
+    ]
+  },
+  "server/workflow.test.ts": {
+    "azure-resource-host": [
+      "9600966b2cf715691bb4de910ac467070143b2a539866045ab72f44790e224b3"
+    ]
+  },
+  "src/ModelPlugin.tsx": {
+    "azure-resource-host": [
+      "9c0baa3391df6fe1c8d7d512e4579fc5167e3be9dd68ab8562bc9c0c332c2049"
+    ]
+  },
+  "tests/deployment.test.ps1": {
+    "literal-secret": [
+      "7997e23593564722d9ff496e8c626f8b1f1417aa71da09d5514846538b35cda3"
+    ]
+  }
+}

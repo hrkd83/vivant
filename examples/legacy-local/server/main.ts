@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import { join, extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { openLedger, Conflict } from './ledger.ts'
+import { localPaths } from '../../../server/localPaths.ts'
 import {
   initial,
   initialExercise,
@@ -26,7 +27,7 @@ const mime: Record<string, string> = {
 const port = Number(process.env.VIVANT_LEGACY_PORT || 4417)
 if (!Number.isInteger(port) || port <= 0 || port > 65535) throw Error('VIVANT_LEGACY_PORT が不正です。')
 const ledgers = await openLedger<Company>({
-  dir: process.env.VIVANT_LEGACY_DATA || fileURLToPath(new URL('../.data/legacy', import.meta.url)),
+  dir: process.env.VIVANT_LEGACY_DATABASE_URL ? '' : localPaths().legacyLedger,
   url: process.env.VIVANT_LEGACY_DATABASE_URL,
 })
 if (!(await ledgers.read())) await ledgers.change('init', 0, initial)

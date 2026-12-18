@@ -1,6 +1,6 @@
 # ハヤトとの会話をどこに、どう保存するか
 
-**試作ではスレッドと発言を別テーブルにし、どちらも業務台帳と同じPostgreSQLに置く。** Azureでは[Flexible Server 17](../infra/azure/postgres.md)、ローカルではPGliteに同じテーブルを作る。音声通話の接続やモデルのセッションが終わっても、会話の続きはVivantから取り出せる。
+**試作ではスレッドと発言を別テーブルにし、どちらも業務台帳と同じPostgreSQLに置く。** Azureでは[Flexible Server 17](../infra/postgres.md)、ローカルではPGliteに同じテーブルを作る。音声通話の接続やモデルのセッションが終わっても、会話の続きはVivantから取り出せる。
 
 ## 選定の決め手
 

@@ -1,5 +1,6 @@
 // Reopen the paid verification ledger. The question contains neither the
 // reason nor the new roster. All facts come from the product's retrieval path.
+import { localPaths } from '../server/localPaths.ts'
 import assert from 'node:assert/strict'
 import { readFile, writeFile } from 'node:fs/promises'
 import { aiTextId, initAIConfig, organizationAccess } from '../server/ai-config.ts'
@@ -11,7 +12,7 @@ import type { Session } from '../server/schema.ts'
 
 const [, , id, mode] = process.argv
 assert.ok(/^[a-f0-9-]{36}$/.test(id) && (!mode || mode === '--real'))
-const dir = '.data/board-checks/' + id
+const dir = localPaths().evidence('board-checks', id)
 assert.equal(await readFile(dir + '/scenario', 'utf8'), 'two-stage')
 initAIConfig()
 assert.equal(organizationAccess().model, aiTextId)

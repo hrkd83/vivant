@@ -19,7 +19,7 @@ test('Container Apps上でのローカル起動や、既存の台帳・AI設定�
     { IDENTITY_ENDPOINT: 'http://localhost/identity' },
     { VIVANT_DATABASE_URL: 'postgresql://other.invalid' },
     { VIVANT_DATA: 'memory://' },
-    { VIVANT_AI_CONFIG: '.data/ai.json' },
+    { VIVANT_AI_CONFIG: '.local/dev/secrets/ai.json' },
     { VIVANT_AI_CONFIG: undefined },
   ])
     assert.throws(() =>

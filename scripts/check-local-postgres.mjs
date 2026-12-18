@@ -82,7 +82,7 @@ try {
       '-v',
       'app_object_id=' + oid,
       '-f',
-      fileURLToPath(new URL('../infra/azure/postgres.sql', import.meta.url)),
+      fileURLToPath(new URL('../infra/postgres.sql', import.meta.url)),
     ])
   const id = crypto.randomUUID()
   setup(id)

@@ -7,6 +7,12 @@
     "node": ">=24.12.0"
   },
   "scripts": {
+    "hooks:install": "node scripts/check-public-data.mjs install",
+    "public-data:check": "node scripts/check-public-data.mjs all-history",
+    "public-data:test": "node --test tests/public-data.test.mjs",
+    "infra:prepare": "pwsh -NoProfile -File scripts/deployment/prepare-local-environment.ps1",
+    "infra:validate": "pwsh -NoProfile -File scripts/deployment/validate-params.ps1",
+    "infra:test": "pwsh -NoProfile -File tests/deployment.test.ps1",
     "infra:check": "node scripts/check-azure-infra.mjs",
     "container:check": "node scripts/check-containers.mjs",
     "container:foundry": "node scripts/container-foundry.mjs",

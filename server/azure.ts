@@ -1,5 +1,6 @@
 import type { IncomingHttpHeaders } from 'node:http'
 import type { PoolConfig } from 'pg'
+import { azureNames } from './azureNames.ts'
 
 type Env = Record<string, string | undefined>
 const pgResource = 'https://ossrdbms-aad.database.windows.net'
@@ -95,13 +96,12 @@ export function azureRuntime(env: Env = process.env, request: typeof fetch = fet
   const tenant = setting(env.VIVANT_TENANT_ID, id)
   const host = setting(
     env.VIVANT_HOST,
-    /^vivant-(?:test|dev)-[a-z\d]{13}\.[a-z\d.-]+\.azurecontainerapps\.io$/i,
+    /^[a-z\d-]+\.[a-z\d.-]+\.azurecontainerapps\.io$/i,
   )
-  const dbHost = setting(
-    env.VIVANT_PG_HOST,
-    /^pg-vivant-(?:test|dev)-[a-z\d]{13}\.postgres\.database\.azure\.com$/i,
-  )
-  if (dbHost.split('.')[0] !== 'pg-' + host.split('.')[0]) throw Error('アプリとDBの環境が一致しません。')
+  const names = azureNames(host.split('.')[0])
+  if (!names || names.dbHost !== env.VIVANT_PG_HOST?.toLowerCase())
+    throw Error('アプリとDBの環境が一致しません。')
+  const dbHost = names.dbHost
   const database: PoolConfig = {
     host: dbHost,
     port: 5432,

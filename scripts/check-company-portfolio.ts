@@ -1,5 +1,7 @@
 // Explicitly paid smoke test of the ordinary platform, including *real* launch
 // votes. It stops at the weekly decision and never submits a human approval.
+import { localPaths } from '../server/localPaths.ts'
+import { basename } from 'node:path'
 import assert from 'node:assert/strict'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { boardRoute, initAIConfig, aiTextId, textTarget } from '../server/ai-config.ts'
@@ -25,9 +27,9 @@ assert.deepEqual(
 initAIConfig()
 assert.equal(boardRoute()?.effort, 'high')
 assert.equal(textTarget()?.[1], 'gpt-6-luna')
-const dir = '.data/board-checks/' + crypto.randomUUID()
+const dir = localPaths().evidence('board-checks', crypto.randomUUID())
 await mkdir(dir, { recursive: true, mode: 0o700 })
-console.log(dir, boardRoute()?.name)
+console.log('検証ID', basename(dir), boardRoute()?.name)
 const db = await openLedger<Session>({ dir: cycle ? dir + '/ledger' : 'memory://' })
 const ops = createOperations()
 const clock = boardScheduler(db, ops)

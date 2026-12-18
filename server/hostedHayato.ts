@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util'
+import { azureNames } from './azureNames.ts'
 import { hostedChannel } from './hostedChannel.ts'
 import { agentNameFor, sameBinding, type EmployeeBinding } from './agentTypes.ts'
 import { hayatoInstructions } from './hayato.ts'
@@ -70,11 +71,8 @@ export function hostedTarget(env: NodeJS.ProcessEnv = process.env): Target | und
 }
 
 function deployment(d: Deployment, env: NodeJS.ProcessEnv) {
-  const host = env.VIVANT_HOST?.match(/^(vivant-(test|dev)-[a-z0-9]{13})\./)
-  check(
-    host &&
-      d.endpoint === 'https://fd-' + host[1] + '.services.ai.azure.com/api/projects/prj-vivant-' + host[2],
-  )
+  const names = azureNames(env.VIVANT_HOST?.split('.')[0] ?? '')
+  check(names && d.endpoint === names.endpoint)
   check(
     Object.keys(d).sort().join(',') ===
       'employeeId,endpoint,imageDigest,name,objectId,revision,tenantId,version',

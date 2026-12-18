@@ -12,7 +12,9 @@ APIキーを画面から直接登録するときは、暗号文をPostgreSQL、�
 
 ## 既存のFoundryでハヤトと話す
 
-MacのNode.js 24.12以降、pnpm、ログイン済みのAzure CLI、ローカルのDockerを使います。[接続設定](../../docs/connections.md#foundry)の `.data/ai.json` で、テキストと音声、設定済みならDecisionにも同じ `resource` と `keyResourceGroup` を指定します。`organization.text` と `organization.voice` にはそれぞれ許可したリソース名とデプロイ名が必要です。対象Foundryのキーを取得できるアカウントで実行してください。
+以下では既定の環境名 `dev` を使います。別の環境では、ホスト側で指定した `AZURE_ENV_NAME` に合わせてください。[既存の設定ファイルの移行](../../docs/local-guide.md#migration)はホスト側の作業です。Composeの台帳・暗号鍵用のボリューム名は環境名を変えても同じです。
+
+MacのNode.js 24.12以降、pnpm、ログイン済みのAzure CLI、ローカルのDockerを使います。[接続設定](../../docs/connections.md#foundry)の `.local/dev/secrets/ai.json` で、テキストと音声、設定済みならDecisionにも同じ `resource` と `keyResourceGroup` を指定します。`organization.text` と `organization.voice` にはそれぞれ許可したリソース名とデプロイ名が必要です。対象Foundryのキーを取得できるアカウントで実行してください。
 
 リポジトリのルートで初回とコード変更時にイメージをビルドし、接続コマンドでアプリとDBを起動します。
 
@@ -57,7 +59,7 @@ pnpm container:check
 
 イメージをビルド済みの状態で、ChromeとNode.js、pnpmの依存パッケージを使います。[試験](../../scripts/check-containers.mjs)は毎回新しいプロジェクト名、ポート、ボリュームで起動します。試験用の外部モデル応答だけを模擬し、実際の画面、API、Microsoft Agent Framework、PostgreSQLを使います。5画面、会話、要件整理、業務登録を確認します。DBの発言数と業務IDを照合し、両コンテナを再作成して同じ社員ID・会話・業務を再確認します。作戦室と承認一覧に組織の切り替えがなく、旧APIからデータを参照・操作できないことも確認します。最後に試験専用のコンテナとデータを削除します。
 
-[Azure試作の構成](../azure/README.md)ではDB接続をマネージドIDとTLSに切り替えます。ローカルでの試験にはAzure上の認証・配備・Hosted Agent連携の確認は含みません。
+[Azure試作の構成](../README.md)ではDB接続をマネージドIDとTLSに切り替えます。ローカルでの試験にはAzure上の認証・配備・Hosted Agent連携の確認は含みません。
 
 ## 本部12人を独立コンテナで検証する
 
@@ -70,7 +72,7 @@ pnpm container:check --hosted
 
 試験用の別プロジェクトと一時DBを使い、模擬モデルで委託と復元を確認します。ローカルのサービス名は従来の `hayato` です。1個の本部用コンテナでAIハヤト、専門担当4人、品質管理担当2人、経営ボード5人のWebSocketを受け付け、社員ごとに独立したAgent Frameworkインスタンスとセッションを生成します。専門担当・品質管理担当・経営ボードは最大3人ずつ同時に呼び出し、社員ID、提案と採用、回収まで確認します。ハヤトはブラウザで会話と委託の引き継ぎを確認します。Azureでは同じイメージを社員ごとに個別登録します。既存の接続設定を使う場合、`pnpm container:foundry --hosted --verify-real` で実モデルのテキスト・音声と双方向の記憶共有を試せます。外部モデルの料金が発生します。試験終了時に一時環境を片付けます。
 
-常用するローカル環境で分離構成を選ぶ際は、進行中の操作を終えてから `pnpm container:foundry --hosted` を使います。停止は `docker compose -f compose.yaml -f compose.hosted.yaml stop` です。ローカルのハヤトはコンテナ起動中、各処理で個別の接続を受け付けます。Foundryへの登録や課金セッションの開始・停止は[Azure専用の設定](../azure/hosted.md)で行います。
+常用するローカル環境で分離構成を選ぶ際は、進行中の操作を終えてから `pnpm container:foundry --hosted` を使います。停止は `docker compose -f compose.yaml -f compose.hosted.yaml stop` です。ローカルのハヤトはコンテナ起動中、各処理で個別の接続を受け付けます。Foundryへの登録や課金セッションの開始・停止は[Azure専用の設定](../hosted.md)で行います。
 
 ## 長時間処理の検証
 

@@ -59,9 +59,9 @@ export function hostedPlan(input: HostedPlanInput, summaryOnly = false) {
     target: {
       createDedicatedResources: true,
       exampleNames: {
-        resourceGroup: 'rg-vivant-test-<suffix>',
-        foundryAccount: 'fd-vivant-test-<suffix>',
-        project: 'prj-vivant-test',
+        resourceGroup: 'rg-dev-vivant-svc',
+        foundryAccount: 'fd-dev-vivant-<suffix>',
+        project: 'prj-dev-vivant',
       },
       deployModels: false,
       externalGateway: ['models', 'API', 'MCP', 'A2A'],
