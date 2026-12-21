@@ -1,3 +1,4 @@
+import { checkedReport, isReportStep } from './advisoryReport.ts'
 import { agentTurn, type AgentInference } from './agentModel.ts'
 import { blogEditing } from './blogPolicy.ts'
 import { reviewScope } from './reviewPolicy.ts'
@@ -135,6 +136,13 @@ export async function executeWorkflow({
     const step = { role, ...(name && { name }), instruction }
     const choice = plan ? plan.steps[index] : job.presetId ? presetChoice : undefined
     if (plan && !choice) throw Error('工程の実行モデルを確認してください。')
+    const last = index === sequence.length - 1
+    const publication =
+      job.presetId === 'advisory' && isReportStep(choice?.branches, last)
+        ? 'advisory'
+        : job.presetId === 'blog' && last
+          ? 'blog'
+          : undefined
     const label = choice ? executionLabel(choice, plan?.router) : model.name
     const next = sequence.findIndex((s, i) => i > index && s.role === role)
     const tools = choice?.tools ?? []
@@ -150,7 +158,7 @@ export async function executeWorkflow({
       ...(correction && {
         品質指摘への対応: {
           修正回: correction.attempt,
-          前案: correction.previous,
+          前案: job.presetId === 'advisory' ? checkedReport(correction.previous) : correction.previous,
           指摘: correction.feedback,
         },
       }),
@@ -206,9 +214,7 @@ export async function executeWorkflow({
                     completeExecution(choice, system + outputContract(choice), payload, { schema, signal })
                 : infer,
               beforeRequest && ((payload) => beforeRequest(index, payload, label)),
-              index === sequence.length - 1 && (job.presetId === 'advisory' || job.presetId === 'blog')
-                ? job.presetId
-                : undefined,
+              publication,
             ),
     })
     validateOutput?.(index, agent.value)

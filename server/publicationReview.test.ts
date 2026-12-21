@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { agentTurn } from './agentModel.ts'
 import { aiTextId } from './ai-config.ts'
-import { reportSchema } from './advisoryReport.ts'
+import { advisoryFixture } from './advisoryFixture.ts'
+import { reportText } from './advisoryReport.ts'
 import { blogEdits, hasRedaction, publicationReview, RedactedPublication } from './publicationReview.ts'
 
 const original = 'もし確認を省くなら、次の工程で手直しが増えます。\n\n私は確認を残します。'
@@ -22,6 +23,10 @@ test('生成した記事と提案に限って伏字を拒否し、資料側の�
   assert.deepEqual(publicationReview('advisory', '業務1は[非表示]', '業務1の工程2を調べる。'), {
     送信前の照合: { 生成本文の代表的な伏字記号: '検出なし' },
   })
+  const plain = reportText(advisoryFixture())
+  const review = publicationReview('advisory', '業務1は[非表示]', plain).送信前の照合
+  assert.equal(review?.生成本文の代表的な伏字記号, '検出なし')
+  assert.ok(review && '役割の定義' in review && review.役割の定義)
 })
 
 test('原稿と送信前の本文は段落の位置だけで照合し、送信時に伏せられた内容を補わない', () => {
@@ -49,11 +54,13 @@ test('記事と提案の伏字は検証前に差し戻し、再発時は停止�
     observations: [],
     memory: [],
   }
-  const report = Object.fromEntries(reportSchema.required.map((key) => [key, '提案内容']))
+  const report = advisoryFixture()
   const bad = '手順\n転記禁止＊＊'
   for (const kind of ['blog', 'advisory'] as const) {
     const invalid =
-      kind === 'blog' ? { title: '', changes: [{ number: 2, text: bad }] } : { ...report, 準備手順: bad }
+      kind === 'blog'
+        ? { title: '', changes: [{ number: 2, text: bad }] }
+        : { ...report, 準備手順: { ...report.準備手順, R1: '転記禁止＊＊' } }
     const mock = async () => JSON.stringify({ action: 'propose', value: invalid })
     const result = await agentTurn(aiTextId, input, signal, mock, undefined, kind)
     assert.equal(result.action, 'revise')
@@ -75,6 +82,7 @@ test('記事と提案の伏字は検証前に差し戻し、再発時は停止�
     )
     assert.equal(revised.action, 'propose')
     if (kind === 'blog') assert.equal(revised.value, article.replace('確認\n', '確認\n\n'))
+    else assert.equal(revised.value, reportText(report))
     const review = { ...retry, turn: 3, remaining: 1, draft: revised.value }
     const accepted = await agentTurn(
       aiTextId,
@@ -83,6 +91,7 @@ test('記事と提案の伏字は検証前に差し戻し、再発時は停止�
       async (_system, payload) => {
         assert.match(_system, /表示上の伏字/)
         const sent = JSON.parse(payload)
+        if (kind === 'advisory') assert.deepEqual(sent.draft, report)
         assert.deepEqual(sent.送信前の照合, publicationReview(kind, source, revised.value).送信前の照合)
         return JSON.stringify({ action: 'accept', value: null })
       },
@@ -101,6 +110,46 @@ test('記事と提案の伏字は検証前に差し戻し、再発時は停止�
       ),
       RedactedPublication,
     )
+  }
+})
+
+test('役割を重ねた作業文は審査に送る前に、作業内容だけを書くよう差し戻す', async () => {
+  const report = advisoryFixture()
+  report.準備手順.R1 = '接続側は取得可能な項目を調べる。'
+  const result = await agentTurn(
+    aiTextId,
+    { task: { 今回の入力: source }, turn: 1, remaining: 2, tools: [], observations: [], memory: [] },
+    new AbortController().signal,
+    async () => JSON.stringify({ action: 'propose', value: report }),
+    undefined,
+    'advisory',
+  )
+  assert.equal(result.action, 'revise')
+  assert.match(result.issue, /主語を付けず/)
+  assert.doesNotMatch(result.issue, /接続側/)
+})
+
+test('接続提案では保存用の平文をモデルが直接返しても生成案や修正案に採用しない', async () => {
+  const plain = reportText(advisoryFixture())
+  for (const action of ['propose', 'finish']) {
+    const input = {
+      task: { 今回の入力: source },
+      turn: action === 'propose' ? 1 : 2,
+      remaining: 2,
+      tools: [],
+      observations: [],
+      memory: [],
+      ...(action === 'finish' && { draft: plain }),
+    }
+    const result = await agentTurn(
+      aiTextId,
+      input,
+      new AbortController().signal,
+      async () => JSON.stringify({ action, value: plain }),
+      undefined,
+      'advisory',
+    )
+    assert.equal(result.action, 'revise')
   }
 })
 

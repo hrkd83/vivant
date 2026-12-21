@@ -1,6 +1,8 @@
 import test, { type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import dns from 'node:dns/promises'
+import { advisoryFixture } from './advisoryFixture.ts'
+import { reportText } from './advisoryReport.ts'
 import { openLedger } from './ledger.ts'
 import {
   aiTextId,
@@ -38,6 +40,12 @@ const model = {
   url: 'https://sim.invalid/model',
 }
 const api = { id: 'orders', protocol: 'API', name: '発注台帳', url: 'https://example.invalid/list' }
+
+function maskAdvisory(value: unknown) {
+  return JSON.parse(
+    JSON.stringify(value).replace(/業務側|接続側|判断する人|権限管理側|正解の一覧/gu, '＊＊'),
+  )
+}
 
 async function setup(
   t: TestContext,
@@ -94,7 +102,7 @@ async function setup(
     reuseName: false,
     malformedLabel: false,
     failSol: false,
-    workOutput: '内部成果物本文',
+    workOutput: '内部成果物本文' as string | ReturnType<typeof advisoryFixture>,
     routes: {} as Record<string, { model: string; effort: string }>,
     selectionReason: 'precision',
     connectionReason: '対象資料のみ',
@@ -107,6 +115,8 @@ async function setup(
     disposition: '',
     identicalPlan: false,
     advisoryDissent: false,
+    advisoryRevision: undefined as
+      { reason: string; revised: ReturnType<typeof advisoryFixture> } | undefined,
     blogRevision: undefined as { reason: string; body: string } | undefined,
     beforeVote: async (_role: string) => {},
   }
@@ -230,6 +240,11 @@ async function setup(
     if (payload.今回の入力 === '合成ケース') return response({ value: '合成ケースの結果' })
     if (payload.品質確認) {
       assert.ok(Object.hasOwn(qualityPosts, role))
+      if (mode.advisoryRevision && role === '独立レビュー担当') {
+        const masked = maskAdvisory(payload.品質確認)
+        if (masked.確認対象.準備手順.R1.includes('＊＊'))
+          return response({ status: 'clarify', reason: mode.advisoryRevision.reason })
+      }
       if (
         mode.blogRevision &&
         role === '独立レビュー担当' &&
@@ -245,15 +260,19 @@ async function setup(
             ? {
                 action: 'propose',
                 value:
-                  payload.変更できる段落番号 && mode.workOutput.includes('\n')
-                    ? { title: mode.workOutput.split('\n')[0], changes: [] }
-                    : mode.workOutput,
+                  mode.advisoryRevision && payload.補足?.品質指摘への対応
+                    ? mode.advisoryRevision.revised
+                    : payload.変更できる段落番号 &&
+                        typeof mode.workOutput === 'string' &&
+                        mode.workOutput.includes('\n')
+                      ? { title: mode.workOutput.split('\n')[0], changes: [] }
+                      : mode.workOutput,
               }
             : { action: 'accept', value: null }
           : '内部成果物本文',
       )
     if (agenda.隔離試行) {
-      assert.equal(agenda.隔離試行.試行成果, mode.workOutput)
+      assert.deepEqual(agenda.隔離試行.試行成果, mode.workOutput)
       return response({
         status: mode.assessment,
         ...(mode.remedy && { remedy: mode.remedy }),
@@ -284,7 +303,7 @@ async function setup(
       const slots = Array.from({ length: mode.stepCount }, (_, i) => 'step_' + (i + 1))
       assert.deepEqual(Object.keys(agenda.改善工程), slots)
       if (mode.missingLast) slots.pop()
-      assert.equal(agenda.在籍者.member_1.name, 'AIソラ')
+      assert.equal(agenda.在籍者.member_1.name, typeof mode.workOutput === 'string' ? 'AIソラ' : 'AIリン')
       return response({
         staff: Object.fromEntries(slots.map((id, i) => [id, i % 2 ? 'new_1' : 'member_1']).reverse()),
         additions:
@@ -1807,20 +1826,25 @@ test('単価の定例委託は試行・保留では原本を更新せず、審�
   await assert.rejects(send({ action: 'trashJob', target }), Invalid)
 })
 
-const advisoryText = (candidate: boolean) =>
-  [
-    candidate ? '【題名】資料の受け渡しを簡素化する' : '【題名】接続の追加を見送る',
-    candidate
-      ? '【経営要旨】文書の手入力を読み取りに変更する案'
-      : '【経営要旨】対象と根拠を確認してから再検討する',
-    '【期待効果と負担】転記時間と運用費は未測定。',
-    '【人の判断】情報の管理者に共有の可否を確認する。',
-    '【現状と根拠】業務台帳の登録状況を参照。',
-    '【接続方式とデータ】文書の入手方法を確認する。',
-    '【権限と管理】承諾前には読み取り権限も付与しない。',
-    '【準備手順】技術担当が取得可能な項目を調べる。',
-    '【検証と撤回】架空の入力で転記時間を比較し、短縮できなければ現状を維持する。',
-  ].join('\n')
+function deferredAdvisory() {
+  return {
+    ...advisoryFixture(),
+    題名: '接続の追加を見送る',
+    経営要旨: '対象と根拠を確認してから再検討する。',
+    人の判断: { R3: '資料を使える条件と比較対象が明確になったら再検討する。' },
+    準備手順: {
+      R1: '台帳で対象を確認し、資料の入手手順と作業時間を調べる。',
+      R2: '既存機能で対応できる範囲を確認する。',
+      R3: '対象と根拠がそろうまで試験を見送る。',
+    },
+    検証と撤回: {
+      R1: '再検討時は同じ資料による精度と作業時間の比較を計画する。',
+      R2: '費用と停止方法を調べる。接続は行わない。',
+      R3: '効果の根拠がそろわなければ現行手順を維持する。',
+      R4: '試験を行わないため新たな権限を付与しない。',
+    },
+  }
+}
 
 test('接続改善は分析・設計と全役員の別セッションで検討し、納品検査後にだけ人向けの準備資料を保存する', async (t) => {
   const { validAdvisory } = await import('./advisory.ts')
@@ -1845,9 +1869,8 @@ test('接続改善は分析・設計と全役員の別セッションで検討�
   const state = async () => (await db.read())!.state
   const job = async () => (await state()).assignments.find((j) => j.id === target)!
   const run = () => send({ action: 'run', target, text: '' })
-  const text = advisoryText
   await assert.rejects(run(), Invalid)
-  mode.workOutput = text(false)
+  mode.workOutput = deferredAdvisory()
   await send({ action: 'approve', target })
   assert.ok(authorized(await job()))
   assert.equal((await job()).results.length, 0)
@@ -1864,8 +1887,10 @@ test('接続改善は分析・設計と全役員の別セッションで検討�
   assert.equal(articles.length, 14)
   const inspections = requests.map((r) => JSON.parse(JSON.parse(r).input).品質確認).filter(Boolean)
   assert.equal(inspections.length, 4)
-  for (const { 送信前の照合, 業務 } of inspections) {
-    assert.deepEqual(送信前の照合, { 生成本文の代表的な伏字記号: '検出なし' })
+  for (const { 送信前の照合, 業務, 確認対象 } of inspections) {
+    assert.deepEqual(確認対象, mode.workOutput)
+    assert.equal(送信前の照合.生成本文の代表的な伏字記号, '検出なし')
+    assert.deepEqual(Object.keys(送信前の照合.役割の定義).sort(), ['R1', 'R2', 'R3', 'R4'])
     assert.match(業務.検証と所見の分担, /工程番号・資料番号/)
   }
   assert.ok(articles.every((p) => p.外部接続の改善提案会議.台帳.対象件数 === 0))
@@ -1874,7 +1899,7 @@ test('接続改善は分析・設計と全役員の別セッションで検討�
   await trialPending(send, await current())
   const before = await current()
   assert.ok(authorized(before))
-  mode.workOutput = text(true)
+  mode.workOutput = advisoryFixture()
   await run()
   const result = (await job()).results[0]
   const report = reportFrom(result)!
@@ -1887,13 +1912,15 @@ test('接続改善は分析・設計と全役員の別セッションで検討�
   changed.advisory!.agents[2].employeeId = 'unknown'
   assert.equal(validAdvisory(await job(), changed), false)
   const material = (await state()).portfolioInputs![target].text
-  assert.ok(advisoryOutput(mode.workOutput, material))
-  assert.equal(advisoryOutput(mode.workOutput + '<script>alert(1)</script>', material), undefined)
-  assert.equal(advisoryOutput(mode.workOutput, '{}'), undefined)
-  assert.equal(advisoryOutput(mode.workOutput, material.replace('検討を提案', '追加を見送り')), undefined)
+  const output = reportText(mode.workOutput)
+  assert.equal(result.steps.at(-1)!.output, output)
+  assert.ok(advisoryOutput(output, material))
+  assert.equal(advisoryOutput(output + '<script>alert(1)</script>', material), undefined)
+  assert.equal(advisoryOutput(output, '{}'), undefined)
+  assert.equal(advisoryOutput(output, material.replace('検討を提案', '追加を見送り')), undefined)
   assert.equal((await db.presets.read()).jobs.find((p) => p.id === 'advisory')?.status, 'done')
   mode.advisoryDissent = true
-  mode.workOutput = text(false)
+  mode.workOutput = deferredAdvisory()
   await run()
   const no = (await job()).results[0]
   assert.equal(reportFrom(no)!.decision, '追加を見送り')
@@ -2035,13 +2062,109 @@ test('製品承認で6件を配置し、会社登録後は開始投票を経ず�
   assert.equal(paused.assignments.find((j) => j.id === target)!.approved, false)
 })
 
+test('接続改善は役割名が伏せられても会議を再開催せず、担当別の準備手順を直して両検査に合格した版だけ納品する', async (t) => {
+  const { validAdvisory } = await import('./advisory.ts')
+  const { reportFrom } = await import('./advisoryReport.ts')
+  const { register, send, db, mode, requests } = await setup(t, false, { sol: true })
+  await register()
+  const { installed } = await installPresets(db)
+  const target = installed.state.assignments.find((j) => j.presetId === 'advisory')!.id
+  const first = advisoryFixture()
+  const revised = advisoryFixture()
+  revised.準備手順.R1 = '比較資料ごとに正しい値を記録し、元の文書と照合する。'
+  const reason = '準備手順のR1で伏せられた作業を、比較に使う資料と確認方法で言い換えてください。'
+  mode.workOutput = first
+  mode.advisoryRevision = { reason, revised }
+  const { state } = await send({ action: 'run', target, text: '' })
+
+  const calls = requests.map((line) => JSON.parse(JSON.parse(line).input))
+  const meeting = calls.filter((call) => call.外部接続の改善提案会議)
+  assert.equal(meeting.length, 7)
+  assert.equal(new Set(meeting.map((call) => call.担当)).size, 7)
+  const drafts = calls.filter((call) => call.turn === 1)
+  assert.equal(drafts.length, 2)
+  assert.equal(drafts[1].今回の入力, drafts[0].今回の入力)
+  assert.equal(drafts[1].補足.品質指摘への対応.修正回, 1)
+  assert.deepEqual(drafts[1].補足.品質指摘への対応.前案, first)
+  assert.ok(drafts[1].補足.品質指摘への対応.指摘.includes(reason))
+  const checks = calls.filter((call) => call.品質確認)
+  assert.deepEqual(
+    checks.map((call) => call.担当),
+    [...Object.keys(qualityPosts), ...Object.keys(qualityPosts)],
+  )
+  const [fact, review, newFact, newReview] = checks.map((call) => call.品質確認)
+  for (const [check, expected] of [
+    [fact, first],
+    [review, first],
+    [newFact, revised],
+    [newReview, revised],
+  ]) {
+    assert.deepEqual(check.確認対象, expected)
+    assert.equal(check.今回の入力, drafts[0].今回の入力)
+    const masked = maskAdvisory(check)
+    assert.deepEqual(Object.keys(masked.送信前の照合.役割の定義).sort(), ['R1', 'R2', 'R3', 'R4'])
+    assert.match(masked.送信前の照合.役割の定義.R1, /業務/)
+    assert.match(masked.送信前の照合.役割の定義.R4, /権限/)
+    assert.equal(masked.確認対象.準備手順.R2, first.準備手順.R2)
+    assert.equal(masked.確認対象.準備手順.R3, first.準備手順.R3)
+    assert.ok(!JSON.stringify(check).includes(reason))
+    assert.doesNotMatch(JSON.stringify(check), /原文との一致を検証/)
+  }
+  assert.match(maskAdvisory(reportText(first)), /R1（＊＊）/)
+  assert.match(maskAdvisory(review).確認対象.準備手順.R1, /＊＊/)
+  assert.equal(maskAdvisory(newReview).確認対象.準備手順.R1, revised.準備手順.R1)
+  assert.equal(review.事実照合記録.照合番号, fact.照合番号)
+  assert.equal(newReview.事実照合記録.照合番号, newFact.照合番号)
+  assert.notEqual(fact.照合番号, newFact.照合番号)
+  const job = state.assignments.find((j) => j.id === target)!
+  assert.equal(job.results.length, 1)
+  const [result] = job.results
+  assert.ok(validAdvisory(job, result))
+  assert.equal(result.advisory?.votes.length, 5)
+  assert.equal(result.steps.at(-1)!.output, reportText(revised))
+  assert.equal(result.reviewDigest, newFact.照合番号)
+  const history = result.qualityHistory!
+  assert.equal(history.stop, 'passed')
+  assert.equal(history.revisions.length, 1)
+  assert.equal(history.rounds.length, 2)
+  assert.equal(history.rounds[0].checks[1].status, 'insufficient')
+  assert.equal(history.rounds[0].checks[1].correction, 'clarify')
+  assert.deepEqual(history.rounds[1].checks, result.quality)
+  assert.equal(
+    new Set(history.rounds.flatMap((r) => r.checks.map((c) => c.agent.runtime!.sessionId))).size,
+    4,
+  )
+  const report = reportFrom(result)!
+  assert.equal(report.decision, '検討を提案')
+  assert.ok(report.tasks.準備手順 && report.tasks.検証と撤回)
+  assert.deepEqual(report.tasks.準備手順[0], { id: 'R1', label: '業務側', text: revised.準備手順.R1 })
+  assert.equal(report.tasks.検証と撤回[3].id, 'R4')
+  assert.equal(report.tasks.検証と撤回[3].text, revised.検証と撤回.R4)
+
+  mode.advisoryRevision = undefined
+  mode.improve = true
+  const trial = advisoryFixture()
+  trial.準備手順.R1 = '比較前に確認する項目を定め、正しい値を記録する。'
+  mode.workOutput = trial
+  const checked = await send({ action: 'reviewBoard', target })
+  const followUp = requests.slice(calls.length).map((line) => JSON.parse(JSON.parse(line).input))
+  assert.ok(!followUp.some((call) => call.外部接続の改善提案会議))
+  const comparisons = followUp.map((call) => call.審議資料?.隔離試行).filter(Boolean)
+  assert.equal(comparisons.length, 1)
+  assert.deepEqual(comparisons[0].現行成果, revised)
+  assert.deepEqual(comparisons[0].試行成果, trial)
+  const updated = checked.state.assignments.find((j) => j.id === target)!
+  assert.equal(updated.board?.stage, 'post')
+  assert.deepEqual(updated.results, job.results)
+})
+
 test('標準承認の接続改善会議は実在する役員5名の意見を照合し、架空の開始決議を作らない', async (t) => {
   const { validAdvisory } = await import('./advisory.ts')
   const { register, send, db, mode } = await setup(t, false, { sol: true })
   await register()
   const { installed } = await installPresets(db)
   const target = installed.state.assignments.find((j) => j.presetId === 'advisory')!.id
-  mode.workOutput = advisoryText(true)
+  mode.workOutput = advisoryFixture()
   const record = await send({ action: 'run', target, text: '' })
   const job = record.state.assignments.find((j) => j.id === target)!
   assert.equal(job.board, undefined)
