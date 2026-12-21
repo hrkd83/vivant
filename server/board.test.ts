@@ -107,6 +107,7 @@ async function setup(
     disposition: '',
     identicalPlan: false,
     advisoryDissent: false,
+    blogRevision: undefined as { reason: string; body: string } | undefined,
     beforeVote: async (_role: string) => {},
   }
   const inputs: any[] = []
@@ -186,6 +187,8 @@ async function setup(
     if (payload.経営ブログ) {
       assert.equal(body.model, 'gpt-6.1-sol')
       assert.doesNotMatch(JSON.stringify(payload), /他の会話本文|秘密の相談|非公開資料名/)
+      if (mode.blogRevision && payload.修正指摘)
+        return response({ title: '一つの問い', body: mode.blogRevision.body })
       return response({ title: '一つの問い', body: 'もし、今の作業を減らすなら何を確かめますか。' })
     }
     if (payload.外部接続の改善提案会議) {
@@ -227,6 +230,12 @@ async function setup(
     if (payload.今回の入力 === '合成ケース') return response({ value: '合成ケースの結果' })
     if (payload.品質確認) {
       assert.ok(Object.hasOwn(qualityPosts, role))
+      if (
+        mode.blogRevision &&
+        role === '独立レビュー担当' &&
+        !payload.品質確認.確認対象.includes(mode.blogRevision.body)
+      )
+        return response({ status: 'clarify_draft', reason: mode.blogRevision.reason })
       return response({ status: mode.quality[role] ?? 'pass', reason: '原文との一致を検証' })
     }
     if (!agenda)
@@ -399,7 +408,7 @@ for (const sol of [false, true]) {
         { 職務: 'ファクトチェッカー', 担当: 'AIシオリ', 応答回数: 1 },
         { 職務: '独立レビュー担当', 担当: 'AIリツ', 応答回数: 1 },
       ])
-      assert.deepEqual(info.一件完走時の業務モデル応答回数, { 最小: sol ? 4 : 3, 上限: 6 })
+      assert.deepEqual(info.一件完走時の業務モデル応答回数, { 最小: sol ? 4 : 3, 上限: 24 })
     }
     assert.match(pre.meter!, /接続設計担当の実行記録から応答1回、起動から回収まで[0-9]+ミリ秒/)
     assert.equal(inputs[1].審議資料.基盤の点検結果, pre.meter)
@@ -963,7 +972,7 @@ test('純粋な創作への再設計で確認計画だけが変わっても再�
     assert.deepEqual(p.審議資料.設計.事実照合の計画, creation)
     const cost = p.現在の移管状況.今回の設計負荷
     assert.deepEqual(cost.固定品質検査, [{ 職務: '独立レビュー担当', 担当: 'AIリツ', 応答回数: 1 }])
-    assert.deepEqual(cost.一件完走時の業務モデル応答回数, { 最小: 2, 上限: 5 })
+    assert.deepEqual(cost.一件完走時の業務モデル応答回数, { 最小: 2, 上限: 20 })
   }
   assert.ok(requests.some((r) => r.includes('AIシオリの追加を改善指示')))
   await trialPending(send, draft)
@@ -1648,7 +1657,7 @@ test('経営ブログは役員の隔離試行・独立レビュー保留・形�
   assert.match((await job()).board!.trial!.evidence, new RegExp(fact.照合番号))
   for (const p of beforeTrial) {
     const load = p.現在の移管状況.今回の設計負荷
-    assert.deepEqual(load.一件完走時の業務モデル応答回数, { 最小: 4, 上限: 6 })
+    assert.deepEqual(load.一件完走時の業務モデル応答回数, { 最小: 4, 上限: 27 })
     assert.equal(load.原稿の準備.推論強度, 'high')
     assert.match(p.審議資料.基盤の点検結果, /原稿準備は試行外.*合計4〜6応答/)
   }
@@ -1901,9 +1910,7 @@ test('接続改善は分析・設計と全役員の別セッションで検討�
   assert.deepEqual(await current(), before)
 })
 
-test('製品承認で6件を配置し、会社登録後は開始投票を経ずに執筆・品質検査・掲載・定例点検ができる', async (t) => {
-  const { publishedBlog } = await import('./blog.ts')
-  const { register, send, db, mode, inputs, requests } = await setup(t, false, { sol: true })
+async function installPresets(db: Awaited<ReturnType<typeof setup>>['db']) {
   const roster = await presetSeats(db.headquarters)
   const installed = await db.change('install', (await db.read())!.seq, (prev) => {
     const state = structuredClone(prev!)
@@ -1914,6 +1921,79 @@ test('製品承認で6件を配置し、会社登録後は開始投票を経ず�
       event: { target: 'platform', actor: 'Vivant', action: 'presets', label: '製品承認で登録' },
     }
   })
+  return { roster, installed }
+}
+
+test('経営ブログの根拠不足を当番が書き直し、編集と両検査をやり直して合格した版だけを掲載する', async (t) => {
+  const { publishedBlog } = await import('./blog.ts')
+  const { register, send, db, mode, requests } = await setup(t, false, { sol: true })
+  await register()
+  const { installed } = await installPresets(db)
+  const target = installed.state.assignments.find((j) => j.presetId === 'blog')!.id
+  const title = '確認のひと手間'
+  const reason = '原稿の条件が伏字で読めないため、どの工程の作業を減らすか具体化してください。'
+  const body = 'もし作成時の確認を一つ省くなら、提出後の修正が増えないか確かめます。'
+  mode.workOutput = title + '\n\n'
+  mode.blogRevision = { reason, body }
+  const { state } = await send({ action: 'run', target, text: '' })
+
+  const calls = requests.map((line) => JSON.parse(JSON.parse(line).input))
+  const writers = calls.filter((c) => c.経営ブログ)
+  const editors = calls.filter((c) => c.変更できる段落番号)
+  const checks = calls.filter((c) => c.品質確認)
+  assert.equal(writers.length, 2)
+  assert.equal(editors.length, 4)
+  assert.deepEqual(
+    checks.map((c) => c.担当),
+    [...Object.keys(qualityPosts), ...Object.keys(qualityPosts)],
+  )
+  const [fact, review, revisedFact, revisedReview] = checks.map((c) => c.品質確認)
+  const draft = JSON.parse(fact.今回の入力)
+  const revised = JSON.parse(revisedFact.今回の入力)
+  assert.equal(writers[1].担当, writers[0].担当)
+  assert.deepEqual(writers[1].経営ブログ, draft)
+  assert.ok(writers[1].修正指摘.includes(reason))
+  assert.deepEqual(revised, { ...draft, 原稿: { ...draft.原稿, body } })
+  assert.equal(editors[2].今回の入力, revisedFact.今回の入力)
+  assert.equal(editors[2].補足.品質指摘への対応.前案, review.確認対象)
+  assert.ok(editors[2].補足.品質指摘への対応.指摘.includes(reason))
+  assert.notEqual(revisedFact.照合番号, fact.照合番号)
+  assert.equal(revisedReview.事実照合記録.照合番号, revisedFact.照合番号)
+  for (const check of [revisedFact, revisedReview]) {
+    assert.equal(check.確認対象, title + '\n\n' + body)
+    assert.equal(check.送信前の照合.原稿との比較.題名一致, false)
+    assert.deepEqual(check.送信前の照合.原稿との比較.同じ位置で一致しない段落, [])
+    assert.ok(!JSON.stringify(check).includes(reason))
+    assert.ok(!JSON.stringify(check).includes(draft.原稿.body))
+  }
+
+  const job = state.assignments.find((j) => j.id === target)!
+  assert.equal(job.lastQualityHold, undefined)
+  assert.equal(job.results.length, 1)
+  const result = job.results[0]
+  const history = result.qualityHistory!
+  assert.equal(history.stop, 'passed')
+  assert.equal(history.rounds.length, 2)
+  assert.equal(history.rounds[0].checks[1].status, 'insufficient')
+  assert.equal(history.rounds[0].checks[1].correction, 'draft')
+  assert.deepEqual(history.rounds[1].checks, result.quality)
+  assert.ok(result.quality!.every((c) => c.status === 'pass'))
+  assert.equal(history.revisions.length, 2)
+  assert.equal(result.blogAuthor!.agent.id, history.revisions[0].id)
+  assert.equal(result.steps[0].id, history.revisions[1].id)
+  assert.equal(result.reviewDigest, revisedFact.照合番号)
+  assert.equal(state.portfolioInputs?.[target].text, revisedFact.今回の入力)
+  const posts = publishedBlog(state)
+  assert.equal(posts.length, 1)
+  assert.equal(posts[0].role, writers[0].担当)
+  assert.equal(posts[0].title, title)
+  assert.equal(posts[0].body, body)
+})
+
+test('製品承認で6件を配置し、会社登録後は開始投票を経ずに執筆・品質検査・掲載・定例点検ができる', async (t) => {
+  const { publishedBlog } = await import('./blog.ts')
+  const { register, send, db, mode, inputs, requests } = await setup(t, false, { sol: true })
+  const { roster, installed } = await installPresets(db)
   const presets = installed.state.assignments.filter((j) => j.presetId)
   assert.equal(presets.length, 6)
   assert.ok(presets.every((job) => job.approved && !job.board && !authorized(job)))
@@ -1959,16 +2039,7 @@ test('標準承認の接続改善会議は実在する役員5名の意見を照�
   const { validAdvisory } = await import('./advisory.ts')
   const { register, send, db, mode } = await setup(t, false, { sol: true })
   await register()
-  const roster = await presetSeats(db.headquarters)
-  const installed = await db.change('install', (await db.read())!.seq, (prev) => {
-    const state = structuredClone(prev!)
-    ensurePresetAssignments(state, roster)
-    return {
-      state,
-      teamChanges: state.assignments.filter((j) => j.presetApproval),
-      event: { target: 'platform', actor: 'Vivant', action: 'presets', label: '製品承認で登録' },
-    }
-  })
+  const { installed } = await installPresets(db)
   const target = installed.state.assignments.find((j) => j.presetId === 'advisory')!.id
   mode.workOutput = advisoryText(true)
   const record = await send({ action: 'run', target, text: '' })

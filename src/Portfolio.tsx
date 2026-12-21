@@ -10,6 +10,7 @@ import type {
 import type { Props } from './Studio'
 import { AgentRoster } from './AgentRoster'
 import { StaffLabel } from './StaffLabel'
+import { revisionNotice } from './QualityHistory'
 import { TrialEvidence } from './TrialEvidence'
 import { QualityPlan, workflowCounts } from './WorkflowDiagram'
 import { decisionFor, ExecutionModels } from './ExecutionModels'
@@ -346,7 +347,10 @@ export function PortfolioPanel({ data, send, busy, children }: Props & { childre
                   ))}
                 </ol>
               </details>
-              <small>{portfolioNotice(data)}</small>
+              <small>
+                {portfolioNotice(data)}
+                {revisionNotice}
+              </small>
               <div className="row wrap">
                 <small>
                   {paused

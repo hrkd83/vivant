@@ -6,7 +6,13 @@ import { consultBoard, runBoardAgent } from './boardAgent.ts'
 import { completeBoard, designDigest, maxRounds, validDecisionReason } from './boardPolicy.ts'
 import { complete, endpoints } from './gateway.ts'
 import type { Assignment, BoardDecision, PortfolioInput, Result, Session, TrialReport } from './schema.ts'
-import { trialExecution, trialOutputs, trialPlan } from './trialMeasurement.ts'
+import {
+  measuredGeneration,
+  measuredWork,
+  trialExecution,
+  trialOutputs,
+  trialPlan,
+} from './trialMeasurement.ts'
 import { decisionInspectionRule } from './designers.ts'
 import {
   context,
@@ -15,7 +21,7 @@ import {
   executionSummary,
   presetExecutionChoice,
 } from './workflow.ts'
-import { checkDeliverable } from './quality.ts'
+import { reviewCount, reviewWithCorrections, revisionTurns } from './qualityCycle.ts'
 import { articleText } from './blog.ts'
 import { advisoryOutput } from './advisoryReport.ts'
 
@@ -73,18 +79,24 @@ function parse(value: unknown) {
   return { passed, status: v.status, reason: v.reason.trim(), remedy: v.remedy }
 }
 
-function calls(agents: AgentView[]) {
-  return agents.reduce((count, agent) => count + agent.turns, 0)
-}
-
-// Multiple roles may be alive at once. Use the wall-clock span of the work,
-// never a sum of individual lifetimes, and compare like for like.
-function workSummary(agents: AgentView[] | undefined, steps: number) {
-  if (!agents?.length) return steps + '工程、応答回数・経過時間は未測定'
-  const first = Math.min(...agents.map((a) => Date.parse(a.startedAt)))
-  const last = Math.max(...agents.map((a) => Date.parse(a.endedAt ?? '')))
-  const span = last >= first ? last - first + 'ミリ秒' : '未測定'
-  return steps + '工程、業務のモデル応答' + calls(agents) + '回、経過' + span
+function workSummary(
+  steps: number,
+  initial: ReturnType<typeof measuredWork>,
+  history?: Result['qualityHistory'],
+) {
+  if (!initial) return steps + '工程、応答回数・経過時間は未測定'
+  const reading = measuredGeneration(initial, history)
+  check(reading)
+  const extra = reading.turns - initial.turns
+  return (
+    steps +
+    '工程、業務のモデル応答' +
+    reading.turns +
+    '回、経過' +
+    reading.elapsedMs +
+    'ミリ秒' +
+    (history && extra ? '（うち修正' + (history.rounds.length - 1) + '回、生成' + extra + '応答）' : '')
+  )
 }
 
 // A trial has no ledger, credential broker for external tools or persistent
@@ -137,14 +149,15 @@ export async function runAssignmentTrial(args: Trial): Promise<TrialReport> {
     const employeeId = randomUUID()
     roster.set(role, { employeeId, agent: { name: agentNameFor(employeeId), revision: 1 } })
   }
-  const runtime = createAgents(signal, async (role) => {
+  const resolveStep: ResolveEmployee = async (role) => {
     const member = roster.get(role)
     check(member && pre.fingerprint === designDigest(job))
     return member
-  })
+  }
+  const runtime = createAgents(signal, resolveStep)
   try {
     const presetChoice = presetExecutionChoice(job)
-    const results = await executeWorkflow({
+    const initial = await executeWorkflow({
       runtime,
       job,
       model,
@@ -159,23 +172,33 @@ export async function runAssignmentTrial(args: Trial): Promise<TrialReport> {
     const actors = runtime.snapshots()
     check(
       actors.every((a) => a.employeeId && a.runtime?.sessionId) &&
-        results.every((s) => validDecisionReason(s.output)),
+        initial.every((s) => validDecisionReason(s.output)),
     )
-    const execution = trialExecution(job, actors, results)
+    const execution = trialExecution(job, actors, initial)
     const { reading } = execution
-    const quality = await checkDeliverable({
+    const quality = await reviewWithCorrections({
       job,
       model,
       presetChoice,
       text,
       references,
-      output: results.at(-1)!.output,
-      outputs: results,
+      outputs: initial,
+      sequence: job.steps,
+      resolveStep,
+      track: () => async (view, views) => progress('隔離試行・修正・' + view.role, views, 'trial'),
       authors: actors,
       resolve,
       signal,
       progress: (role, views) => progress('共通確認・' + role, views, 'trial'),
     })
+    const { outputs: results, history } = quality
+    const reviews = reviewCount(history)
+    const extraTurns = revisionTurns(history)
+    const sessions = [
+      ...actors,
+      ...history.revisions,
+      ...history.rounds.flatMap((round) => round.checks.map((c) => c.agent)),
+    ]
     const measurements = [
       '試行前の全員賛成と工程・接続・役員の版照合済み。設計指紋 ' +
         pre.fingerprint +
@@ -192,32 +215,36 @@ export async function runAssignmentTrial(args: Trial): Promise<TrialReport> {
       '入力1件、参照資料' +
         references.length +
         '件。試行は' +
-        results.length +
-        '工程、業務のモデル応答' +
-        reading.turns +
-        '回、経過' +
-        reading.elapsedMs +
-        'ミリ秒' +
+        workSummary(results.length, reading, history) +
         '。',
       execution.summary,
       job.presetId === 'blog'
         ? '執筆は資料の準備段階で実施し、以下の編集・確認の実測には含めない。試行では掲載しない。'
         : '',
       baseline
-        ? '同じ入力での現行版は' + workSummary(baseline.agents, baseline.steps.length) + '。'
+        ? '同じ入力での現行版は' +
+          workSummary(baseline.steps.length, measuredWork(baseline.agents ?? []), baseline.qualityHistory) +
+          '。'
         : state.assignments.find((j) => j.id === job.id)?.approved
           ? '現行版の同一入力の成果はなく、比較不可。比較必須なら未確認とする。'
           : '',
       '業務担当' +
         actors.length +
         '名のモデル応答内訳は' +
-        actors.map((a) => a.role + ' ' + a.turns + '回').join('、') +
+        actors
+          .map((a) => a.role + ' ' + (a.turns + (a.id === initial.at(-1)!.id ? extraTurns : 0)) + '回')
+          .join('、') +
         '。' +
         '経過は業務担当の起動から回収まで（審議と検査を除く）。試行中の外部操作・配信なし。人の作業時間、課金額は未測定。',
-      '生成と品質確認の合計は' + (reading.turns + quality.checks.length) + '応答（試行分析と審議を除く）。',
+      '生成と品質確認の合計は' + (reading.turns + extraTurns + reviews) + '応答（試行分析と審議を除く）。',
       '\n共通の品質確認（業務固有の応答と別に' +
-        quality.checks.length +
+        reviews +
         '回）\n' +
+        (history.revisions.length
+          ? '検査した版数は' +
+            history.rounds.filter((round) => round.checks.length).length +
+            '。以下は最後に検査した版の判定。\n'
+          : '') +
         (job.factCheck
           ? '事実照合' +
             (quality.checks.length === 1 ? 'を省略' : 'を実施') +
@@ -262,8 +289,7 @@ export async function runAssignmentTrial(args: Trial): Promise<TrialReport> {
           },
         },
       },
-      update: async (views) =>
-        progress('試行結果の分析・分析担当', [...quality.actors, ...views], 'inspection'),
+      update: async (views) => progress('試行結果の分析・分析担当', [...sessions, ...views], 'inspection'),
       infer: (system, input, owner) => {
         check(pre.fingerprint === designDigest(job) && (!useSol || boardRoute()?.name === route.name))
         return useSol
@@ -332,6 +358,7 @@ export async function runAssignmentTrial(args: Trial): Promise<TrialReport> {
           outputs,
           outputDigest,
           quality.checks,
+          history,
           remedy,
           passed,
           evidence,
@@ -351,7 +378,8 @@ export async function runAssignmentTrial(args: Trial): Promise<TrialReport> {
       ...(job.executionPlan && { executionPlan: structuredClone(job.executionPlan) }),
       ...(job.factCheck && { factCheck: job.factCheck }),
       quality: quality.checks,
-      agents: [...quality.actors, assessment.agent],
+      qualityHistory: history,
+      agents: [...sessions, assessment.agent],
     }
   } finally {
     await runtime.close()

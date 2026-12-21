@@ -41,7 +41,7 @@ import { jobNamingBrief, namingRules, readJobTitle, titleRules } from './designe
 import { isEmployeeName, isNewEmployeeName } from './employeeNames.ts'
 import { assertExecutionPlan } from './executionRouting.ts'
 import { knownConnection } from './connectionTags.ts'
-import { checkDeliverable } from './quality.ts'
+import { reviewWithCorrections } from './qualityCycle.ts'
 import type { AgentView } from './agentTypes.ts'
 import { aiTextId, boardRoute, organizationAccess } from './ai-config.ts'
 import {
@@ -1342,33 +1342,35 @@ async function applyCommand(
     const headquarters = db.headquarters
     const employee = (role: string) => db.directory.binding(target, role, job)
     const runtime = createAgents(signal, cmd.action === 'run' ? employee : headquarters)
-    let assurance: Awaited<ReturnType<typeof checkDeliverable>> | undefined
+    let assurance: Awaited<ReturnType<typeof reviewWithCorrections>> | undefined
+    let pendingHistory: import('./schema.ts').QualityHistory | undefined
+    let initialTeam: AgentView[] | undefined
     let checking = false
     function track(index: number) {
       return async (view: AgentView, agents: AgentView[], turn: number) => {
-        await db.change(
-          reservation + ':' + (index < 0 || occurrence ? view.id + ':' + view.turns : index) + ':' + turn,
-          ownsSlot,
-          (prev) => {
-            const state = structuredClone(prev!)
-            check(state.active?.id === id, '処理の記録が変更されています。')
-            const returning = state.active.agents?.some((a) => a.id === view.id)
-            const previous = agents.find((a) => a.id === state.active?.agent)
-            const prefix =
-              !previous || previous.id === view.id
-                ? ''
-                : previous.state === 'waiting'
-                  ? '前担当は待機、'
-                  : '前担当を回収し、'
-            Object.assign(state.active, { role: view.role, agent: view.id, step: index, agents })
-            const actor = view.name ? view.name + '（' + view.role + '）' : view.role
-            const label =
-              turn === 1
-                ? prefix + actor + (returning ? 'が作業を再開' : 'を生成')
-                : actor + (view.state === 'checking' ? 'が成果を検証' : 'が追加検討')
-            return record(state, turn === 1 ? 'agent' : 'agent-turn', target, label, 'Vivant')
-          },
-        )
+        await db.change(reservation + ':' + view.id + ':' + view.turns + ':' + turn, ownsSlot, (prev) => {
+          const state = structuredClone(prev!)
+          check(state.active?.id === id, '処理の記録が変更されています。')
+          const returning = state.active.agents?.some((a) => a.id === view.id)
+          const previous = agents.find((a) => a.id === state.active?.agent)
+          const prefix =
+            !previous || previous.id === view.id
+              ? ''
+              : previous.state === 'waiting'
+                ? '前担当は待機、'
+                : '前担当を回収し、'
+          Object.assign(state.active, { role: view.role, agent: view.id, step: index, agents })
+          const actor = view.name ? view.name + '（' + view.role + '）' : view.role
+          const round = pendingHistory?.rounds.length
+          const phase = round
+            ? (index >= (job?.steps.length ?? 0) ? '再検査' + (round - 1) : '修正' + round) + '回目　'
+            : ''
+          const label =
+            turn === 1
+              ? phase + prefix + actor + (returning ? 'が作業を再開' : 'を生成')
+              : actor + (view.state === 'checking' ? 'が成果を検証' : 'が追加検討')
+          return record(state, turn === 1 ? 'agent' : 'agent-turn', target, label, 'Vivant')
+        })
       }
     }
     try {
@@ -1650,7 +1652,7 @@ async function applyCommand(
             },
           )
         : undefined
-      const material = packet?.text ?? cmd.text
+      let material = packet?.text ?? cmd.text
       const webSources: NonNullable<import('./schema.ts').Result['webSources']> = []
       if (packet) validateMaterial(material, job!.sources, job!.executionPlan)
       if (occurrence?.input) {
@@ -1679,7 +1681,7 @@ async function applyCommand(
         })
       if (occurrence?.input) check(inputDigest === occurrence.input.digest, '入力の版が変わりました。')
       const earlier = interrupted(occurrence?.participants ?? [])
-      const outputs = await executeWorkflow({
+      let outputs = await executeWorkflow({
         runtime,
         job: job!,
         sequence,
@@ -1701,7 +1703,13 @@ async function applyCommand(
       })
       checking = true
       if (occurrence) await checkpoint('sending', '品質確認を開始')
-      assurance = await checkDeliverable({
+      initialTeam = [
+        ...(packet?.author ? [packet.author.agent] : []),
+        ...(packet?.advisory?.agents ?? []),
+        ...earlier,
+        ...runtime.snapshots(),
+      ]
+      assurance = await reviewWithCorrections({
         job: job!,
         model,
         presetChoice,
@@ -1710,14 +1718,21 @@ async function applyCommand(
         officialSource:
           packet?.priceReview ??
           (packet?.publication?.feed.id === 'catalog' ? packet.publication.feed.data : undefined),
-        output: outputs.at(-1)!.output,
         outputs,
-        authors: [
-          ...(packet?.author ? [packet.author.agent] : []),
-          ...(packet?.advisory?.agents ?? []),
-          ...earlier,
-          ...runtime.snapshots(),
-        ],
+        sequence,
+        resolveStep: employee,
+        blogAuthor: packet?.author,
+        track,
+        onHistory: (history) => {
+          pendingHistory = history
+        },
+        beforeRevision:
+          occurrence && job?.schedule?.budgetYen
+            ? async () => {
+                await flushCharges()
+              }
+            : undefined,
+        authors: initialTeam,
         resolve: headquarters,
         signal,
         progress: async (_, views, i) => {
@@ -1729,7 +1744,9 @@ async function applyCommand(
         assurance.remedy === 'none',
         '品質確認で納品を保留しました。実行・成果物で指摘を確認してください。',
       )
-      const { checks: quality, edition } = assurance
+      const { checks: quality, edition, history: qualityHistory, blogAuthor } = assurance
+      outputs = assurance.outputs
+      material = assurance.text
       if (occurrence && job?.schedule?.budgetYen) await flushCharges()
       if (job?.presetId) {
         check(
@@ -1777,7 +1794,7 @@ async function applyCommand(
             ...(edition && { reviewDigest: edition }),
             ...(packet?.priceReview && { priceReview: packet.priceReview }),
             ...(occurrence && { scheduledFor: occurrence.scheduledFor, inputDigest }),
-            ...(packet?.author && { blogAuthor: packet.author }),
+            ...(blogAuthor && { blogAuthor }),
             ...(packet?.advisory && { advisory: packet.advisory }),
             ...(webSources.length && { webSources }),
             model: model.id,
@@ -1787,6 +1804,7 @@ async function applyCommand(
             ...(job!.executionPlan && { executionPlan: job!.executionPlan }),
             ...(job!.factCheck && { factCheck: job!.factCheck }),
             quality,
+            qualityHistory,
           })
           const due = portfolioDueAt(s)
           if (due) s.nextPortfolioAt = due
@@ -1808,7 +1826,16 @@ async function applyCommand(
         })
         throw new Invalid('停止のため定期実行を中断しました。')
       }
-      const agents = assurance?.actors ?? runtime.snapshots()
+      const history = assurance?.history ?? pendingHistory
+      const budgetStopped = signal.reason instanceof BudgetStop
+      if (budgetStopped && history) history.stop = 'budget'
+      const agents = history
+        ? [
+            ...(initialTeam ?? runtime.snapshots()),
+            ...history.revisions,
+            ...history.rounds.flatMap((r) => r.checks.map((c) => c.agent)),
+          ]
+        : runtime.snapshots()
       const held = assurance && assurance.remedy !== 'none' && !signal.aborted ? assurance : undefined
       // Preparation runs in a separate runtime. Only surface its sanitized issue.
       const preparationIssue =
@@ -1832,12 +1859,16 @@ async function applyCommand(
                 : (preparationIssue ?? '処理を中止し、実行枠を解放'),
         (s) => {
           if (agents.length) s.lastAgents = { target, agents }
-          if (cmd.action === 'run' && !signal.aborted) {
+          if (cmd.action === 'run' && (!signal.aborted || (budgetStopped && pendingHistory))) {
             const draft = locate(s, target)
-            if (held)
+            const checks =
+              held?.checks ??
+              (!assurance ? pendingHistory?.rounds.findLast((r) => r.checks.length)?.checks : undefined)
+            if (checks)
               draft.lastQualityHold = {
                 at: new Date().toISOString(),
-                quality: held.checks,
+                quality: checks,
+                qualityHistory: history,
                 steps: job!.steps.map(({ role, name }) => ({ role, ...(name && { name }) })),
                 ...(job!.executionPlan && { executionPlan: job!.executionPlan }),
                 ...(job!.factCheck && { factCheck: job!.factCheck }),

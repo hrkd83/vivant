@@ -33,10 +33,51 @@ export function measuredWork(agents: AgentView[]) {
   return { turns, elapsedMs: last - first }
 }
 
+// Initial roles can overlap. Revisions run in sequence with independent
+// checks in between. Count only time spent in generation sessions.
+export function measuredGeneration(
+  initial: ReturnType<typeof measuredWork>,
+  history?: Result['qualityHistory'],
+) {
+  if (!initial) return
+  let { turns, elapsedMs } = initial
+  for (const view of history?.revisions ?? []) {
+    const reading = measuredWork([view])
+    if (!reading) return
+    turns += reading.turns
+    elapsedMs += reading.elapsedMs
+  }
+  return { turns, elapsedMs }
+}
+
 export function trialPlan(job: Pick<Assignment, 'steps'>) {
   const roles = new Map<string, number>()
   for (const step of job.steps) roles.set(step.role, (roles.get(step.role) ?? 0) + 1)
   return roles
+}
+
+// Reuse the approved path. Never replay a classification or a tool call
+// to change a deliverable that has already been reviewed.
+export function canReviseStep(job: Pick<Assignment, 'steps' | 'executionPlan'>, index: number) {
+  const step = job.executionPlan?.steps[index]
+  if (!job.steps[index] || (job.executionPlan && !step) || step?.decision || step?.tools?.length)
+    return false
+  return step?.branches ? step.branches.some((b) => b.next === 'end') : index === job.steps.length - 1
+}
+
+// A saved result's main agents and quality hold only the initial work and
+// final verdict. Additional generation sessions and prior checks count once.
+export function workSessions(result?: Result) {
+  return result?.agents?.concat(result.qualityHistory?.revisions ?? [])
+}
+
+export function workResponses(result: Result) {
+  return workSessions(result)?.reduce((n, a) => n + a.turns, 0)
+}
+
+export function qualityResponses(result: Pick<Result, 'quality' | 'qualityHistory'>) {
+  const checks = result.qualityHistory?.rounds.flatMap((round) => round.checks) ?? result.quality
+  return checks?.reduce((n, q) => n + q.agent.turns, 0)
 }
 
 // A classification replaces the draft/revision cycle with one evidence
@@ -60,8 +101,14 @@ export function responseBudget(job: Assignment) {
   const checks = qualityReviewersFor(job).length
   // Only work after the fixed input has been accepted belongs to this
   // measurement. Fetching or drafting that input is charged separately.
-  const total = { 最小: minimum + checks, 上限: maximum + checks }
-  return { steps, minimum, maximum, checks, visits, branched, total }
+  const initial = { 最小: minimum + checks, 上限: maximum + checks }
+  const revisions = steps.some((_, i) => canReviseStep(job, i)) ? limits.qualityRevisions : 0
+  const trialMaximum = initial.上限 + revisions * (limits.turnsPerStep + checks)
+  // The same input must be used for every trial. Only production can send
+  // an article back to its original author, at most once per revision.
+  const extraDrafts = job.presetId === 'blog' && canReviseStep(job, 0) ? revisions : 0
+  const total = { 最小: initial.最小, 上限: trialMaximum + extraDrafts }
+  return { steps, minimum, maximum, checks, visits, branched, initial, revisions, trialMaximum, total }
 }
 
 // For digest computation only. Preserve historical digests for text-only runs.
@@ -167,10 +214,11 @@ export function trialExecution(job: Assignment, actors: AgentView[], results: Re
 // reading is actual connection-design overhead, never a trial or a cost estimate.
 export function preflightMeter(job: Assignment, connection: AgentView) {
   const measured = measuredWork([connection])
-  const { steps, minimum, maximum, checks, branched, total } = responseBudget(job)
+  const { steps, minimum, maximum, checks, branched, initial, revisions, trialMaximum } =
+    responseBudget(job)
   const decisions = steps.filter((s) => s.decision).length
   const range = maximum === minimum ? '' : '〜' + maximum
-  const totalRange = total.上限 === total.最小 ? '' : '〜' + total.上限
+  const initialRange = initial.上限 === initial.最小 ? '' : '〜' + initial.上限
   if (!measured || connection.role !== '接続設計担当' || !connection.runtime?.sessionId)
     throw new Error('接続設計の実行記録から計測機能を確認できません。')
   return (
@@ -196,8 +244,12 @@ export function preflightMeter(job: Assignment, connection: AgentView) {
     (decisions
       ? `判定${decisions}工程は訪問ごとに2応答（材料の抽出1回、指定モデルの判定1回）を生成工程に含む。`
       : '') +
-    `完走時の生成工程は計${minimum}${range}応答。本部の品質確認は各1応答で計${checks}応答。合計${total.最小}${totalRange}応答。試行分析と審議は別集計。` +
-    '試行では当該設計の各生成担当の応答数の合計と、最初の起動から最後の回収までの経過時間を自動取得。担当・応答上限・時刻の欠測や矛盾があれば試行を停止する。検査と審議を除き、結果は独立検査に渡し、決議と一緒に保存する。'
+    `初回の生成工程は計${minimum}${range}応答。本部の品質確認は各1応答で計${checks}応答。合計${initial.最小}${initialRange}応答。` +
+    (revisions
+      ? `同じ試行内で最終の文章工程を最大${revisions}回修正し、各回の生成は最大${limits.turnsPerStep}応答、再検査は計${checks}応答。修正込みで試行は最大${trialMaximum}応答。`
+      : '判定や追加モデルを伴う最終工程の自動修正は行わない。') +
+    '試行分析と審議は別集計。' +
+    '試行では当該設計の各生成担当の応答数の合計と、初回生成と各修正の起動から回収までの経過時間を自動取得。担当・応答上限・時刻の欠測や矛盾があれば試行を停止する。検査と審議を除き、結果は独立検査に渡し、決議と一緒に保存する。'
   )
 }
 

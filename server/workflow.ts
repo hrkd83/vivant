@@ -16,7 +16,8 @@ import type { Assignment, ExecutionChoice, ExecutionPlan, Result, Step } from '.
 
 type Brief = Pick<Assignment, 'brief' | 'outcome' | 'sources' | 'rules' | 'factCheck' | 'executionPlan'> &
   Partial<Pick<Assignment, 'model' | 'presetId'>>
-type Workflow = {
+export type Workflow = {
+  correction?: { attempt: number; feedback: string; previous: string }
   runtime: ReturnType<typeof createAgents>
   job: Brief
   sequence: Step[]
@@ -93,6 +94,7 @@ export async function executeWorkflow({
   track,
   validateOutput,
   resumeSteps,
+  correction,
   beforeStep,
   afterStep,
   infer,
@@ -145,6 +147,13 @@ export async function executeWorkflow({
     transcript = prepared.transcript ?? transcript
     const search = prepared.references.slice(references.length)
     const extra = {
+      ...(correction && {
+        品質指摘への対応: {
+          修正回: correction.attempt,
+          前案: correction.previous,
+          指摘: correction.feedback,
+        },
+      }),
       ...(transcript && { 文字起こし: transcript }),
       ...(search.length && { 検索結果: search }),
       ...(routed &&

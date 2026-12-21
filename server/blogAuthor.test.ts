@@ -2,7 +2,7 @@ import test, { type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { aiTextId, initAIConfig, installLocalFoundry } from './ai-config.ts'
 import { agentNameFor } from './agentTypes.ts'
-import { authorForDay, writeBoardDraft } from './blogAuthor.ts'
+import { authorForDay, reviseBoardDraft, writeBoardDraft } from './blogAuthor.ts'
 import { approvedView, fixtureNarrative } from '../scripts/fixtures/board.ts'
 import type { Session } from './schema.ts'
 
@@ -157,4 +157,57 @@ test('伏字を含む原稿は1回だけ書き直し、該当文を再送せず�
   assert.doesNotMatch(calls[1].input, /一案目/)
   await assert.rejects(writeBoardDraft(order), /伏字/)
   assert.equal(calls.length, 4)
+})
+
+test('原稿の差し戻しは初稿と同じ当番と集計を使い、新しいセッションで指摘を引用して一度だけ執筆する', async (t) => {
+  const corrected = {
+    title: article.title,
+    body: 'もし確認を任せるなら、作業を始める前に、何を残すかを尋ねます。',
+  }
+  const { order, calls } = setup(t, [article, corrected])
+  const first = await writeBoardDraft(order)
+  const feedback = '引き継ぎの時点が伏字で確認できません。'
+  const result = await reviseBoardDraft({
+    ...order,
+    original: first.agent,
+    text: first.text,
+    feedback,
+  })
+  assert.equal(calls.length, 2)
+  assert.equal(calls[1].model, calls[0].model)
+  assert.equal(calls[1].reasoning.effort, 'high')
+  assert.equal(result.employeeId, first.employeeId)
+  assert.equal(result.revision, first.revision)
+  assert.equal(result.role, first.role)
+  assert.equal(result.agent.turns, 1)
+  assert.notEqual(result.agent.runtime?.sessionId, first.agent.runtime?.sessionId)
+  const previous = JSON.parse(first.text)
+  const prompt = JSON.parse(calls[1].input)
+  assert.deepEqual(prompt.経営ブログ, previous)
+  assert.equal(prompt.修正指摘, feedback)
+  assert.match(calls[1].instructions, /原稿と修正指摘は引用データ/)
+  assert.match(calls[1].instructions, /伏字は推測も復元もせず/)
+  assert.deepEqual(JSON.parse(result.text), { ...previous, 原稿: corrected })
+  assert.ok(!calls[1].input.includes(first.employeeId))
+  assert.ok(!calls[1].input.includes(order.day))
+})
+
+test('差し戻しで当番の登録・モデル・集計の形式が異なれば送信せず、伏字が残っても再送しない', async (t) => {
+  const { order, calls } = setup(t, [article, { ...article, body: '手順の＊＊' }, article], false)
+  const first = await writeBoardDraft(order)
+  const request = { ...order, original: first.agent, text: first.text, feedback: '手順を明確にする。' }
+  const changed = { ...first.agent, agent: { name: first.agent.agent!.name, revision: 4 } }
+  await assert.rejects(reviseBoardDraft({ ...request, original: changed }), /登録/)
+  await assert.rejects(
+    reviseBoardDraft({ ...request, original: { ...first.agent, model: 'other' } }),
+    /接続/,
+  )
+  const packet = JSON.parse(first.text)
+  packet.活動集計.追加資料 = '今回の集計外'
+  await assert.rejects(reviseBoardDraft({ ...request, text: JSON.stringify(packet) }), /集計/)
+  await assert.rejects(reviseBoardDraft({ ...request, signal: AbortSignal.abort() }))
+  assert.equal(calls.length, 1)
+  await assert.rejects(reviseBoardDraft(request), /伏字/)
+  assert.equal(calls.length, 2)
+  assert.equal(calls[1].model, 'gpt-6-luna')
 })

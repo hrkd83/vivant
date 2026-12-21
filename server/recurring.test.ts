@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test, { type TestContext } from 'node:test'
 import { approvedFixture, fixtureNarrative } from '../scripts/fixtures/board.ts'
+import { currentRates, pricedAt, publishRates } from './modelRegistry.ts'
 import { openLedger } from './ledger.ts'
 import { apply, initial, recoverActive, Invalid } from './platform.ts'
 import { boardScheduler } from './boardScheduler.ts'
@@ -52,7 +53,7 @@ const text = {
 }
 async function fixture(
   t: TestContext,
-  options: { manual?: boolean; budgetYen?: number; fail?: boolean } = {},
+  options: { manual?: boolean; budgetYen?: number; fail?: boolean; revise?: boolean } = {},
 ) {
   const db = await openLedger<Session>({ dir: 'memory://' })
   const ops = createOperations()
@@ -124,10 +125,22 @@ async function fixture(
     assert.equal(url, text.url)
     const task = JSON.parse(JSON.parse(String(init.body)).messages[1].content)
     calls.push(JSON.stringify(task))
+    const revise =
+      options.revise && task.担当 === '独立レビュー担当' && task.品質確認?.確認対象 === '集計しました'
     const content = task.品質確認
-      ? JSON.stringify({ status: 'pass', reason: '一覧と一致' })
-      : '集計しました'
-    return Response.json({ choices: [{ finish_reason: 'stop', message: { role: 'assistant', content } }] })
+      ? JSON.stringify(
+          revise
+            ? { status: 'revise', reason: '更新の件数を明記してください' }
+            : { status: 'pass', reason: '一覧と一致' },
+        )
+      : task.補足?.品質指摘への対応
+        ? '更新は1件です'
+        : '集計しました'
+    const usage = options.revise ? { input_tokens: 500, output_tokens: 500 } : undefined
+    return Response.json({
+      usage,
+      choices: [{ finish_reason: 'stop', message: { role: 'assistant', content } }],
+    })
   })
   return {
     db,
@@ -223,6 +236,82 @@ test('上限ありで使用料不明の応答を受けたら次の呼び出し�
   assert.equal(job.schedule?.status, 'held')
   assert.match(job.schedule?.reason ?? '', /上限/)
   assert.equal(job.results.length, 0)
+})
+
+test('定期実行の差し戻しでは資料を一度だけ取得し、同じ予定と実行IDで修正版だけを納品する', async (t) => {
+  const f = await fixture(t, { revise: true })
+  const { id, due } = nextDue((await f.db.read())!.state, f.at)!
+  await f.clock.check(f.at)
+  await f.clock.check(f.at)
+  const job = await f.job()
+  assert.equal(f.reads(), 1)
+  assert.equal(f.calls.length, 7)
+  const [first, initial, , , edit, fact, review] = f.calls.map((call) => JSON.parse(call))
+  assert.deepEqual(edit.担当, initial.担当)
+  assert.deepEqual(edit.参照資料, first.参照資料)
+  assert.equal(edit.補足.品質指摘への対応.修正回, 1)
+  assert.match(edit.補足.品質指摘への対応.指摘, /件数を明記/)
+  for (const check of [fact.品質確認, review.品質確認]) {
+    assert.equal(check.確認対象, '更新は1件です')
+    assert.deepEqual(check.参照資料, first.参照資料)
+  }
+  assert.equal(job.schedule?.status, 'completed')
+  assert.equal(job.schedule?.completedSteps, 2)
+  assert.equal(job.lastQualityHold, undefined)
+  assert.equal(job.results.length, 1)
+  const [result] = job.results
+  assert.equal(result.reference, id)
+  assert.equal(result.scheduledFor, due.scheduledFor)
+  assert.equal(result.steps[1].output, '更新は1件です')
+  assert.equal(result.qualityHistory?.stop, 'passed')
+  assert.equal(result.qualityHistory?.rounds.length, 2)
+  assert.equal((await f.db.read())!.state.scheduledWork, undefined)
+})
+
+test('定期実行の修正応答で費用上限に達したら再検査や再送を止め、直近の指摘と予算停止を残す', async (t) => {
+  const f = await fixture(t, { revise: true, budgetYen: 5 })
+  const prior = currentRates()
+  const asOf = pricedAt()
+  t.after(() => publishRates(prior, asOf))
+  // Each response costs one yen. Two work steps and both inspections consume four yen.
+  const effective = new Date(0).toISOString()
+  publishRates(
+    (['input', 'output'] as const).map((kind) => ({
+      model: text.model,
+      kind,
+      meterId: kind,
+      meter: kind,
+      region: 'test',
+      unit: '1M',
+      yen: 1000,
+      perMillion: 1000,
+      effective,
+    })),
+    effective,
+  )
+  const { id } = nextDue((await f.db.read())!.state, f.at)!
+  await f.clock.check(f.at)
+  await f.clock.check(f.at)
+  const { state } = (await f.db.read())!
+  const job = state.assignments[0]
+  assert.equal(f.reads(), 1)
+  assert.equal(f.calls.length, 5)
+  assert.equal(JSON.parse(f.calls[4]).補足.品質指摘への対応.修正回, 1)
+  const usage = await f.db.usage.forReference(id)
+  assert.equal(usage.calls, 5)
+  assert.equal(usage.unpriced, 0)
+  assert.equal(usage.yen, 5)
+  assert.equal(job.schedule?.status, 'held')
+  assert.equal(job.schedule?.enabled, false)
+  assert.match(job.schedule?.reason ?? '', /上限/)
+  assert.equal(job.lastQualityHold?.qualityHistory?.stop, 'budget')
+  assert.equal(job.lastQualityHold?.qualityHistory?.rounds.length, 1)
+  assert.equal(job.lastQualityHold?.quality[1].status, 'revise')
+  assert.match(job.lastQualityHold?.quality[1].reason ?? '', /件数を明記/)
+  assert.equal(job.results.length, 0)
+  assert.equal(state.portfolioInputs?.[f.target], undefined)
+  assert.equal(state.active, undefined)
+  assert.equal(state.scheduledWork, undefined)
 })
 
 test('プロセス停止後は確定した工程を繰り返さず同じ実行IDで続ける', async (t) => {

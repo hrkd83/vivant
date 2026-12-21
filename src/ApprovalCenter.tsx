@@ -17,6 +17,7 @@ import { missing, type Dashboard, type BoardDecision, type BoardMinute } from '.
 import { listApprovals, type Approval } from './approvals'
 import { BoardRecord, HumanDecision, Minute, minutesBefore } from './Board'
 import { PortfolioDecision, PortfolioResult } from './Portfolio'
+import { TrialQuality } from './QualityHistory'
 import { TrialEvidence } from './TrialEvidence'
 import type { Props } from './Studio'
 import './ApprovalCenter.css'
@@ -229,6 +230,7 @@ function Detail({ item, data, send, busy }: { item: Approval } & Input) {
                   <small>サンドボックスで、現体制の成果と再編案の出力を同じ入力で比較した記録です。</small>
                 )}
                 <p>{latest}</p>
+                <TrialQuality trial={trial} plans={last.portfolio?.plans ?? report?.after} />
                 <div className="ap-checks">
                   {trial.evidence
                     .split('\n')

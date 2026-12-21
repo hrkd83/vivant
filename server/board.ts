@@ -34,7 +34,14 @@ import { isNewEmployeeName } from './employeeNames.ts'
 import { decisionDesignRule, decisionReviewRule, namingRules } from './designers.ts'
 import type { AgentView, ResolveEmployee } from './agentTypes.ts'
 import { precedents, proposedPolicy } from './boardMeeting.ts'
-import { decisionStats, preflightMeter, responseBudget } from './trialMeasurement.ts'
+import {
+  decisionStats,
+  preflightMeter,
+  qualityResponses,
+  responseBudget,
+  workResponses,
+  workSessions,
+} from './trialMeasurement.ts'
 import type { TrialProgress } from './assignmentTrial.ts'
 import type {
   Assignment,
@@ -151,7 +158,7 @@ function proposal(job: Assignment, available: Endpoint[], defaultModel: string) 
 function statistics(job: Assignment) {
   // Preserve the historical counter for period deltas. Completed quality
   // checks are reported separately so old activity is not counted as new.
-  const total = job.results.reduce((n, r) => n + (r.agents ?? []).reduce((m, a) => m + a.turns, 0), 0)
+  const total = job.results.reduce((n, r) => n + (workResponses(r) ?? 0), 0)
   return {
     runs: job.results.length,
     failed: job.failedRuns ?? 0,
@@ -168,7 +175,8 @@ function workload(job: Assignment, preset?: ExecutionChoice) {
   const qualityReviewers = qualityReviewersFor(job)
   const blog = job.presetId === 'blog'
   const roles = new Set(job.steps.map((step) => step.role))
-  const { steps, minimum, maximum, branched, visits, total } = responseBudget(job)
+  const { steps, minimum, maximum, branched, visits, initial, revisions, trialMaximum, total } =
+    responseBudget(job)
   return {
     業務担当数: roles.size,
     工程数: job.steps.length,
@@ -208,7 +216,7 @@ function workload(job: Assignment, preset?: ExecutionChoice) {
     ...(blog && {
       編集時の照合: blogEditing,
       計測対象:
-        '以下の合計と事前点検は原稿と根拠資料を受領した後の編集と品質検査のみ。原稿の準備は試行外の別集計。',
+        '初回の原稿準備は別集計。試行では同じ原稿と根拠資料で編集と品質検査を行う。通常実行で編集1工程のとき、原稿自体に指摘があれば同じ当番に再執筆を依頼でき、修正ごとに最大1応答を加算。',
       原稿の準備: {
         時点: '試行前の全員承認後に限り、試行に先立ってVivantが役員1名の専用セッションに依頼。原稿と根拠の両方を受領できなければ試行しない。同一審議中の再試行では同じ写しを使用。通常運用では毎日新しい原稿を用意。',
         モデル: boardRoute()?.name ?? job.model,
@@ -218,9 +226,18 @@ function workload(job: Assignment, preset?: ExecutionChoice) {
           '原稿準備1応答、形式不備の補正を含め最大2応答。モデル利用費は記録。編集の応答数・経過時間には含めない。',
       },
       検査の確定条件:
-        'すべての編集と自己修正の後、確定した同じ本文をAIシオリ、次にAIリツが独立に各1応答で検査。Vivantは入力・参照資料・確定本文の同一の照合番号とAIシオリの実施記録をAIリツの別セッションに渡す。判定と理由は伏せ、原稿から独自に検証する。検査後は変更も再検査もしない。片方でも合格しなければ非掲載とし、同じ実行内で再送しない。',
+        '初回と各修正版について、同じ本文をAIシオリ、次にAIリツが独立に各1応答で検査。Vivantは入力・参照資料・確定本文の同一の照合番号とAIシオリの実施記録をAIリツの別セッションに渡す。判定と理由は伏せ、原稿から独自に検証する。同じ版に両者が合格した時点で確定。未解決の指摘が残れば非掲載。',
       掲載: '編集後の最終結果を両品質検査が合格とした通常実行のみ、Vivant内に原文通り掲載。執筆者と日付は台帳から付与し、同日重複と外部発信を禁止。試行は掲載せず、題名と本文の形式、品質、掲載可否までを確認する。',
     }),
+    初回の生成と品質検査の応答回数: initial,
+    品質指摘への対応: revisions
+      ? '同じ資料で直せるときは最終の文章工程を最大' +
+        revisions +
+        '回修正。各回の生成は最大' +
+        limits.turnsPerStep +
+        '応答。固定品質検査の応答回数は1版あたりで、修正のたびに全件を独立に再検査する。判定や追加モデルは実行し直さない。'
+      : '最終工程が判定または追加モデルを伴うため自動修正しない。',
+    修正を含む試行の応答上限: trialMaximum,
     一件完走時の業務モデル応答回数: total,
     試行計測:
       '基盤が生成担当の応答回数と起動から回収までの経過時間を記録。固定品質検査の応答は別集計し、生成と合わせて一件の負荷を評価。試行の分析・審議は合計外。人の作業時間・課金額・削減額は計測しない。',
@@ -303,30 +320,35 @@ export async function deliberate(order: Order) {
       ? { since: job.presetApproval.at, runs: metrics.runs, failed: metrics.failed, turns: metrics.turns }
       : undefined
   const comparableInput = order.state.portfolioInputs?.[job.id]
-  const survey = job.results.slice(0, limits.context.dailyResults).map((r) => ({
-    時刻: r.at,
-    事実照合の計画: r.factCheck,
-    実行モデル: r.executionPlan,
+  function reviewLoad(item: Pick<TrialReport, 'quality' | 'qualityHistory'>) {
+    return {
+      本部品質検査: item.quality?.map((q) => ({ 職務: q.role, 判定: q.status, 応答回数: q.agent.turns })),
+      検査した版数: item.qualityHistory?.rounds.filter((round) => round.checks.length).length,
+      再検査を含む品質検査の応答回数: qualityResponses(item),
+      修正時の生成応答回数: item.qualityHistory?.revisions.reduce((n, a) => n + a.turns, 0),
+    }
+  }
+  const recent = job.results.slice(0, limits.context.dailyResults)
+  const measuredLoad = recent.map((r) => ({
     判定実績: decisionStats(r),
-    本部品質検査: r.quality?.map((q) => ({ 職務: q.role, 判定: q.status, 応答回数: q.agent.turns })),
-    担当: r.agents?.map((a) => ({
+    ...reviewLoad(r),
+    担当: workSessions(r)?.map((a) => ({
       職務: a.role,
       推論回数: a.turns,
       検証回数: a.tools.filter((t) => t === 'validate').length,
     })),
   }))
-  const recentHold = job.lastQualityHold?.quality.map((q) => ({
-    職務: q.role,
-    判定: q.status,
-    応答回数: q.agent.turns,
+  const survey = recent.map((r, index) => ({
+    時刻: r.at,
+    事実照合の計画: r.factCheck,
+    実行モデル: r.executionPlan,
+    ...measuredLoad[index],
   }))
+  const recentHold = job.lastQualityHold && reviewLoad(job.lastQualityHold)
   const evidence = {
     比較可能な入力あり: !!comparableResult(job, comparableInput, designDigest(job)),
     前回承認版の独立検査: baseline?.trial?.evidence,
-    納品済み成果の品質検査累計応答数: job.results.reduce(
-      (sum, r) => sum + (r.quality ?? []).reduce((n, q) => n + q.agent.turns, 0),
-      0,
-    ),
+    納品済み成果の品質検査累計応答数: job.results.reduce((sum, r) => sum + (qualityResponses(r) ?? 0), 0),
     移管段階: metrics.runs ? '運用実績と品質を検証してから最適化を検討' : '人の業務を再現する段階',
     見直し前の引継回数: handoffs(job),
     前回決議以降: period,
@@ -516,11 +538,11 @@ export async function deliberate(order: Order) {
     const context = {
       実績: metrics,
       前回決議以降: period,
-      直近の負荷: survey.map((s) => ({ 担当: s.担当, 本部品質検査: s.本部品質検査, 判定実績: s.判定実績 })),
+      直近の負荷: measuredLoad,
       直近の納品保留: recentHold,
       直近の試行: lastTrial?.trial && {
         合格: lastTrial.trial.passed,
-        本部品質検査: lastTrial.trial.quality?.map((q) => ({ 職務: q.role, 判定: q.status })),
+        ...reviewLoad(lastTrial.trial),
       },
       改善指示: last?.votes.flatMap((v) => (v.directive ? [v.directive] : [])),
     }
@@ -605,7 +627,7 @@ export async function deliberate(order: Order) {
     const facts = {
       段階: stage,
       試行条件:
-        '全員の試行前承認は当該版の隔離試行1回に限り有効。使い回し不可。修正案ごとに新たな全員承認が必要。独立した検証用社員セッションで処理し、業務の実行モデルと分析担当モデルへ承認範囲で送る。指定入力と読取資料の写しを使用し外部ツール・送信・書込はできない。通常実行と共通の品質検査後に、分析担当が独立検査する。試行結果を納品せず、検査根拠と履歴を保存。今回必要な全ての品質検査合格・分析担当の独立検査合格・試行後の全員承認が運用の必要条件。',
+        '全員の試行前承認は当該版の隔離試行1回に限り有効。使い回し不可。同じ資料と設計での最終文章の修正・再検査はこの試行に含む。設計変更ごとに新たな全員承認が必要。独立した検証用社員セッションで処理し、業務の実行モデルと分析担当モデルへ承認範囲で送る。指定入力と読取資料の写しを使用し外部ツール・送信・書込はできない。通常実行と共通の品質検査後に、分析担当が独立検査する。試行結果を納品せず、検査根拠と履歴を保存。今回必要な全ての品質検査合格・分析担当の独立検査合格・試行後の全員承認が運用の必要条件。',
       試行の実行モデル: job.executionPlan?.steps ?? defaultModel,
       固定品質検査のモデル: job.executionPlan?.quality ?? defaultModel,
       変更前の実行モデル:
@@ -616,6 +638,8 @@ export async function deliberate(order: Order) {
         合格: trial.passed,
         実行モデル: trial.executionPlan ?? defaultModel,
         固定品質検査: trial.quality?.map(({ role, status, reason }) => ({ role, status, reason })),
+        検査した版数: trial.qualityHistory?.rounds.filter((round) => round.checks.length).length,
+        再検査を含む品質検査の応答回数: qualityResponses(trial),
         根拠: trial.evidence,
         回数: trial.attempt,
         記録: trial.digest,

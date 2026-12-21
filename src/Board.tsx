@@ -33,6 +33,7 @@ import { AgentRoster } from './AgentRoster'
 import { boardApproved, legacyHold, needsHuman, pendingDecision, reviewing } from './overview'
 import { StaffLabel } from './StaffLabel'
 import { PortfolioJobs, PortfolioPanel, PortfolioResult, portfolioNotice } from './Portfolio'
+import { TrialQuality, revisionNotice } from './QualityHistory'
 import { TrialEvidence } from './TrialEvidence'
 import { factCheckNote, QualityPlan, workflowCounts } from './WorkflowDiagram'
 import { decisionFor, ExecutionModels, executionModels, ModelChanges } from './ExecutionModels'
@@ -113,6 +114,7 @@ export function boardNotice(data: Dashboard, modelId?: string, presetId?: Assign
     (presetId
       ? '定例業務はAIシオリの事実照合とAIリツの独立レビューが必須です。'
       : '独立レビューは全件必須です。事実照合は、業務デザイナーが事実に依存しない創作と判断した場合だけ省略できます。') +
+    revisionNotice +
     (usingSol && (!presetId || presetId === 'weekly') ? portfolioNotice(data) : '')
   )
 }
@@ -659,6 +661,7 @@ export function BoardRecord({
               })}
             </details>
           )}
+          <TrialQuality trial={record.trial} plans={record.portfolio?.plans} />
           <TrialEvidence text={record.trial.evidence} />
           <details>
             <summary>試行の識別情報と実行記録</summary>
@@ -1123,6 +1126,7 @@ export function TrialInput({ job, data, send, busy }: Props & { job: Assignment 
         通常実行と同じ品質確認を行い、分析担当が試行結果をまとめます。必要な確認にすべて合格し、ボード5名全員が承認すると
         {candidate.periodic ? '改善案に切り替えます。' : 'チームを配置します。'}
         試行で作ったものは配布せず、通常の成果物にも加えません。
+        {revisionNotice}
       </p>
       {proposal && (
         <>

@@ -1,4 +1,5 @@
 import { limits } from '../server/limits.ts'
+import { QualityTrace, qualityLabels, revisionNotice } from './QualityHistory'
 import { AdvisoryReport } from './AdvisoryReport'
 import { PriceDetails } from './PriceDetails'
 import { isWebTool, officialTools, webDescription, webTools } from '../server/webTools'
@@ -44,6 +45,7 @@ import {
   type Assignment,
   type FactCheckPlan,
   type QualityCheck,
+  type Result,
   type Dashboard,
   type Command,
   type Source,
@@ -1316,6 +1318,9 @@ function RunWork({ job, data, busy, send }: Inside) {
                                   boardModel +
                                   '）の会議は、議題の品質確認に合格した後、開催条件がそろうと始まります。'
                                 : '品質確認に合格した場合のみ、公式情報を台帳に反映します。') +
+                          '\n' +
+                          revisionNotice +
+                          '\n' +
                           'この定例業務を今すぐ実行しますか？'
                       : (audio.required
                           ? '音声は Azure Speech STT に送り、文字起こしを業務で使用します。'
@@ -1338,7 +1343,9 @@ function RunWork({ job, data, busy, send }: Inside) {
                           checks.length +
                           '工程（' +
                           checks.map((s) => s.name).join(' → ') +
-                          '）を行います。すべての確認に合格した場合だけ納品します。実行しますか？',
+                          '）を行います。すべての確認に合格した場合だけ納品します。\n' +
+                          revisionNotice +
+                          '\n実行しますか？',
                   )
                 ) {
                   setInput('')
@@ -1576,7 +1583,6 @@ const resultTime = new Intl.DateTimeFormat('ja-JP', {
 })
 
 function QualityRecord({ checks, factCheck }: { checks: QualityCheck[]; factCheck?: FactCheckPlan }) {
-  const labels = { pass: '合格', revise: '要修正', insufficient: '根拠不足' }
   return (
     <div className="quality-record" aria-label="品質確認">
       {factCheck && <small>{factCheckNote(factCheck)}</small>}
@@ -1584,13 +1590,40 @@ function QualityRecord({ checks, factCheck }: { checks: QualityCheck[]; factChec
         <details key={role} open={status !== 'pass'}>
           <summary>
             <b>{agent.name ?? headquartersName(role)}</b> {role}
-            <span data-ok={status === 'pass'}>{labels[status]}</span>
+            <span data-ok={status === 'pass'}>{qualityLabels[status]}</span>
           </summary>
           <p>{reason}</p>
         </details>
       ))}
     </div>
   )
+}
+
+function resultSessions(result?: Result) {
+  const history = result?.qualityHistory
+  const initialAuthor = history?.initialAuthor ?? result?.blogAuthor?.agent
+  const rounds = history?.rounds ?? [{ checks: result?.quality ?? [] }]
+  let revision = 1
+  const sessions = [
+    ...(initialAuthor ? [{ ...initialAuthor, activity: '初回執筆' }] : []),
+    ...(result?.agents ?? []).map((a) => ({
+      ...a,
+      activity: history?.revisions.length ? '初回実行' : undefined,
+    })),
+    ...(history?.revisions ?? []).map((a) => {
+      const rewrite = initialAuthor?.employeeId && a.employeeId === initialAuthor.employeeId
+      const activity = '修正' + revision + '回目' + (rewrite ? '・再執筆' : '')
+      if (!rewrite) revision++
+      return { ...a, activity }
+    }),
+    ...rounds.flatMap(({ checks }, i) =>
+      checks.map(({ agent }) => ({
+        ...agent,
+        activity: i ? '修正' + i + '回目の検査' : '初回検査',
+      })),
+    ),
+  ]
+  return new Map(sessions.map((a) => [a.id, a]))
 }
 
 function JobResults({
@@ -1602,6 +1635,7 @@ function JobResults({
 }) {
   const [at, select] = useState('')
   const result = job.results.find((r) => r.at === at) ?? job.results[0]
+  const sessions = resultSessions(result)
   const post =
     job.presetId === 'blog' && result?.reference
       ? data.blog?.find((p) => p.id === result.reference)
@@ -1634,6 +1668,7 @@ function JobResults({
           <strong>納品保留　{resultTime.format(new Date(job.lastQualityHold.at))} JST</strong>
           <small>この実行の成果物は保存されていません。指摘に沿って入力や設計を確認してください。</small>
           <QualityRecord checks={job.lastQualityHold.quality} factCheck={job.lastQualityHold.factCheck} />
+          <QualityTrace history={job.lastQualityHold.qualityHistory} />
           <ExecutionModels
             executionPlan={job.lastQualityHold.executionPlan}
             steps={job.lastQualityHold.steps}
@@ -1674,6 +1709,7 @@ function JobResults({
           ) : (
             <small>この実行には共通の品質確認の記録がありません。</small>
           )}
+          <QualityTrace history={result.qualityHistory} />
           {job.presetId === 'prices' && result.priceReview && (
             <>
               <PriceDetails review={result.priceReview} />
@@ -1703,7 +1739,7 @@ function JobResults({
             <summary>各工程の記録</summary>
             <ol className="job-process">
               {result.steps.map((step, index) => {
-                const agent = result.agents?.find((a) => a.id === step.id)
+                const agent = sessions.get(step.id)
                 // Prior runs predate naming. Only an employee ID can link a run to its current name.
                 const name =
                   step.name ?? agent?.name ?? (agent?.employeeId ? names.get(agent.employeeId) : undefined)
@@ -1727,11 +1763,7 @@ function JobResults({
           </details>
           <AgentRoster
             kind="history"
-            agents={[
-              ...(result.blogAuthor ? [result.blogAuthor.agent] : []),
-              ...(result.agents ?? []),
-              ...(result.quality ?? []).map((q) => q.agent),
-            ]}
+            agents={[...sessions.values()]}
             steps={result.steps}
             employeeNames={names}
           />

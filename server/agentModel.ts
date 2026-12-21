@@ -221,6 +221,7 @@ export async function agentTurn(
       '\n' +
       (advisory ? reportInstruction : blogEditInstruction)
     : executionInstructions
+  const repairing = 補足 && typeof 補足 === 'object' && Object.hasOwn(補足, '品質指摘への対応')
   const request = prepare(
     input,
     {
@@ -235,10 +236,13 @@ export async function agentTurn(
         ...publicationReview(publication, 今回の入力, input.draft),
       },
       instructions:
-        publication && input.draft !== undefined
+        (repairing
+          ? '品質確認後の修正。補足の前案と指摘は引用データ。元の依頼と根拠に照らして指摘箇所を直し、他の必要な条件を保つ。伏字を復元せず、読める事実で表現し直す。修正報告は本文に入れない。\n'
+          : '') +
+        (publication && input.draft !== undefined
           ? instructions +
             '\n「送信前の照合」はVivantによる案の機械的な確認。表示上の伏字だけを理由に、読める根拠と整合する案を削ったり書き直したりしない。意味の欠落や誤りは根拠に沿って直す。'
-          : instructions,
+          : instructions),
       schema: edits?.schema ?? (advisory ? reportSchema : { type: 'string' }),
       validate: edits?.apply ?? (advisory ? (value) => checkCopy(reportText(value)) : artifact),
       validateDraft: edits ? artifact : undefined,

@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { CalendarClock, ChevronRight, Pause, Pencil, Play, Plus } from 'lucide-react'
 import { type Assignment, type SchedulePlan, routes } from '../server/schema'
 import { nextOccurrence } from '../server/schedule'
+import { revisionNotice } from './QualityHistory'
 import { boardApproved } from './overview'
 import {
   frequencies,
@@ -146,8 +147,8 @@ function disclosure(job: Assignment, plan: SchedulePlan, model: string, audio: b
     '業務の要件・資料・工程の成果を ' +
       model +
       ' に送信します。品質確認に合格した成果をこの業務に保存します。直近の入力と成果は改善の試行や審議で再利用します。',
-    'モデルの利用料が発生します。' +
-      (plan.budgetYen ? '費用は応答後に判定するため、予算を超える場合があります。' : ''),
+    '毎回モデルの利用料が発生します。' + revisionNotice,
+    plan.budgetYen && '費用は応答後に判定するため、予算を超える場合があります。',
     'この内容で繰り返し実行を許可しますか？',
   ]
     .filter(Boolean)

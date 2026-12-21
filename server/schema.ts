@@ -267,21 +267,35 @@ export type BoardVote = {
   risk?: string
 }
 export type QualityCheck = {
+  correction?: 'draft' | 'clarify' | 'design'
   role: QualityRole
   status: 'pass' | 'revise' | 'insufficient'
   reason: string
   agent: AgentView
 }
+export type QualityRound = {
+  checks: QualityCheck[]
+  digest: string
+  change?: { role: string; summary: string; added: number; removed: number }
+}
+export type QualityHistory = {
+  initialAuthor?: AgentView
+  rounds: QualityRound[]
+  revisions: AgentView[]
+  stop: 'passed' | 'limit' | 'unchanged' | 'repeated' | 'input' | 'unavailable' | 'budget' | 'interrupted'
+}
 export type TrialReport = {
   executionPlan?: ExecutionPlan
   factCheck?: FactCheckPlan
   portfolioChecks?: {
+    qualityHistory?: QualityHistory
     id: string
     path?: number[]
     executionPlan?: ExecutionPlan
     factCheck?: FactCheckPlan
   }[]
   quality?: QualityCheck[]
+  qualityHistory?: QualityHistory
   id: string
   outputDigest?: string
   remedy?: 'none' | 'redesign' | 'input' | 'measurement'
@@ -344,6 +358,7 @@ export type Result = {
   executionPlan?: ExecutionPlan
   factCheck?: FactCheckPlan
   quality?: QualityCheck[]
+  qualityHistory?: QualityHistory
   at: string
   model: string
   steps: (Step & {
@@ -401,6 +416,7 @@ export type Assignment = {
   executionPlan?: ExecutionPlan
   factCheck?: FactCheckPlan
   lastQualityHold?: {
+    qualityHistory?: QualityHistory
     steps?: Pick<Step, 'role' | 'name'>[]
     executionPlan?: ExecutionPlan
     factCheck?: FactCheckPlan
