@@ -20,6 +20,7 @@ import type {
   ModelConnection,
   ModelGrant,
   ModelRole,
+  ResearchServices,
   RoleBindings,
   Setup,
 } from './schema.ts'
@@ -68,6 +69,9 @@ let config: Config = {}
 let setup: Setup | undefined
 export function setSetup(value?: Setup) {
   setup = value
+}
+export function hasSetup() {
+  return setup !== undefined
 }
 let roles: RoleBindings = {}
 const trialRoles = new AsyncLocalStorage<RoleBindings>()
@@ -128,6 +132,24 @@ export function modelPlugins(grants: ModelGrant[]) {
 }
 export function changeGrants(grants: ModelGrant[], command: PluginCommand) {
   return nextGrants(config, grants, command)
+}
+
+// A connection check only exercises the deployment already published by
+// the server's profile. No address or header comes from the check request.
+export async function profileForCheck(id: string, deployment: string, signal: AbortSignal) {
+  const model = plugins(config, []).find((p) => p.id === id)
+  if (!model?.operation || !model.managedURL || !model.deployments.includes(deployment)) throw Error()
+  const op = model.operation
+  const speech = op === 'tts' || op === 'stt'
+  const kind = speech ? 'speech' : op === 'voice' || op === 'decision' ? op : 'text'
+  const target = kind === 'voice' ? config.voice : kind === 'decision' ? config.decision : config.text
+  if (!target || !('resource' in target)) throw Error()
+  const key = await azureCredential(kind, target, signal)
+  const headers: Record<string, string> =
+    target.keyResourceGroup && kind !== 'voice'
+      ? { [speech ? 'Ocp-Apim-Subscription-Key' : 'api-key']: key }
+      : { Authorization: 'Bearer ' + key }
+  return { url: model.managedURL, model: deployment, headers }
 }
 
 let localKey: string | undefined
@@ -405,7 +427,8 @@ function approvedAdvisor(model: AdvisorModel) {
     const entry = target && definitions.find((d) => d.id === target)
     return entry ? { deployment: entry.id, name: entry.name } : undefined
   }
-  const pinned = model === 'sol' && setup?.completedAt ? setup.board : undefined
+  // Research begins after the selection is saved, before routine work starts.
+  const pinned = model === 'sol' ? setup?.board : undefined
   if (pinned)
     return advisorCatalog[model].find((m) => m.deployment === pinned && advisorAvailable(model, pinned))
   return (
@@ -544,12 +567,23 @@ export async function withTrialRole<T>(role: ModelRole, id: string, run: () => P
   check(binding && roleCandidates(role).includes(id))
   return trialRoles.run({ ...trialRoles.getStore(), [role]: { model: id, binding } }, run)
 }
+// Include only active, verified grants. Pin the routes shown when the user
+// starts research so a later edit cannot redirect a PDF or text sample.
+export function researchServices(): ResearchServices {
+  const documents = connectionDigest(serviceOperations.read.id)
+  const language = connectionDigest(serviceOperations.language.id)
+  return { ...(documents && { documents }), ...(language && { language }) }
+}
+
 export function setupOptions() {
+  const research = companyResearchTarget()
   return {
+    researchServices: researchServices(),
     text: roleModel('text') ?? textId,
     voice: roleModel('voice') ?? liveId,
     activeExecution: roleModel('execution'),
     activeBoard: roleModel('board'),
+    ...(research && { researchModel: { id: research.id, name: research.name, effort: 'high' as const } }),
     boardCandidates: advisorCatalog.sol.map((m) => m.deployment),
     ...operationalModels(),
     automatic: executionEnabled() && newExecutionCandidates().length > 0,
@@ -601,6 +635,26 @@ export function presetModel(): ExecutionChoice | undefined {
 
 export function advisorModels(): AdvisorModel[] {
   return advisors.filter(approvedAdvisor)
+}
+
+// Pin the consented destination for the duration of one company investigation.
+// This identity stays on the server and is never part of the public dashboard.
+export function companyResearchTarget() {
+  const selected = approvedAdvisor('sol')
+  if (!selected) return
+  const id = selected.deployment
+  const binding = actualBinding(id)
+  if (setup) {
+    if (!setup.board || !binding) return
+    // A reviewed replacement supersedes the original setup after activation.
+    if (setup.completedAt && bindingOf('board')) {
+      if (approvedRole('board') !== id) return
+    } else if (setup.board !== id || setup.bindings?.[id] !== binding) return
+  }
+  const profile = config.text
+  const identity =
+    binding ?? (profile && 'resource' in profile && !customRoute(id) ? profile.resource : undefined)
+  if (identity) return { id, name: selected.name, binding: identity }
 }
 
 export function boardRoute() {

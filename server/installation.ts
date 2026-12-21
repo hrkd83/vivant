@@ -14,6 +14,7 @@ import { textId, protectKey } from './pluginBindings.ts'
 import { designDigest, reviewInterval } from './boardPolicy.ts'
 import { currentCatalog, publishCatalog } from './modelRegistry.ts'
 import { fetchAzureServices } from './azureServiceCatalog.ts'
+import { serviceOperations } from './azureServices.ts'
 import { preparePreset } from './presetWork.ts'
 import { publishFeed } from './presets.ts'
 import { ensurePresetAssignments, presetSeats } from './presetAssignments.ts'
@@ -101,6 +102,10 @@ export async function savePlugin(db: DB, cmd: ModelCommand, requestId: string, s
       disable: 'モデルの利用を停止',
       remove: '接続定義の登録を解除',
     }
+    const subject =
+      cmd.target === serviceOperations.read.id
+        ? 'Azure Document Intelligence（Read・Layout・Invoice）'
+        : cmd.target
     return {
       state,
       ...(changed && { teamChanges: managed(state) }),
@@ -111,7 +116,7 @@ export async function savePlugin(db: DB, cmd: ModelCommand, requestId: string, s
         action: 'modelPlugin',
         target: cmd.target,
         actor: 'あなた',
-        label: cmd.target + ' の' + labels[cmd.operation],
+        label: subject + ' の' + labels[cmd.operation],
       },
     }
   })

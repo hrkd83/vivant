@@ -1,3 +1,4 @@
+import { gatewayTransport } from './gatewayTransport.ts'
 import { billingModel } from './pluginBindings.ts'
 import { captureUsage } from './usage.ts'
 import { limits } from './limits.ts'
@@ -39,7 +40,7 @@ function blocks(list: unknown, kind = 'text') {
     .map((b) => b.text)
     .join('\n')
 }
-function answer(format: Format, body: Record<string, unknown>): unknown {
+export function answer(format: Format, body: Record<string, unknown>): unknown {
   const { choices, output, content, steps, outputs } = body
   if (body.error || (body.status && body.status !== 'completed')) throw invalid()
   switch (format) {
@@ -158,7 +159,7 @@ export async function modelText(
       throw invalid()
   }
   return sendModel(url, headers, payload, key, options?.signal, (data) => {
-    captureUsage(billingModel(key,model), data.usage)
+    captureUsage(billingModel(key, model), data.usage)
     const text = answer(format, data)
     reasoning?.onUsage?.(data.usage)
     return text
@@ -213,6 +214,7 @@ async function sendModel(
       body: JSON.stringify(payload),
       signal,
       dispatcher: modelDispatcher,
+      ...gatewayTransport(url),
       redirect: 'error',
       credentials: 'omit',
     }

@@ -31,6 +31,8 @@ services:
       VIVANT_FOUNDRY_DIGEST: "${VIVANT_FOUNDRY_DIGEST:-}"
       # Optional operator-approved tools. Never forward arbitrary host credentials.
       VIVANT_ENDPOINTS:
+      VIVANT_MODEL_GATEWAY_ORIGIN:
+      VIVANT_APIM_KEY_MAIN:
       VIVANT_WEB_CONTACT:
       VIVANT_WEB_RENDERER_URL:
       VIVANT_WEB_RENDERER_KEY:

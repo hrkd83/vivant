@@ -1,3 +1,4 @@
+import { gatewayTransport } from './gatewayTransport.ts'
 import { captureUsage } from './usage.ts'
 import { decisionCredential, decisionEndpoint, roleModel } from './ai-config.ts'
 import { completeExecution } from './gateway.ts'
@@ -73,6 +74,7 @@ export async function chooseDecision<const Q extends Questions>(
   deadline.throwIfAborted()
   try {
     const response = await fetch(url, {
+      ...gatewayTransport(url),
       method: 'POST',
       headers: { ...headers, 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({ model, state, questions }),

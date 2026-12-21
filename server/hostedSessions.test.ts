@@ -221,6 +221,16 @@ test('Azureの社員対応情報と専用プロジェクトを固定し、ロー
     VIVANT_HAYATO_BINDING: JSON.stringify(spec),
   }
   assert.deepEqual(hostedTarget(env), { kind: 'azure', deployment: spec })
+  const gateway = {
+    ...env,
+    VIVANT_MODEL_PROFILE: undefined,
+    VIVANT_MODEL_GATEWAY_ORIGIN: 'https://models.example.org',
+  }
+  assert.deepEqual(hostedTarget(gateway), { kind: 'azure', deployment: spec })
+  assert.throws(() => hostedTarget({ ...gateway, VIVANT_MODEL_GATEWAY_ORIGIN: '' }))
+  assert.throws(() =>
+    hostedTarget({ ...gateway, VIVANT_MODEL_GATEWAY_ORIGIN: 'http://models.example.org' }),
+  )
   assert.throws(() => hostedTarget({ ...env, VIVANT_HOSTED_LOCAL: '1' }))
   assert.throws(() => hostedTarget({ ...env, VIVANT_HAYATO_BINDING: '' }))
   for (const extra of [

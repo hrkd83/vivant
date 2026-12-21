@@ -131,6 +131,7 @@ test('公式モデル3表に続いてサービスを取得し、サービスだ�
   assert.equal(second.data.servicesAsOf, '2020-05-06')
   assert.equal(second.data.serviceSource, source)
   assert.equal(second.evidence.サービス一覧, undefined)
-  assert.equal(second.evidence.サービス前回取得日, '2020-05-06')
+  assert.equal(second.evidence.サービス一覧の扱い, '前回一覧を維持')
+  assert.equal(second.evidence.サービス前回取得日, undefined)
   assert.match(second.data.servicesWarning!, /見送り/)
 })

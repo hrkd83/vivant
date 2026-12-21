@@ -1,8 +1,9 @@
+import { gatewayTransport } from './gatewayTransport.ts'
 import { serviceOperations, savedService } from './azureServices.ts'
 import { crc32 } from 'node:zlib'
 import { assetCredential, modelCatalog, speechConfigured } from './ai-config.ts'
 import type { WorkAsset, WorkTool } from './schema.ts'
-import { synthesizeJapanese, transcribeJapanese } from './speech.ts'
+import { synthesizeJapanese, transcribeJapanese, wavDuration } from './speech.ts'
 import { captureUsage } from './usage.ts'
 
 type Reference = { source: string; text: string }
@@ -58,6 +59,7 @@ async function requestAsset(
   const credential = await assetCredential(model, kind, signal)
   signal.throwIfAborted()
   const response = await fetch(credential.url, {
+    ...gatewayTransport(credential.url),
     method: 'POST',
     headers: { ...credential.headers, 'Content-Type': 'application/json' },
     signal,
@@ -85,7 +87,7 @@ function decodeBase64(value: unknown) {
   return bytes
 }
 
-function checkOpus(audio: Buffer) {
+export function checkOpus(audio: Buffer) {
   const invalid = () => Error('Ogg Opusの音声形式を確認できません。')
   if (!audio.length) throw invalid()
   let offset = 0
@@ -111,7 +113,7 @@ function checkOpus(audio: Buffer) {
   }
 }
 
-function checkPng(png: Buffer) {
+export function checkPng(png: Buffer) {
   const invalid = () => Error('生成したPNG画像の形式を確認できません。')
   if (png.toString('hex', 0, 8) !== '89504e470d0a1a0a') throw invalid()
   let data = false
@@ -133,7 +135,7 @@ function checkPng(png: Buffer) {
   throw invalid()
 }
 
-function unitVectors(rows: unknown[], count: number, dimensions?: number) {
+export function unitVectors(rows: unknown[], count: number, dimensions?: number) {
   const invalid = () => Error('埋め込みベクトルの件数、順序または値を確認できません。')
   if (rows.length !== count) throw invalid()
   const results: number[][] = []
@@ -240,9 +242,9 @@ export async function prepareWork(
   checkTools(tools, signal)
   let transcript: string | undefined
   if (tools.some((t) => t.kind === 'stt')) {
-    if (!input.audio) throw Error('文字起こしにはOgg Opusの音声入力が必要です。')
+    if (!input.audio) throw Error('文字起こしには音声入力が必要です。')
     const audio = decodeBase64(input.audio)
-    checkOpus(audio)
+    if (!wavDuration(audio)) checkOpus(audio)
     transcript = await transcribeJapanese(audio, signal)
     signal.throwIfAborted()
   }
@@ -282,8 +284,9 @@ export async function produceWork(
     if (kind === 'tts') {
       const audio = await synthesizeJapanese(output, signal)
       signal.throwIfAborted()
-      checkOpus(audio)
-      assets.push({ kind, model, mime: 'audio/ogg', base64: audio.toString('base64') })
+      const mime = wavDuration(audio) ? 'audio/wav' : 'audio/ogg'
+      if (mime === 'audio/ogg') checkOpus(audio)
+      assets.push({ kind, model, mime, base64: audio.toString('base64') })
     }
   }
   signal.throwIfAborted()

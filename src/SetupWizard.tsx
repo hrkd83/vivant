@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { Fragment, useRef, useState } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
@@ -20,7 +20,8 @@ import {
   TextSearch,
 } from 'lucide-react'
 import type { Dashboard, ModelPlugin } from '../server/schema'
-import { serviceOperations } from '../server/azureServices'
+import { documentModels, serviceOperations } from '../server/azureServices'
+import { isGatewayRoute } from '../server/pluginRoute'
 import { serviceOf } from './connectionCategories'
 import { HayatoPortrait } from './Hayato'
 import { Source } from './ModelFacts'
@@ -31,7 +32,7 @@ import './SetupWizard.css'
 const steps = [
   ['モデル台帳', '台帳', '公式のモデル情報を取得', Database],
   ['AIハヤト', '連絡官', 'AIハヤトとの会話', MessageSquare],
-  ['運用モデル', 'モデル', '定例業務と審議のモデル', SlidersHorizontal],
+  ['運用モデル', 'モデル', '業務に使うモデルとサービス', SlidersHorizontal],
   ['企業の原則', '原則', '経営ボードの判断基準', Compass],
   ['最終確認', '確認', '自動運用の開始前に', ShieldCheck],
 ] as const
@@ -116,35 +117,59 @@ function Catalog({ data, send, busy }: Props) {
   )
 }
 
-function DocumentServices({ data, configure }: { data: Dashboard; configure?: Configure }) {
-  const options = [
-    [serviceOperations.read.id, 'Azure Document Intelligence', 'スキャンPDFの文字を読み取る', ScanText],
-    [serviceOperations.language.id, 'Azure Language', '長い資料から重要な語句を探す', TextSearch],
-  ] as const
+const analysisServices = [
+  {
+    id: serviceOperations.read.id,
+    name: 'Azure Document Intelligence',
+    features: documentModels.map((model) => model[0].toUpperCase() + model.slice(1)).join('・'),
+    guidance:
+      '企業調査では、読み取りにくいPDFの文字認識にRead、表や段組みの解析にLayoutを自動で使います。請求書用のInvoiceも同じ接続で登録します。',
+    action: '3モデルを一括登録し、利用を許可するとすべて有効になります。',
+    Icon: ScanText,
+  },
+  {
+    id: serviceOperations.language.id,
+    name: 'Azure Language',
+    features: '重要語句の抽出',
+    guidance:
+      '企業調査で長い資料が見つかったときに重要な語句を自動で抽出し、経営ボードのモデルに渡す箇所を選びます。',
+    action: '利用を許可すると重要語句の抽出が有効になります。',
+    Icon: TextSearch,
+  },
+] as const
+
+function AnalysisServices({ data, configure }: { data: Dashboard; configure?: Configure }) {
   return (
-    <section className="setup-purpose" aria-label="企業資料の読み取り">
-      <h3>資料の読み取りを補助するサービス（任意）</h3>
-      <p>
-        通常のWebページと文字を含むPDFは、設定済みのテキストモデルで整理できます。追加サービスは有効化したあと、取り込みごとに利用を選べます。
-      </p>
-      <div className="setup-models" style={{ marginTop: 12 }}>
-        {options.map(([id, name, purpose, Icon]) => {
-          const plugin = data.modelPlugins?.find((p) => p.id === id)
-          return (
-            <div className="setup-model" key={id}>
-              <Icon aria-hidden />
-              <div>
-                <small>{purpose}</small>
-                <b>{plugin?.name ?? name}</b>
-                {plugin?.reason && <small className="setup-warning">{plugin.reason}</small>}
-                {!plugin && <small>モデル台帳の更新後に設定できます。</small>}
-              </div>
-              {plugin && <Connection plugin={plugin} configure={configure} />}
+    <>
+      {analysisServices.map(({ id, name, guidance, features, action, Icon }) => {
+        const plugin = data.modelPlugins?.find((m) => m.id === id)
+        const title = plugin?.name ?? name
+        return (
+          <section className="setup-service" key={id} aria-label={title}>
+            <div className="setup-purpose-title">
+              <h3>
+                <Icon aria-hidden />
+                {title}
+              </h3>
+              <span>任意</span>
             </div>
-          )
-        })}
-      </div>
-    </section>
+            <p>{guidance}</p>
+            <div className="setup-purpose-details">
+              {plugin ? (
+                <>
+                  <small className={plugin.reason ? 'setup-warning' : ''}>
+                    {plugin.reason ?? (enabled(plugin) ? features : action)}
+                  </small>
+                  <Connection plugin={plugin} configure={configure} />
+                </>
+              ) : (
+                <small>モデル台帳の更新後に設定できます。</small>
+              )}
+            </div>
+          </section>
+        )
+      })}
+    </>
   )
 }
 
@@ -155,6 +180,13 @@ function Conversation({ data, configure }: { data: Dashboard; configure?: Config
       <p>
         短い相談や相づちには、応答の速い軽量モデルが向いています。音声では、話しながら聞けるリアルタイム音声モデルを使います。
       </p>
+      {configure && text?.apim && (
+        <small>
+          APIM を使う場合は、登録画面で「個別に入力」があれば選び、接続経路を「API
+          Management（APIM）」にします。
+          組織のゲートウェイURLと購読キーを設定し、リクエスト先を確認してから登録し、利用を許可してください。
+        </small>
+      )}
       <div className="setup-models">
         {(
           [
@@ -294,6 +326,13 @@ function Summary({ data, preview }: { data: Dashboard; preview?: Choices }) {
   const board = name(boardId) ?? (!preview ? data.boardRoute?.name : undefined)
   function warning(id?: string) {
     const plugin = data.modelPlugins?.find((m) => m.id === id)
+    if (plugin?.connection && isGatewayRoute(plugin.connection) && enabled(plugin))
+      return (
+        <>
+          <small>APIM 経由　{plugin.connection.endpoint}</small>
+          {!preview && <Retirement plugin={plugin} />}
+        </>
+      )
     if (!plugin || preview) return null
     return enabled(plugin) ? (
       <Retirement plugin={plugin} />
@@ -322,11 +361,23 @@ function Summary({ data, preview }: { data: Dashboard; preview?: Choices }) {
             : (name(data.organization?.model) ?? '未設定')}
         {warning(execution)}
       </dd>
-      <dt>経営ボードの審議</dt>
+      <dt>経営ボードの審議・企業調査</dt>
       <dd>
         {board ? board + ' · high' : '未設定'}
         {warning(boardId)}
       </dd>
+      {analysisServices.map(({ id, name, features }) => {
+        const plugin = data.modelPlugins?.find((m) => m.id === id)
+        return (
+          <Fragment key={id}>
+            <dt>{plugin?.name ?? name}</dt>
+            <dd>
+              {enabled(plugin) ? features + '（有効）' : plugin?.status === 'registered' ? '無効' : 'オフ'}
+              {(enabled(plugin) || plugin?.reason) && warning(id)}
+            </dd>
+          </Fragment>
+        )
+      })}
       <dt>企業の原則</dt>
       <dd>{narrative ? '第' + narrative.version + '版' : '未登録'}</dd>
     </dl>
@@ -529,7 +580,8 @@ export function SetupWizard(props: Props & { error?: string }) {
                   </p>
                 )}
                 <p>
-                  用途に合うモデルを選び、接続を有効にしてください。同じモデルを両方に使うこともできます。
+                  定例業務と経営ボードのモデルを選び、接続を有効にしてください。同じモデルを両方に使えます。
+                  任意のサービスは後から外部接続でも設定できます。
                 </p>
                 <Purpose
                   label="定例業務の実行モデル"
@@ -542,9 +594,9 @@ export function SetupWizard(props: Props & { error?: string }) {
                   configure={configure}
                 />
                 <Purpose
-                  label="経営ボードの審議モデル"
+                  label="経営ボードの審議・企業調査モデル"
                   effort="high"
-                  guidance="費用・品質・リスクを比較して承認を判断するため、複雑な条件を扱える高推論モデルを使います。"
+                  guidance="企業サイトの調査、手動で取り込んだ資料の整理、経営ボードの審議に使います。保存後は運用開始前でも企業調査ができます。"
                   plugins={models.filter((m) => data.setupOptions?.boardCandidates.includes(m.id))}
                   allowed={board}
                   selected={choices.board}
@@ -552,6 +604,25 @@ export function SetupWizard(props: Props & { error?: string }) {
                   choose={(id) => setDraft({ ...choices, board: id })}
                   configure={configure}
                 />
+                <AnalysisServices data={data} configure={configure} />
+                {!readOnly &&
+                  !!data.officialCatalog?.models.length &&
+                  (!data.officialCatalog.services?.length || data.officialCatalog.servicesWarning) && (
+                    <div>
+                      {data.officialCatalog.servicesWarning && (
+                        <small className="setup-warning">{data.officialCatalog.servicesWarning}</small>
+                      )}
+                      <button
+                        type="button"
+                        className="secondary"
+                        disabled={busy}
+                        onClick={() => void send({ action: 'refreshCatalog' }, true)}
+                      >
+                        <RefreshCw aria-hidden />
+                        サービス一覧を取得
+                      </button>
+                    </div>
+                  )}
                 <ReviewScope />
               </>
             )}
@@ -581,25 +652,6 @@ export function SetupWizard(props: Props & { error?: string }) {
                     )}
                   </div>
                 </div>
-                <DocumentServices data={data} configure={configure} />
-                {!readOnly &&
-                  !!data.officialCatalog?.models.length &&
-                  (!data.officialCatalog.services?.length || data.officialCatalog.servicesWarning) && (
-                    <div>
-                      {data.officialCatalog.servicesWarning && (
-                        <small className="setup-warning">{data.officialCatalog.servicesWarning}</small>
-                      )}
-                      <button
-                        type="button"
-                        className="secondary"
-                        disabled={busy}
-                        onClick={() => void send({ action: 'refreshCatalog' }, true)}
-                      >
-                        <RefreshCw aria-hidden />
-                        サービス一覧を取得
-                      </button>
-                    </div>
-                  )}
               </>
             )}
             {current === 4 && (

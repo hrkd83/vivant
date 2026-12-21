@@ -3,6 +3,10 @@ import { customCredential, connectionDigest } from './pluginBindings.ts'
 import { serviceOperations } from './azureServices.ts'
 import { captureUsage } from './usage.ts'
 import { limits } from './limits.ts'
+import { documentURL } from './pluginRoute.ts'
+import { gatewayTransport } from './gatewayTransport.ts'
+import { documentReceipt, gatewayDocumentResult } from './documentGateway.ts'
+import { layoutText } from './documentAnalysis.ts'
 
 async function json(response: Response) {
   if (
@@ -35,27 +39,104 @@ function authorize(id: string) {
 
 const options = { redirect: 'error', credentials: 'omit' } as const
 
+export function ocrText(content: string, pages: unknown) {
+  const fallback = content.replaceAll('\f', ' ').trim()
+  if (!Array.isArray(pages) || !pages.length || pages.length > limits.company.ocrPages) return fallback
+  const result: string[] = []
+  for (const page of pages) {
+    const index = page?.pageNumber
+    if (
+      !Number.isSafeInteger(index) ||
+      index <= result.length ||
+      index > limits.company.ocrPages ||
+      !Array.isArray(page?.lines)
+    )
+      return fallback
+    const lines: string[] = []
+    for (const line of page.lines) {
+      if (typeof line?.content !== 'string') return fallback
+      lines.push(line.content.replaceAll('\f', ' '))
+    }
+    result[index - 1] = lines.join('\n').trim()
+  }
+  const body = result.join('\f')
+  return body.trim() && body.length <= limits.company.pdfCharacters ? body : fallback
+}
+
+type Analysis = { model: 'read' | 'layout'; pages: string }
+const firstPages = '1-' + limits.company.ocrPages
+
+function documentText(result: unknown, plan: Analysis) {
+  const data = result as { modelId?: unknown; pages?: unknown; content?: unknown } | undefined
+  if (!data || (data.modelId !== undefined && data.modelId !== 'prebuilt-' + plan.model))
+    throw Error('文書解析のモデルを確認できません。')
+  const text = data.content
+  if (typeof text !== 'string' || !text.trim() || text.length > limits.company.pdfCharacters)
+    throw Error('文書解析で本文が見つかりませんでした。')
+  // Never attribute an excerpt from a selected page to page one on a malformed reply.
+  if (plan.pages !== firstPages) {
+    const selected = new Set(plan.pages.split(',').map(Number))
+    if (
+      !Array.isArray(data.pages) ||
+      !data.pages.length ||
+      data.pages.length > selected.size ||
+      data.pages.some(
+        (p, i, all) =>
+          !selected.has(p?.pageNumber) ||
+          (i > 0 && p.pageNumber <= all[i - 1].pageNumber) ||
+          !Array.isArray(p.lines) ||
+          p.lines.some((line: { content?: unknown }) => typeof line?.content !== 'string'),
+      )
+    )
+      throw Error('文書のページを確認できません。')
+  }
+  const body = ocrText(plan.pages === firstPages ? text : '', data.pages)
+  const content = plan.model === 'layout' ? layoutText(result, body) : body
+  if (!content.trim()) throw Error('文書のページを確認できません。')
+  return content
+}
+
 export function documentReader() {
   const id = serviceOperations.read.id
   const permitted = authorize(id)
   permitted()
-  return async (bytes: Buffer, owner: AbortSignal) => {
+  return async (
+    bytes: Buffer,
+    owner: AbortSignal,
+    plan: Analysis = { model: 'read', pages: firstPages },
+  ) => {
     const signal = AbortSignal.any([owner, AbortSignal.timeout(90_000)])
     permitted(signal)
     if (bytes.length > limits.company.pdfMiB * 1024 * 1024 || bytes.toString('ascii', 0, 5) !== '%PDF-')
       throw Error()
-    const { url, headers } = await customCredential(id, signal)
+    if (plan.model !== 'read' && plan.model !== 'layout') throw Error()
+    if (
+      plan.pages !== firstPages &&
+      (plan.pages.split(',').length > limits.company.ocrPages ||
+        plan.pages.split(',').some((n) => !/^[1-9]\d?$/.test(n) || Number(n) > limits.company.ocrPages))
+    )
+      throw Error()
+    const { url, headers, gateway } = await customCredential(id, signal)
     permitted(signal)
-    const endpoint = new URL(url)
-    endpoint.searchParams.set('pages', '1-' + limits.company.ocrPages)
+    const endpoint = new URL(documentURL(url, plan.model))
+    endpoint.searchParams.set('pages', plan.pages)
+    // The configured route determines the transport for both the start and the poll.
+    const transport = gatewayTransport(url)
+    const send: typeof fetch = (input, init) => fetch(input, { ...init, ...transport })
     // Never give the service a URL to resolve or fetch on our behalf.
-    let response = await fetch(endpoint.href, {
+    let response = await send(endpoint.href, {
       ...options,
       signal,
       method: 'POST',
       headers: { ...headers, 'Content-Type': 'application/json' },
       body: JSON.stringify({ base64Source: bytes.toString('base64') }),
     })
+    if (gateway) {
+      const receipt = await documentReceipt(endpoint, response)
+      captureUsage(id, undefined)
+      const result = await gatewayDocumentResult(receipt, headers, signal, send, () => permitted(signal))
+      return documentText(result, plan)
+    }
     await response.body?.cancel()
     if (response.status !== 202) throw Error('OCRの処理を開始できませんでした。')
     captureUsage(id, undefined)
@@ -83,16 +164,9 @@ export function documentReader() {
       response = await fetch(endpoint.href, { ...options, signal, headers })
       const data = await json(response)
       if (data?.status === 'running' || data?.status === 'notStarted') continue
-      const text = data?.analyzeResult?.content
-      if (
-        data?.status !== 'succeeded' ||
-        typeof text !== 'string' ||
-        !text.trim() ||
-        text.length > limits.company.pdfCharacters
-      )
-        throw Error('OCRで本文が見つかりませんでした。')
+      if (data?.status !== 'succeeded') throw Error('文書解析を完了できませんでした。')
       permitted(signal)
-      return text.trim()
+      return documentText(data.analyzeResult, plan)
     }
   }
 }

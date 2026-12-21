@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto'
+import { checkModelOperation } from './checkModelOperation.ts'
 import { aiCredential, boardRoute, presetModel, roleModel, withTrialRole } from './ai-config.ts'
 import { consultBoard, duties, runBoardAgent } from './boardAgent.ts'
 import { validDecisionReason } from './boardPolicy.ts'
@@ -6,78 +6,12 @@ import { chooseDecision } from './decision.ts'
 import { completeExecution, consultHayato, consultModel } from './gateway.ts'
 import { boardNames, type BoardRole } from './headquarters.ts'
 import { meterRate } from './modelRegistry.ts'
-import { hayatoVoice, type BoardPolicy, type ModelRole, type Session } from './schema.ts'
+import type { BoardPolicy, ModelRole, Session } from './schema.ts'
 import type { ResolveEmployee } from './agentTypes.ts'
-import { boundedJson, validSdp } from './voice.ts'
 
-// An isolated offer with no local candidates or private key. It cannot open
-// microphone media or take over a call. The provider must negotiate both
-// audio and the data channel using Hayato's configured voice.
 async function probeVoice(signal: AbortSignal) {
   const auth = await aiCredential('voice', signal)
-  const ice = [
-    'a=ice-ufrag:' + randomBytes(8).toString('hex'),
-    'a=ice-pwd:' + randomBytes(16).toString('hex'),
-    'a=fingerprint:sha-256 ' + randomBytes(32).toString('hex').match(/../g)!.join(':').toUpperCase(),
-    'a=setup:actpass',
-  ]
-  const sdp = [
-    'v=0',
-    'o=- ' + Date.now() + ' 2 IN IP4 0.0.0.0',
-    's=-',
-    't=0 0',
-    'a=group:BUNDLE 0 1',
-    'm=audio 9 UDP/TLS/RTP/SAVPF 111',
-    'c=IN IP4 0.0.0.0',
-    ...ice,
-    'a=mid:0',
-    'a=sendrecv',
-    'a=rtcp-mux',
-    'a=rtpmap:111 opus/48000/2',
-    'm=application 9 UDP/DTLS/SCTP webrtc-datachannel',
-    'c=IN IP4 0.0.0.0',
-    ...ice,
-    'a=mid:1',
-    'a=sctp-port:5000',
-    '',
-  ].join('\r\n')
-  const response = await fetch(auth.url, {
-    method: 'POST',
-    redirect: 'error',
-    credentials: 'omit',
-    signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
-    headers: { ...auth.headers, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      session: {
-        model: auth.model,
-        instructions: '接続確認のみ。音声を出力しない。',
-        audio: { output: { voice: hayatoVoice } },
-        delegation: { type: 'client' },
-      },
-      transport: { type: 'webrtc', sdp },
-    }),
-  })
-  if (
-    !response.ok ||
-    !response.body ||
-    !response.headers.get('content-type')?.startsWith('application/json')
-  ) {
-    await response.body?.cancel().catch(() => {})
-    throw Error()
-  }
-  const answer = await boundedJson(response.body, 256 * 1024)
-  const remote = answer?.transport?.sdp
-  if (
-    answer?.error ||
-    answer?.transport?.type !== 'webrtc' ||
-    !validSdp(remote) ||
-    remote === sdp ||
-    /^m=(audio|application) 0 /m.test(remote) ||
-    !/^a=rtpmap:\d+ opus\/48000/im.test(remote) ||
-    !/^a=sctp-port:\d+/m.test(remote) ||
-    (answer.session?.audio?.output?.voice && answer.session.audio.output.voice !== hayatoVoice)
-  )
-    throw Error()
+  await checkModelOperation('voice', auth, signal, fetch)
   return '音声を送らずWebRTCの音声・データチャネルの接続応答を確認。音質は未評価。'
 }
 

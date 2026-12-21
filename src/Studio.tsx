@@ -430,6 +430,12 @@ function ConnectionTable({
                 {!facts?.plugin && deployment && deployment !== name && (
                   <small title={models ? '配備名' : '取得元'}>{deployment}</small>
                 )}
+                {facts?.plugin?.documentModels && (
+                  <small>
+                    登録モデル　
+                    {facts.plugin.documentModels.map((id) => id[0].toUpperCase() + id.slice(1)).join('・')}
+                  </small>
+                )}
                 {facts && index && <ModelDetails name={name} facts={facts} index={index} />}
               </th>
               <td data-label="カテゴリ">
@@ -1179,7 +1185,7 @@ function Design({ job, data, busy, send, onDirty }: Inside & { onDirty: (dirty: 
 }
 function RunWork({ job, data, busy, send }: Inside) {
   const [input, setInput] = useState('')
-  const audio = useWorkAudio(job.executionPlan)
+  const audio = useWorkAudio(job.executionPlan, data.modelPlugins)
   const manual = !job.presetId && job.sources.some((s) => s.route === 'manual')
   const confirmed = boardApproved(job)
   const latestPost = job.presetId === 'blog' ? data.blog?.[0] : undefined

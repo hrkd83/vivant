@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util'
 import { azureNames } from './azureNames.ts'
+import { gatewayOrigin } from './modelGateway.ts'
 import { hostedChannel } from './hostedChannel.ts'
 import { agentNameFor, sameBinding, type EmployeeBinding } from './agentTypes.ts'
 import { hayatoInstructions } from './hayato.ts'
@@ -50,7 +51,11 @@ export function hostedTarget(env: NodeJS.ProcessEnv = process.env): Target | und
     check(!env.VIVANT_MODEL_PROFILE && !extra)
     return
   }
-  check(env.VIVANT_RUNTIME === 'azure' && env.VIVANT_MODEL_PROFILE && raw.length <= 2048)
+  check(
+    env.VIVANT_RUNTIME === 'azure' &&
+      (env.VIVANT_MODEL_PROFILE || gatewayOrigin(env)) &&
+      raw.length <= 2048,
+  )
   const d = deployment(JSON.parse(raw), env)
   if (!extra) return { kind: 'azure', deployment: d }
   check(extra.length <= 8192)

@@ -69,8 +69,20 @@ export type BoardPolicy = {
   at: string
 }
 export type ExecutionEffort = 'low' | 'medium' | 'high'
-export type ModelRoute = { endpoint: string; deployment: string; auth: 'entra' | 'key'; keyEnv?: string }
+export type ResearchServices = { documents?: string; language?: string }
+export type ModelRoute = {
+  endpoint: string
+  deployment: string
+  auth: 'entra' | 'key'
+  keyEnv?: string
+  gateway?: true
+}
 export type ModelPlugin = {
+  documentModels?: import('./pluginRoute.ts').DocumentModel[]
+  apim?: boolean
+  operation?: import('./pluginRoute.ts').PluginOperation
+  managedURL?: string
+  gateway?: string
   service?: string
   reasoningProfile?: 'fast' | 'general' | 'analytical' | 'deep'
   retirement?: string
@@ -90,6 +102,7 @@ export type ModelPlugin = {
   usage?: string
 }
 export type ModelGrant = {
+  documentModels?: import('./pluginRoute.ts').DocumentModel[]
   connection?: ModelRoute
   id: string
   deployment?: string
@@ -113,7 +126,7 @@ export type WorkTool = { kind: 'embedding' | 'image' | 'tts' | 'stt'; model: str
 export type WorkAsset = {
   kind: 'image' | 'tts'
   model: string
-  mime: 'image/png' | 'audio/ogg'
+  mime: 'image/png' | 'audio/ogg' | 'audio/wav'
   base64: string
 }
 export type WorkBranch = { label: string; next: number | 'end' | 'hold'; maxRepeats?: number }
@@ -518,6 +531,8 @@ export type CostSummary = {
 export type Dashboard = LedgerRecord<Session> & {
   modelLifecycle?: { notices: ModelNotice[]; reviews: ModelReview[] }
   setupOptions?: {
+    researchModel?: { id: string; name: string; effort: 'high' }
+    researchServices?: ResearchServices
     activeBoard?: string
     activeExecution?: string
     text: string

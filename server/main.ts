@@ -1,4 +1,5 @@
 import { pluginVault } from './pluginSecrets.ts'
+import { checkModelConnection } from './modelConnectionCheck.ts'
 import { localPaths } from './localPaths.ts'
 import { registerKeyStore } from './pluginBindings.ts'
 import { createPresets } from './presets.ts'
@@ -218,6 +219,7 @@ async function dashboard(record: LedgerRecord<Session>): Promise<Dashboard> {
     boardKnowledge: await db.boardKnowledge(),
   }
 }
+let checkingConnection = false
 const app = createServer(async (req, res) => {
   res.setHeader('Cache-Control', 'no-store')
   res.setHeader('Referrer-Policy', 'no-referrer')
@@ -248,6 +250,28 @@ const app = createServer(async (req, res) => {
     // using a retired workspace, even if the request version happens to match.
     if (req.headers['x-vivant-organization'] !== undefined)
       return json(404, { error: 'この接続先は廃止されました。作戦室を開き直してください。' })
+    if (req.method === 'POST' && path === '/api/model-connection/check') {
+      if (
+        !localOrigin(req.headers) ||
+        req.headers['x-vivant'] !== 'local' ||
+        req.headers['x-vivant-external'] !== 'confirmed' ||
+        req.headers['content-type']?.split(';')[0].trim() !== 'application/json'
+      )
+        return json(403, { ok: false, message: '接続定義の画面で送信先を確認してください。' })
+      if (checkingConnection) return json(409, { ok: false, message: 'ほかの接続を確認中です。' })
+      checkingConnection = true
+      const lifetime = new AbortController()
+      res.once('close', () => lifetime.abort())
+      try {
+        const input = await readBody(req, 8192)
+        const grants = (await db.read())?.state.modelGrants ?? []
+        const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(90_000)])
+        const result = await checkModelConnection(input, grants, signal)
+        return json(result.ok ? 200 : 422, result)
+      } finally {
+        checkingConnection = false
+      }
+    }
     if (!azure && req.method === 'GET' && (path === '/experiment/' || path === '/experiment')) {
       res.writeHead(410, { 'Content-Type': 'text/html; charset=utf-8' })
       return res.end(

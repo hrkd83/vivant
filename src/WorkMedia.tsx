@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { Download, FileAudio, ShieldAlert } from 'lucide-react'
 import { limits } from '../server/limits'
-import type { ExecutionPlan, Result, WorkAsset } from '../server/schema'
+import { isGatewayRoute } from '../server/pluginRoute'
+import type { ExecutionPlan, ModelPlugin, Result, WorkAsset } from '../server/schema'
 import { toolName } from './ExecutionModels'
 import './WorkMedia.css'
 
-export function useWorkAudio(plan?: ExecutionPlan) {
+export function useWorkAudio(plan?: ExecutionPlan, plugins?: ModelPlugin[]) {
   const required = !!plan?.steps.some((s) => s.tools?.some((tool) => tool.kind === 'stt'))
+  const stt = plugins?.find((p) => p.id === 'speech:stt')
+  const wav = !!stt?.connection && isGatewayRoute(stt.connection)
+  const format = wav ? 'WAV（16 kHz・16 bit PCM・モノラル）' : 'Ogg Opus'
   const [file, choose] = useState<File>()
   const [ready, setReady] = useState<{ file: File; audio?: string; error?: string }>()
   const input = useRef<HTMLInputElement>(null)
@@ -33,15 +37,18 @@ export function useWorkAudio(plan?: ExecutionPlan) {
       const audio = String(reader.result).split(',')[1] ?? ''
       // The Opus identification packet starts immediately after the Ogg segment table.
       const header = atob(audio.slice(0, 400))
-      if (!header.startsWith('OggS') || !header.startsWith('OpusHead', 27 + header.charCodeAt(26))) {
-        setReady({ file, error: 'Ogg Opus 形式の音声を選んでください。' })
+      const valid = wav
+        ? header.startsWith('RIFF') && header.startsWith('WAVE', 8)
+        : header.startsWith('OggS') && header.startsWith('OpusHead', 27 + header.charCodeAt(26))
+      if (!valid) {
+        setReady({ file, error: format + ' 形式の音声を選んでください。' })
         return
       }
       setReady({ file, audio })
     }
     reader.readAsDataURL(file)
     return () => reader.abort()
-  }, [file, required])
+  }, [file, required, wav, format])
   return {
     required,
     clear,
@@ -55,12 +62,14 @@ export function useWorkAudio(plan?: ExecutionPlan) {
               <FileAudio aria-hidden />
               音声ファイル（必須）
             </span>
-            <small>Ogg Opus 形式・最大 {limits.materials.fileMiB} MiB</small>
+            <small>
+              {format} 形式・最大 {limits.materials.fileMiB} MiB
+            </small>
             <input
               ref={input}
               type="file"
               required
-              accept=".ogg,.opus,.oga,audio/ogg"
+              accept={wav ? '.wav,audio/wav' : '.ogg,.opus,.oga,audio/ogg'}
               disabled={busy}
               onChange={(event) => {
                 setReady(undefined)
@@ -109,29 +118,32 @@ export function MediaReview({ plan }: { plan?: ExecutionPlan }) {
 function AssetPreview({ asset, title, filename }: { asset: WorkAsset; title: string; filename: string }) {
   const [url, setUrl] = useState<string>()
   const image = asset.kind === 'image'
+  const wav = !image && asset.mime === 'audio/wav'
   useEffect(() => {
     try {
       const raw = atob(asset.base64)
       const bytes = new Uint8Array(raw.length)
       for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i)
-      const url = URL.createObjectURL(new Blob([bytes], { type: image ? 'image/png' : 'audio/ogg' }))
+      const url = URL.createObjectURL(
+        new Blob([bytes], { type: image ? 'image/png' : wav ? 'audio/wav' : 'audio/ogg' }),
+      )
       setUrl(url)
       return () => URL.revokeObjectURL(url)
     } catch {
       setUrl('')
     }
-  }, [asset.base64, image])
+  }, [asset.base64, image, wav])
   return (
     <figure className="work-preview">
       <figcaption>
         <span>
           {title}
           <small>
-            {toolName(asset.model)} · {image ? 'PNG' : 'Ogg'}
+            {toolName(asset.model)} · {image ? 'PNG' : wav ? 'WAV' : 'Ogg'}
           </small>
         </span>
         {url && (
-          <a className="link" href={url} download={filename + (image ? '.png' : '.ogg')}>
+          <a className="link" href={url} download={filename + (image ? '.png' : wav ? '.wav' : '.ogg')}>
             <Download aria-hidden />
             {image ? '画像' : '音声'}を保存
           </a>

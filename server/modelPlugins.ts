@@ -1,6 +1,21 @@
-import { serviceEntries, savedService, serviceOperations } from './azureServices.ts'
+import {
+  documentBundle,
+  serviceEntries,
+  savedService,
+  serviceOperations,
+  validDocumentBundle,
+} from './azureServices.ts'
 import { pluginRoute } from './pluginAuth.ts'
-import { decisionId, directKeys, pluginOperation, routeHash, validCustomVersion } from './pluginBindings.ts'
+import {
+  decisionId,
+  directKeys,
+  pluginOperation,
+  routeHash,
+  validCustomVersion,
+  verifiedConnection,
+} from './pluginBindings.ts'
+import { gatewayFor, supportsGateway } from './modelGateway.ts'
+import { requestURL } from './pluginRoute.ts'
 import { createHash } from 'node:crypto'
 import type { Command, ModelGrant, ModelPlugin, OfficialCatalog } from './schema.ts'
 import { availableForUse, currentCatalog, forNewPlan, retirement } from './modelRegistry.ts'
@@ -20,12 +35,12 @@ type Profile = {
 // The shared profile and explicit per-model connections are independent.
 // Discovery never grants access to the shared Foundry credentials.
 function routes(config: Profile) {
-  const map = new Map<string, { deployment: string; binding: string }>()
+  const map = new Map<string, { deployment: string; binding: string; resource: string }>()
   function add(id: string, resource: string, deployment: string) {
     const binding = createHash('sha256')
       .update(JSON.stringify([id, resource, deployment]))
       .digest('hex')
-    map.set(id, { deployment, binding })
+    map.set(id, { deployment, binding, resource })
   }
   const { text, voice } = config
   if (text && 'resource' in text) {
@@ -104,6 +119,7 @@ export function plugins(
       !validCustomVersion(id) || (!grant?.connection && !!expires && Date.parse(expires) <= Date.now())
     if ((expired || (liveService && liveService.state !== 'available')) && !grant) return
     const known = def || voice || versioned || route
+    const validBundle = !grant || validDocumentBundle(grant)
     const reason = expired
       ? 'この版は廃止済みです。'
       : service
@@ -120,11 +136,14 @@ export function plugins(
             ? 'このモデルの実行方式にはまだ対応していません。'
             : undefined
     const usable = route && !expired && availableForUse(id, route.deployment)
+    const operation = pluginOperation(id)
+    const gateway = gatewayFor(operation, id)
     return {
       id,
       name: def?.name ?? versioned?.name ?? service?.name ?? id,
       kind: def?.kind ?? versioned?.kind ?? service?.kind ?? (voice ? 'voice' : 'other'),
       ...(service && { service: service.service }),
+      ...(grant?.connection && validBundle && documentBundle(id)),
       reasoningProfile: def?.reasoningProfile,
       ...(expires && { retirement: expires, retiringSoon: !forNewPlan(id) }),
       purpose:
@@ -134,15 +153,22 @@ export function plugins(
         (voice ? 'リアルタイム音声会話' : (m?.purpose ?? '未確認')),
       deployments: usable ? [route.deployment] : [],
       connection: grant?.connection,
-      configurable: !!pluginOperation(id),
+      configurable: !!operation,
+      ...(operation && { operation }),
+      ...(operation &&
+        usable && { managedURL: requestURL('https://' + route.resource + '.openai.azure.com', operation) }),
+      ...(supportsGateway(operation, id) && { apim: true }),
+      ...(gateway && { gateway }),
       managed: !!grant && !grant.connection,
       directKey: directKeys(),
       deployment: grant?.deployment,
       status: grant?.enabled ? 'enabled' : grant ? 'registered' : 'candidate',
-      reason:
-        grant?.enabled &&
-        !grant.connection &&
-        (!usable || route.binding !== grant.binding || route.deployment !== grant.deployment)
+      reason: !validBundle
+        ? '登録モデルを確認できません。接続を解除して再登録してください。'
+        : grant?.enabled &&
+            (grant.connection
+              ? !verifiedConnection(id, grant.connection)
+              : !usable || route.binding !== grant.binding || route.deployment !== grant.deployment)
           ? '利用許可の対象だった配備を確認できません。無効化して接続を確認してください。'
           : reason,
     }
@@ -173,6 +199,7 @@ export function nextGrants(config: Profile, grants: ModelGrant[], cmd: PluginCom
   )
     return
   const next = grants.filter((g) => g !== prior)
+  const bundle = documentBundle(plugin.id)
   if (cmd.connection !== undefined || cmd.apiKey !== undefined) {
     if (
       !plugin.configurable ||
@@ -185,10 +212,13 @@ export function nextGrants(config: Profile, grants: ModelGrant[], cmd: PluginCom
     const operation = pluginOperation(plugin.id)
     if (!operation) return
     try {
-      const connection = pluginRoute(cmd.connection, operation)
+      const connection = pluginRoute(cmd.connection, operation, plugin.id)
       const direct = connection.auth === 'key' && !connection.keyEnv
       if (direct !== (cmd.apiKey !== undefined) || (direct && !directKeys())) return
-      return [...next, { id: plugin.id, connection, deployment: connection.deployment, enabled: false }]
+      return [
+        ...next,
+        { id: plugin.id, connection, deployment: connection.deployment, enabled: false, ...bundle },
+      ]
     } catch {
       return
     }
@@ -198,7 +228,13 @@ export function nextGrants(config: Profile, grants: ModelGrant[], cmd: PluginCom
     return prior?.enabled && cmd.deployment === undefined
       ? [
           ...next,
-          { id: prior.id, connection: prior.connection, deployment: prior.deployment, enabled: false },
+          {
+            id: prior.id,
+            connection: prior.connection,
+            deployment: prior.deployment,
+            enabled: false,
+            ...bundle,
+          },
         ]
       : undefined
   if (op === 'enable' && prior?.connection) {
@@ -206,14 +242,17 @@ export function nextGrants(config: Profile, grants: ModelGrant[], cmd: PluginCom
     if (
       prior.enabled ||
       plugin.reason ||
+      !verifiedConnection(prior.id, c) ||
       (cmd.deployment !== undefined && cmd.deployment !== c.deployment) ||
       (c.keyEnv && !process.env[c.keyEnv]) ||
       (c.auth === 'key' && !c.keyEnv && !directKeys()) ||
       next.some((g) => g.enabled && g.connection?.endpoint === c.endpoint && g.deployment === c.deployment)
     )
       return
-    return [...next, { ...prior, binding: routeHash(prior.id, c), enabled: true }]
+    return [...next, { ...prior, ...bundle, binding: routeHash(prior.id, c), enabled: true }]
   }
+  // Document Intelligence always needs one explicit connection for the whole set.
+  if (bundle.documentModels) return
   if (plugin.reason || (cmd.deployment !== undefined && !plugin.deployments.includes(cmd.deployment)))
     return
   if (

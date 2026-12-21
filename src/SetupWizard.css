@@ -242,8 +242,23 @@ main:has(.setup-wizard) {
   color: #ffd299;
   display: block;
 }
-.setup-purpose {
+.setup-purpose,
+.setup-service {
   min-width: 0;
+}
+.setup-service {
+  padding: 14px 16px;
+  border: 1px solid #263957;
+  border-radius: 12px;
+  background: #0c1628;
+}
+.setup-service h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.setup-service h3 svg {
+  color: #9acaff;
 }
 .setup-purpose-title {
   display: flex;
@@ -252,7 +267,8 @@ main:has(.setup-wizard) {
   flex-wrap: wrap;
   gap: 5px 12px;
 }
-.setup-purpose-title > label {
+.setup-purpose-title > label,
+.setup-purpose-title > h3 {
   color: var(--ink);
   font-size: 15px;
   font-weight: 650;
@@ -263,6 +279,7 @@ main:has(.setup-wizard) {
   color: #9acaff;
 }
 .setup-purpose > p,
+.setup-service > p,
 .setup-review p {
   margin-top: 6px;
   line-height: 1.7;

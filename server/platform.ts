@@ -82,6 +82,7 @@ import {
 import { minutes } from './boardMeeting.ts'
 import { makeNarrative } from './narrative.ts'
 import { checkedCitations } from './narrativeImport.ts'
+import { wavDuration } from './speech.ts'
 
 export class Invalid extends Error {}
 export function check(value: unknown, message: string): asserts value {
@@ -103,9 +104,9 @@ function validateMaterial(
     check(
       data.length <= limits.materials.fileMiB * 1024 * 1024 &&
         data.toString('base64') === audio &&
-        data.subarray(0, 4).toString() === 'OggS' &&
-        data.subarray(0, 256).includes('OpusHead'),
-      'Ogg Opus形式の音声を選んでください。',
+        (wavDuration(data) ||
+          (data.subarray(0, 4).toString() === 'OggS' && data.subarray(0, 256).includes('OpusHead'))),
+      'WAV（16 kHz、16 bit、モノラルPCM）またはOgg Opus形式の音声を選んでください。',
     )
   } else check(audio === undefined, 'この案に音声の文字起こし工程はありません。')
   clean(text, undefined, needsAudio || !sources.some((s) => s.route === 'manual'))
