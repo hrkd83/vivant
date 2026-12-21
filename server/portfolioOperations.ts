@@ -355,6 +355,7 @@ export async function reviewPortfolioMeeting(
             quality: trial.quality,
             portfolioChecks: next.map(({ id, factCheck, executionPlan }) => ({
               id,
+              ...(trial.histories.has(id) && { qualityHistory: trial.histories.get(id) }),
               ...(trial.paths.has(id) && { path: trial.paths.get(id) }),
               ...(executionPlan && { executionPlan }),
               ...(factCheck && { factCheck }),

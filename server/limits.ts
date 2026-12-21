@@ -16,6 +16,7 @@ export const limits = {
   },
   // Initial design/trial plus up to two revisions before human escalation.
   reviewAttempts: 3,
+  qualityRevisions: 3,
   weeklyJobs: 8,
   // One set of ingestion budgets for the company's reference documents.
   materials: { files: 5, fileMiB: 8, expandedMiB: 32, characters: 40_000, citations: 12 },

@@ -14,6 +14,7 @@ import type { Props } from './Studio'
 import { BoardControls, BoardRecord, HumanDecision, TrialInput, mandates, minutesBefore } from './Board'
 import { boardApproved, pendingDecision, reviewing, reviewNeeds } from './overview'
 import { jobRounds, phaseNames, stageNames, type Tab } from './journey'
+import { TrialQuality } from './QualityHistory'
 import { TrialEvidence } from './TrialEvidence'
 import { AgentRoster } from './AgentRoster'
 import { factCheckNote, QualityPlan, workflowCounts } from './WorkflowDiagram'
@@ -159,6 +160,7 @@ function TrialResult({
       {showPlan && trial.factCheck && <small>{factCheckNote(trial.factCheck)}</small>}
       {showPlan && <ExecutionModels executionPlan={trial.executionPlan} steps={steps} />}
       <MediaReview plan={trial.executionPlan} />
+      <TrialQuality trial={trial} />
       <TrialEvidence text={trial.evidence} />
       <details>
         <summary>試行の担当と識別情報</summary>

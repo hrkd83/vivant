@@ -1,7 +1,7 @@
 import { authorized, designDigest, qualityPassed } from './boardPolicy.ts'
 import { businessDay } from './businessDay.ts'
 import type { Assignment, CostGroup, Session } from './schema.ts'
-import { measuredWork } from './trialMeasurement.ts'
+import { measuredGeneration, measuredWork } from './trialMeasurement.ts'
 
 // Names help the reader, but the local row number is the reference even when
 // a gateway removes a name. Never substitute the original request for a title.
@@ -10,7 +10,7 @@ export const meetingLabel = (name: string) => name.replace(/https?:\/\/[^\s]*/gi
 export const meetingScope = {
   実績: '完了と失敗は累計。品質保留は失敗に含み、失敗の原因や実行の成否を件数だけから推定しない。',
   費用: '計測開始からの業務別概算。算出分は未算出分を含まない。全件算出した業務の間だけ累計額を比較。',
-  時間: '直近の完了回の業務担当のみ。経過時間は実測できた業務の間で比較。人の工数や削減効果は未測定。',
+  時間: '直近の完了回の業務担当のみ。初回と各修正の起動から回収までを合計し、検査の時間は除外。経過時間は実測できた業務の間で比較。人の工数や削減効果は未測定。',
   照合: '番号は今回の資料内のみ。名称や数値が伏字でも区分と順位で裏付けられる範囲を使い、未測定や未算出をゼロにしない。順位は大きい順で同値は同順位。',
 }
 
@@ -53,7 +53,9 @@ function comparison(values: (number | undefined)[]) {
 export function meetingFacts(jobs: Assignment[], costs: CostGroup[]) {
   const amounts = new Map(costs.map((c) => [c.key, c]))
   const totals = jobs.map((j) => measuredCost(amounts.get(j.id)))
-  const times = jobs.map((j) => measuredWork(j.results[0]?.agents ?? []))
+  const times = jobs.map(({ results: [latest] }) =>
+    measuredGeneration(measuredWork(latest?.agents ?? []), latest?.qualityHistory),
+  )
   const costRank = comparison(totals.map((c) => (c.区分 === '全件算出' ? c.算出分の概算円 : undefined)))
   const timeRank = comparison(times.map((t) => t?.elapsedMs))
   return jobs.map((job, i) => {

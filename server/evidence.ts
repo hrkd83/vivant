@@ -1,4 +1,4 @@
-import type { Dashboard } from './schema.ts'
+import type { Dashboard, Result } from './schema.ts'
 import { employeeMatch, nameLookup } from './employeeNames.ts'
 import { qualityPosts, requiresFactCheck } from './headquarters.ts'
 
@@ -92,6 +92,12 @@ export function evidenceFor(
   const { active, assignments } = data.state
   const byName = employeeMatch(q)
   const nameOf = nameLookup(data.directory)
+  function stepName(result: Result, step: Result['steps'][number]) {
+    const session =
+      result.agents?.find((a) => a.id === step.id) ??
+      result.qualityHistory?.revisions.find((a) => a.id === step.id)
+    return nameOf(step) ?? (session && nameOf(session))
+  }
   const running = active?.action === 'run' ? active : undefined
   const other = /別の(?:業務|仕事|案件)|他の(?:業務|仕事|案件)/.test(q)
   const broad = /全業務|すべての業務|全部の|全体|全ての業務/.test(q)
@@ -120,7 +126,7 @@ export function evidenceFor(
         job.title ? named(job.title) : 0,
         named(job.brief),
         ...job.steps.map((s) => Math.max(named(s.role), byName(s.name))),
-        ...(output ? (job.results[0]?.agents ?? []).map((a) => byName(nameOf(a))) : []),
+        ...(output ? (job.results[0]?.steps ?? []).map((s) => byName(stepName(job.results[0], s))) : []),
       ),
     }))
   const best = jobs.reduce((n, j) => Math.max(n, j.rank), 0)
@@ -303,11 +309,11 @@ export function evidenceFor(
         const at = Date.parse(recent.at)
         recent.steps.forEach((step, i) => {
           const final = i === recent.steps.length - 1
-          const name = nameOf(step) ?? nameOf(recent.agents?.find((a) => a.id === step.id) ?? step)
+          const name = stepName(recent, step)
           const member = short(clean(step.role), 20) + (name ? ' ' + name : '')
           if (final || delay || named(step.role) || byName(name))
             add(
-              '成果物 ' + local(at) + ' JST 工程' + (i + 1) + ' ' + member,
+              '成果物 ' + local(at) + ' JST 工程' + (step.stepNumber ?? i + 1) + ' ' + member,
               step.output,
               byName(name) ? 10 : final ? 5 : 3,
               at,

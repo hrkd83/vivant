@@ -1,4 +1,5 @@
 import { textKnowledge, callKnowledge, planningKnowledge } from './knowledge.ts'
+import { createHash } from 'node:crypto'
 import test, { type TestContext } from 'node:test'
 import assert from 'node:assert/strict'
 import { initAIConfig, installLocalFoundry, aiTextId } from './ai-config.ts'
@@ -82,6 +83,7 @@ async function setup(t: TestContext, routing = false) {
     fail: false,
     failAt: 0,
     pass: true,
+    revise: false,
     missing: false,
     unmeasured: false,
     trialEvidence: '',
@@ -149,17 +151,26 @@ async function setup(t: TestContext, routing = false) {
       if (routing) modelCalls.push([body.model, body.reasoning.effort])
       else assert.equal(body.model, 'gpt-6-luna')
     }
-    if (task.品質確認) return respond({ status: 'pass', reason: '資料と合致' })
+    if (task.品質確認) {
+      if (mode.revise && task.担当 === '独立レビュー担当' && task.品質確認.確認対象 === '別紙・業務の成果')
+        return respond({ status: 'clarify', reason: '資料の範囲を明記する' })
+      return respond({ status: 'pass', reason: '資料と合致' })
+    }
     if (task.turn) {
       if (task.業務.依頼 === '新しい会議業務') {
         mode.trials++
         assert.ok(task.今回の入力.includes('原資料'))
         assert.ok(JSON.stringify(task.参照資料).includes('外部資料の中身'))
       }
+      const correction = task.補足?.品質指摘への対応
+      if (correction) {
+        assert.equal(correction.前案, '別紙・業務の成果')
+        assert.match(correction.指摘, /資料の範囲を明記する/)
+      }
       return respond(
         task.draft !== undefined
           ? { action: 'accept', value: null }
-          : { action: 'propose', value: '別紙・業務の成果' },
+          : { action: 'propose', value: correction ? '参照範囲を追記した成果' : '別紙・業務の成果' },
       )
     }
     assert.equal(body.model, 'gpt-6.1-sol')
@@ -194,8 +205,8 @@ async function setup(t: TestContext, routing = false) {
       assert.equal(task.検査セッション.担当, 'AIレイ')
       assert.notEqual(task.検査セッション.社員, writer.社員)
       assert.notEqual(task.検査セッション.セッション, writer.セッション)
-      assert.equal(log.工程別セッション[0], writer.セッション)
-      assert.equal(log.生成モデルへの全提示.length, 2)
+      assert.equal(log.工程別セッション[0], log.候補生成.at(-1).セッション)
+      assert.equal(log.生成モデルへの全提示.length, mode.revise ? 4 : 2)
       for (const row of log.生成モデルへの全提示) {
         if (routing) assert.equal(row.モデル, writer.モデル)
         assert.ok(row.項目.includes('今回の入力'))
@@ -311,6 +322,61 @@ async function setup(t: TestContext, routing = false) {
     modelCalls,
   }
 }
+
+test('週次は同じ試行で指摘を修正し、全検査を再実施して最終版だけを投票と決裁に回す', async (t) => {
+  const { send, state, cmd, boardInputs, mode, decide } = await setup(t)
+  mode.revise = true
+  await send(cmd)
+  const pending = (await state()).pendingPortfolio!
+  assert.deepEqual(
+    pending.rounds.map((r) => r.stage),
+    ['pre', 'post'],
+  )
+  const trial = pending.rounds.at(-1)!.trial!
+  const { id, qualityHistory: history } = trial.portfolioChecks![0]
+  assert.ok(history)
+  assert.equal(trial.passed, true)
+  assert.equal(history.stop, 'passed')
+  assert.equal(history.revisions.length, 1)
+  assert.deepEqual(
+    history.rounds.map((r) => r.checks.map((c) => c.status)),
+    [
+      ['pass', 'insufficient'],
+      ['pass', 'pass'],
+    ],
+  )
+  assert.deepEqual(trial.quality, history.rounds[1].checks)
+  assert.equal(new Set(trial.agents.map((a) => a.runtime?.sessionId)).size, 7)
+  assert.equal(
+    trial.outputDigest,
+    createHash('sha256')
+      .update(JSON.stringify([id, ['参照範囲を追記した成果']]))
+      .digest('hex'),
+  )
+  const agendas = boardInputs.map((s) => JSON.parse(s).審議資料)
+  const comparisons = agendas.filter((a) => a.比較試行)
+  assert.equal(comparisons.length, 1)
+  const check = comparisons[0].比較試行
+  assert.equal(check.試行成果, '参照範囲を追記した成果')
+  assert.equal(check.呼出し, 4)
+  const log = check.実行記録
+  assert.equal(log.品質確認の応答回数, 4)
+  const [first, second] = log.候補生成.map((a: { セッション: string }) => a.セッション)
+  assert.notEqual(first, second)
+  assert.deepEqual(
+    log.生成モデルへの全提示.map((r: { セッション: string }) => r.セッション),
+    [first, first, second, second],
+  )
+  assert.deepEqual(log.工程別セッション, [second])
+  const motions = agendas.filter((a) => a.審議段階 === '試行後')
+  assert.equal(motions.length, 5)
+  for (const ballot of motions) assert.equal(ballot.試行結果.比較[0].試行成果, '参照範囲を追記した成果')
+  assert.doesNotMatch(JSON.stringify(motions), /手渡しの原資料|外部資料の中身|sessionId/)
+  await decide()
+  assert.equal((await state()).assignments[0].board?.trial?.id, trial.id)
+  assert.equal(mode.trials, 4)
+  assert.equal(mode.reads, 0)
+})
 
 test('週次統合で工程と確認担当を再選定し、二段階の審議・人の決裁・実行で同じ割当を維持する', async (t) => {
   const { db, send, decide, state, cmd, selections, modelCalls, boardInputs } = await setup(t, true)

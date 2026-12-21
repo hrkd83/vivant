@@ -61,6 +61,18 @@ const cost = (key: string, yen: number, unpriced = 0): CostGroup => ({
   seconds: 0,
 })
 
+test('会議では初回と修正の生成応答を合算し、間の検査に要した時間は除外する', () => {
+  const item = job('a', 10)
+  item.results[0].qualityHistory = {
+    stop: 'passed',
+    revisions: [{ ...work(45), id: 'revision', startedAt: new Date(30).toISOString() }],
+    rounds: [],
+  }
+  const [row] = meetingFacts([item], [])
+  assert.equal(row.直近完了の業務担当計測.応答回数, 4)
+  assert.equal(row.直近完了の業務担当計測.経過ミリ秒, 25)
+})
+
 test('会議の計測では算出不可と未計測を区別し、未算出を含む費用は比較しない', () => {
   const rows = meetingFacts(
     [job('a', 10), job('b', 10), job('c', 30), job('d'), job('e'), job('f'), job('g')],

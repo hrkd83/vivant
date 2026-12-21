@@ -12,7 +12,7 @@ import { designDigest, seats } from './boardPolicy.ts'
 import { boardNames } from './headquarters.ts'
 import type { Assignment, BoardDecision, ExecutionChoice, PendingPortfolio, Result } from './schema.ts'
 
-function fixture(t: TestContext, sol = false, routed = false) {
+function fixture(t: TestContext, sol = false, routed = false, fixed?: string) {
   const model = {
     id: 'draft',
     name: '整形',
@@ -127,9 +127,11 @@ function fixture(t: TestContext, sol = false, routed = false) {
     const payload = sol ? body.input : body.messages[1].content
     calls.push(payload)
     const task = JSON.parse(payload)
+    const draft = (task.補足?.品質指摘への対応 && fixed) || '候補下書き'
     const check = task.担当 === '分析担当'
     const review = task.品質確認 && {
-      status: quality[task.担当 as keyof typeof quality],
+      status:
+        fixed && task.品質確認.確認対象 === fixed ? 'pass' : quality[task.担当 as keyof typeof quality],
       reason: '行番号と照合',
     }
     if (sol) {
@@ -160,7 +162,7 @@ function fixture(t: TestContext, sol = false, routed = false) {
             ? { evidence: '確認した条件' }
             : task.draft
               ? { action: 'accept', value: null }
-              : { action: 'propose', value: '候補下書き' })
+              : { action: 'propose', value: draft })
       return Response.json({
         output: [
           {
@@ -171,7 +173,7 @@ function fixture(t: TestContext, sol = false, routed = false) {
         ],
       })
     }
-    const content = review || check ? JSON.stringify(review || outcome) : '候補下書き'
+    const content = review || check ? JSON.stringify(review || outcome) : draft
     return Response.json({ choices: [{ message: { role: 'assistant', content } }] })
   })
   return { trial, controller, calls, roster, outcome, quality, models, decisions }
@@ -389,6 +391,53 @@ test('新規は本番名簿にない一時IDで保存資料だけを使い、Lun
   assert.deepEqual(trial.state, before)
 })
 
+test('隔離試行の指摘は同じ仮配置で修正し、再検査した最終版だけで分析・成果照合する', async (t) => {
+  const fixed = '修正後の会議報告'
+  const { trial, calls, quality } = fixture(t, true, false, fixed)
+  quality.独立レビュー担当 = 'clarify'
+  const before = structuredClone(trial.state)
+  const report = await runAssignmentTrial(trial)
+  assert.equal(report.passed, true)
+  assert.equal(report.attempt, 1)
+  const history = report.qualityHistory!
+  assert.equal(history.stop, 'passed')
+  assert.deepEqual(
+    history.rounds.map((round) => round.checks.map((q) => q.status)),
+    [
+      ['pass', 'insufficient'],
+      ['pass', 'pass'],
+    ],
+  )
+  assert.deepEqual(report.quality, history.rounds[1].checks)
+  assert.equal(history.revisions.length, 1)
+  assert.equal(history.revisions[0].employeeId, report.agents[0].employeeId)
+  assert.equal(new Set(report.agents.map((a) => a.runtime?.sessionId)).size, 7)
+  assert.equal(calls.length, 9)
+  const request = JSON.parse(calls[4])
+  assert.equal(request.今回の入力, trial.input.text)
+  assert.deepEqual(request.参照資料, trial.input.references)
+  assert.deepEqual(request.補足.品質指摘への対応, {
+    修正回: 1,
+    前案: '候補下書き',
+    指摘: '独立レビュー担当　行番号と照合',
+  })
+  for (const call of calls.slice(6, 8)) {
+    assert.equal(JSON.parse(call).品質確認.確認対象, fixed)
+    assert.doesNotMatch(call, /候補下書き|行番号と照合/)
+  }
+  assert.equal(JSON.parse(calls[8]).審議資料.隔離試行.試行成果, fixed)
+  assert.match(report.evidence, /業務のモデル応答4回/)
+  assert.match(report.evidence, /生成と品質確認の合計は8応答/)
+  assert.equal(
+    report.outputDigest,
+    createHash('sha256')
+      .update(JSON.stringify([trial.job.id, [fixed]]))
+      .digest('hex'),
+  )
+  assert.doesNotMatch(JSON.stringify(report), /架空の会議原文|候補下書き|修正後の会議報告/)
+  assert.deepEqual(trial.state, before)
+})
+
 test('担当一人だけの指摘も分析担当の合格で覆せない。資料の不足と設計不備を区別する', async (t) => {
   const { trial, quality, outcome } = fixture(t)
   outcome.remedy = 'none'
@@ -396,6 +445,8 @@ test('担当一人だけの指摘も分析担当の合格で覆せない。資�
   const missing = await runAssignmentTrial(trial)
   assert.equal(missing.passed, false)
   assert.equal(missing.remedy, 'input')
+  assert.equal(missing.qualityHistory?.stop, 'input')
+  assert.equal(missing.qualityHistory?.revisions.length, 0)
   assert.deepEqual(
     missing.quality?.map((q) => q.status),
     ['insufficient', 'pass'],
@@ -405,6 +456,8 @@ test('担当一人だけの指摘も分析担当の合格で覆せない。資�
   const held = await runAssignmentTrial(trial)
   assert.equal(held.passed, false)
   assert.equal(held.remedy, 'redesign')
+  assert.equal(held.qualityHistory?.stop, 'unchanged')
+  assert.match(held.evidence, /生成と品質確認の合計は4応答/)
   assert.match(held.evidence, /AIリツ（独立レビュー担当）要修正/)
   quality.独立レビュー担当 = 'ok'
   await assert.rejects(runAssignmentTrial(trial))

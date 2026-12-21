@@ -42,7 +42,7 @@ const time = new Intl.DateTimeFormat('ja-JP', {
 
 type Props = {
   kind: keyof typeof heading
-  agents?: AgentView[]
+  agents?: (AgentView & { activity?: string })[]
   steps?: { id?: string; role: string; stepNumber?: number }[]
   currentStep?: number
   designers?: { role: string; effort: string }[]
@@ -51,6 +51,10 @@ type Props = {
 
 export function AgentRoster({ kind, agents, steps, currentStep, designers, employeeNames }: Props) {
   if (!agents?.length) return null
+  const ordered =
+    kind === 'history' || kind === 'trial' || kind === 'interruption'
+      ? agents.toSorted((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt))
+      : agents
   const released = agents.filter((a) => a.state === 'released').length
   return (
     <section className="agent-roster" data-kind={kind} aria-label={heading[kind]}>
@@ -66,7 +70,7 @@ export function AgentRoster({ kind, agents, steps, currentStep, designers, emplo
           実行用プロセスの回収後も、社員IDとエージェント定義は作戦室で確認できます。
         </small>
       )}
-      {agents.map((a) => {
+      {ordered.map((a) => {
         const name =
           a.name ??
           (a.employeeId ? employeeNames?.get(a.employeeId) : undefined) ??
@@ -89,6 +93,7 @@ export function AgentRoster({ kind, agents, steps, currentStep, designers, emplo
               </span>
               <ChevronDown aria-hidden />
               <span className="agent-stats">
+                {a.activity && <span>{a.activity}</span>}
                 {a.employeeId && (
                   <span>
                     社員ID <code>{a.employeeId.slice(0, 8)}…</code>

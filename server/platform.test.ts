@@ -410,15 +410,172 @@ test('許可を得て設計し、承認後に手渡し資料と登録APIを使�
   assert.equal(calls.length, 6)
 })
 
+test('指摘は最終工程にだけ返し、同じ入力・取得資料と前工程から修正して新しい両検査の合格後に納品する', async (t) => {
+  const revise = { status: 'revise', reason: '一覧の件数に合わせてください' }
+  const clarify = { status: 'clarify', reason: '伏字は補わず連絡にある日付を明記してください' }
+  const { db, calls, send } = await fixture(
+    t,
+    [Response.json({ count: 7 }), answer('原資料は7件'), answer('対象日は不明、8件'), answer('月曜、7件')],
+    [revise, clarify, pass, pass],
+  )
+  const target = await commissionWithInput(send)
+  await send({ action: 'source', target, index: 1, source: connected })
+  await send({ action: 'plan', target, steps, model: model.id })
+  await seedApproval(db, target)
+  const text = '対象日は月曜です'
+  const { state } = await send({ action: 'run', target, text }, true)
+  const job = state.assignments[0]
+  assert.equal(job.lastQualityHold, undefined)
+  assert.equal(job.results.length, 1)
+  const result = job.results[0]
+  assert.deepEqual(
+    result.steps.map((s) => s.output),
+    ['原資料は7件', '月曜、7件'],
+  )
+  assert.deepEqual(
+    calls.map((c) => c.url),
+    [api.url, ...Array(7).fill(model.url)],
+  )
+  const initial = JSON.parse(calls[2].input!)
+  const fixed = JSON.parse(calls[5].input!)
+  assert.deepEqual(fixed.担当, initial.担当)
+  assert.equal(fixed.担当.role, steps[1].role)
+  assert.equal(fixed.今回の入力, text)
+  assert.deepEqual(fixed.参照資料, [{ source: connected.name, text: '{"count":7}' }])
+  assert.equal(fixed.前工程, '原資料は7件')
+  const correction = fixed.補足.品質指摘への対応
+  assert.equal(correction.修正回, 1)
+  assert.equal(correction.前案, '対象日は不明、8件')
+  for (const issue of [revise, clarify]) assert.ok(correction.指摘.includes(issue.reason))
+  for (const call of calls.slice(6)) {
+    const check = JSON.parse(call.input!).品質確認
+    assert.equal(check.確認対象, '月曜、7件')
+    assert.equal(check.今回の入力, text)
+    assert.deepEqual(check.参照資料, fixed.参照資料)
+    assert.doesNotMatch(call.input!, /一覧の件数に合わせて|伏字は補わず|対象日は不明|原資料と一致/)
+  }
+  const history = result.qualityHistory!
+  assert.equal(history.stop, 'passed')
+  assert.equal(history.revisions.length, 1)
+  assert.equal(history.revisions[0].id, result.steps[1].id)
+  assert.equal(history.revisions[0].employeeId, result.agents![1].employeeId)
+  assert.deepEqual(
+    history.rounds.map((round) => round.checks.map((c) => c.status)),
+    [
+      ['revise', 'insufficient'],
+      ['pass', 'pass'],
+    ],
+  )
+  const [first, second] = history.rounds
+  assert.equal(first.checks[1].correction, 'clarify')
+  assert.notEqual(first.digest, second.digest)
+  assert.equal(second.change?.role, steps[1].role)
+  assert.equal(calls[5].active?.agent, history.revisions[0].id)
+  for (const [i, check] of second.checks.entries()) assert.equal(calls[6 + i].active?.agent, check.agent.id)
+  assert.deepEqual(second.checks, result.quality)
+  assert.deepEqual(
+    second.checks.map((c) => c.role),
+    ['ファクトチェッカー', '独立レビュー担当'],
+  )
+  const sessions = [
+    ...result.agents!,
+    ...history.revisions,
+    ...history.rounds.flatMap((r) => r.checks.map((c) => c.agent)),
+  ]
+  assert.equal(new Set(sessions.map((a) => a.runtime!.sessionId)).size, 7)
+  assert.doesNotMatch(JSON.stringify(state), /対象日は不明、8件/)
+})
+
+for (const stop of ['repeated', 'limit'] as const) {
+  test(
+    stop === 'repeated'
+      ? '同じ指摘が再度出たら次の修正を行わず保留する'
+      : '初稿から最大3回まで直し、4回目の検査も不合格なら納品しない',
+    async (t) => {
+      const reasons =
+        stop === 'repeated'
+          ? ['日付を明記してください', '日付を明記してください']
+          : [
+              '日付を明記してください',
+              '単位を明記してください',
+              '対象を明記してください',
+              '区分を明記してください',
+            ]
+      const drafts = reasons.map((_, i) => '未納品案' + i)
+      const { db, calls, send } = await fixture(
+        t,
+        drafts.map(answer),
+        reasons.flatMap((reason) => [pass, { status: 'revise', reason }]),
+      )
+      const target = await commissionWithInput(send)
+      await send({ action: 'plan', target, steps: [steps[0]], model: model.id })
+      await seedApproval(db, target)
+      await assert.rejects(
+        send({ action: 'run', target, text: '今回の資料' }, true),
+        /品質確認で納品を保留/,
+      )
+      const { state } = (await db.read())!
+      const job = state.assignments[0]
+      const held = job.lastQualityHold!
+      const history = held.qualityHistory!
+      assert.equal(history.stop, stop)
+      assert.equal(history.rounds.length, drafts.length)
+      assert.equal(history.revisions.length, drafts.length - 1)
+      assert.equal(calls.length, drafts.length * 3)
+      for (let i = 1; i < drafts.length; i++) {
+        const correction = JSON.parse(calls[i * 3].input!).補足.品質指摘への対応
+        assert.equal(correction.修正回, i)
+        assert.equal(correction.前案, drafts[i - 1])
+        assert.ok(correction.指摘.includes(reasons[i - 1]))
+      }
+      assert.deepEqual(held.quality, history.rounds.at(-1)!.checks)
+      assert.equal(held.quality[1].reason, reasons.at(-1))
+      assert.equal(job.results.length, 0)
+      assert.doesNotMatch(JSON.stringify(state), /未納品案/)
+    },
+  )
+}
+
+test('修正の通信失敗は再送せず、直近の判定と前回の納品・比較入力を保持する', async (t) => {
+  const revise = { status: 'revise', reason: '単位を直してください' }
+  const remaining = { status: 'revise', reason: '日付の表記を直してください' }
+  const { db, send, calls } = await fixture(
+    t,
+    [answer('納品済み'), answer('保留した初稿'), answer('保留した修正版'), Response.error()],
+    [pass, pass, revise, pass, pass, remaining],
+  )
+  const target = await commissionWithInput(send)
+  await send({ action: 'plan', target, steps: [steps[0]], model: model.id })
+  await seedApproval(db, target)
+  const run = (text: string) => send({ action: 'run', target, text }, true)
+  const baseline = (await run('納品時の入力')).state
+  await assert.rejects(run('未納品の入力'), Invalid)
+  const { state } = (await db.read())!
+  const job = state.assignments[0]
+  const held = job.lastQualityHold!
+  assert.equal(calls.length, 10)
+  assert.equal(JSON.parse(calls.at(-1)!.input!).補足.品質指摘への対応.修正回, 2)
+  assert.equal(held.qualityHistory?.stop, 'interrupted')
+  assert.equal(held.qualityHistory?.rounds.length, 2)
+  assert.equal(held.quality[1].reason, remaining.reason)
+  assert.equal(state.active, undefined)
+  assert.deepEqual(job.results, baseline.assignments[0].results)
+  assert.deepEqual(state.portfolioInputs, baseline.portfolioInputs)
+  assert.doesNotMatch(JSON.stringify(state), /未納品の入力|保留した初稿|保留した修正版/)
+})
+
 test('純粋な創作はAIリツだけが確認し、要照合の事実が混入した成果は納品せず両方の記録に判断理由を残す', async (t) => {
   const factCheck = { required: false, reason: '架空の世界を舞台にした創作で、実在の情報を扱わない。' }
   const story = '空に浮かぶ森で月が歌をうたいました。'
   const factual = '実在の商品の国内シェアは95％です。'
-  const revise = { status: 'revise', reason: '実在商品の数値の裏付けが必要なため、事実照合を追加する。' }
+  const redesign = {
+    status: 'redesign',
+    reason: '実在商品の数値の裏付けが必要なため、事実照合を追加する。',
+  }
   const { db, calls, send } = await fixture(
     t,
     [answer(story), answer(factual)],
-    [{ status: 'pass', reason: '架空の物語だけで依頼条件を満たす。' }, revise],
+    [{ status: 'pass', reason: '架空の物語だけで依頼条件を満たす。' }, redesign],
   )
   const target = (await send({ action: 'commission', text: '短い童話を創作して' })).state.assignments[0].id
   await send({ action: 'outcome', target, text: '架空の童話' })
@@ -457,8 +614,10 @@ test('純粋な創作はAIリツだけが確認し、要照合の事実が混入
   assert.deepEqual(held?.factCheck, factCheck)
   assert.deepEqual(
     held?.quality.map(({ status, reason }) => ({ status, reason })),
-    [revise],
+    [{ status: 'revise', reason: redesign.reason }],
   )
+  assert.equal(held?.quality[0].correction, 'design')
+  assert.equal(held?.qualityHistory?.stop, 'unavailable')
   assert.equal(
     held?.quality[0].agent.employeeId,
     await db.directory.resolve('platform', '独立レビュー担当'),
@@ -474,7 +633,7 @@ test('純粋な創作はAIリツだけが確認し、要照合の事実が混入
   const review = JSON.parse(calls[3].input!).品質確認
   assert.deepEqual(review.事実照合計画, factCheck)
   assert.equal(review.確認対象, factual)
-  assert.match(calls[3].instructions!, /事実照合を省略.*AIシオリ.*revise/)
+  assert.match(calls[3].instructions!, /事実照合を省略.*AIシオリ.*redesign/)
 })
 
 test('共通確認の片方だけが要修正・根拠不足なら指摘を残し、前回の成果物と比較入力は次の合格まで保持する', async (t) => {
@@ -482,7 +641,7 @@ test('共通確認の片方だけが要修正・根拠不足なら指摘を残�
   const insufficient = { status: 'insufficient', reason: '比較元の台帳が不足しています' }
   const { db, send, calls } = await fixture(
     t,
-    ['初回の成果', '修正待ちの成果', '資料待ちの成果', '修正後の成果'].map(answer),
+    ['初回の成果', '修正待ちの成果', '修正待ちの成果', '資料待ちの成果', '修正後の成果'].map(answer),
     [pass, pass, revise, pass, pass, insufficient, pass, pass],
   )
   const target = await commissionWithInput(send)
@@ -492,10 +651,11 @@ test('共通確認の片方だけが要修正・根拠不足なら指摘を残�
   const baseline = (await run('初回の入力')).state
   assert.equal(baseline.portfolioInputs?.[target].text, '初回の入力')
   assert.equal(baseline.assignments[0].results[0].steps[0].output, '初回の成果')
-  for (const expected of [
-    [revise, pass],
-    [pass, insufficient],
+  for (const { expected, stop } of [
+    { expected: [revise, pass], stop: 'unchanged' },
+    { expected: [pass, insufficient], stop: 'input' },
   ]) {
+    const before = calls.length
     await assert.rejects(run('未納品の入力'), /品質確認で納品を保留/)
     const { state } = (await db.read())!
     const job = state.assignments[0]
@@ -506,6 +666,8 @@ test('共通確認の片方だけが要修正・根拠不足なら指摘を残�
       job.lastQualityHold?.quality.map(({ status, reason }) => ({ status, reason })),
       expected,
     )
+    assert.equal(job.lastQualityHold?.qualityHistory?.stop, stop)
+    assert.equal(calls.length - before, stop === 'unchanged' ? 4 : 3)
     assert.doesNotMatch(JSON.stringify(state), /未納品の入力|修正待ちの成果|資料待ちの成果/)
   }
   const reviews = calls.filter((c) => c.active?.role === '独立レビュー担当')

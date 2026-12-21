@@ -1,0 +1,34 @@
+.quality-trace {
+  background: #0c1c31;
+  border: 1px solid #2d4663;
+  border-radius: 10px;
+  padding: 12px 14px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.7;
+}
+.quality-trace summary {
+  color: #b4c7dd;
+  cursor: pointer;
+}
+.quality-trace [data-ok] {
+  color: #ffcc85;
+  font-weight: 600;
+}
+.quality-trace [data-ok='true'] {
+  color: #77e1c3;
+}
+.quality-trace ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.quality-trace li {
+  border-top: 1px solid #2d4663;
+  margin-top: 10px;
+  padding-top: 10px;
+}
+.quality-trace li p {
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+}
