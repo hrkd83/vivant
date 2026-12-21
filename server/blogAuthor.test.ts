@@ -115,6 +115,9 @@ test('役員本人の独立セッションがSol highで執筆。内部の資料
   assert.equal(packet.活動集計.前日分の記録済み成果物数, 2)
   const request = JSON.parse(calls[0].input)
   assert.deepEqual(request.経営ブログ.活動集計, packet.活動集計)
+  assert.equal(request.経営ブログ.日付, undefined)
+  assert.equal(packet.日付, undefined)
+  assert.ok(!result.text.includes(order.day))
   for (const text of [result.text, JSON.stringify(calls)]) {
     assert.doesNotMatch(text, /非公開|private-|fixture-/)
     assert.ok(!text.includes(employeeId))

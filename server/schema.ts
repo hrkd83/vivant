@@ -332,6 +332,8 @@ export type Turn = {
   advice?: { session: string; label: string }
 }
 export type Result = {
+  priceReview?: PriceReview
+  reviewDigest?: string
   webSources?: { source: string; url: string; title: string; fetchedAt: string; scope?: string }[]
   advisory?: import('./advisory.ts').AdvisoryRecord
   reference?: string
@@ -490,6 +492,18 @@ export type Session = {
   concurrentChat?: { id: string; target: string; advising?: string }
 }
 export type ThreadActivity = { at: string; draft?: string; model: string; firstText?: string }
+export type PriceReview = {
+  asOf: string
+  initial: boolean
+  rows: {
+    ref: string
+    current: OfficialRate
+    previous?: Pick<OfficialRate, 'yen' | 'effective'>
+    unitLabel: string
+    change: 'initial' | 'added' | 'increase' | 'decrease' | 'unchanged'
+    changePercent?: number
+  }[]
+}
 export type OfficialRate = {
   model: string
   meterId: string

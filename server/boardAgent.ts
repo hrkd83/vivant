@@ -1,3 +1,4 @@
+import { evidenceRule } from './reviewPolicy.ts'
 import { limits } from './limits.ts'
 import { consultModel } from './gateway.ts'
 import { createAgents } from './agentRuntime.ts'
@@ -66,6 +67,7 @@ export async function runBoardAgent<T>(order: Order<T>) {
   const system = [
     'あなたはVivantの' + hostedPosts[role] + '（' + role + '）。' + order.mission,
     '変更できないVivantの目的。' + vivantPurpose,
+    evidenceRule,
     ...order.instructions,
     ...(task.組織ナレッジ
       ? [

@@ -6,6 +6,7 @@ import { webAttribution } from './webOperations.ts'
 import { ReadIssue } from './webTransport.ts'
 import { ModelError } from './model.ts'
 import { guardPresetCommand } from './presetAssignments.ts'
+import { comparableResult } from './reviewPolicy.ts'
 import { preparePreset, type Publication } from './presetWork.ts'
 import { publishFeed } from './presets.ts'
 import { isDeepStrictEqual } from 'node:util'
@@ -882,8 +883,7 @@ async function review(
     // A human retry cannot turn missing evidence into an automatic replay.
     const saved =
       periodic && !resume && !needsEvidence ? current.state.portfolioInputs?.[target] : undefined
-    const baseline =
-      saved && saved.digest === digest && saved.at === job.results[0]?.at ? job.results[0] : undefined
+    const baseline = comparableResult(job, saved, digest)
     let snapshot = baseline ? saved : undefined
     let sourceVersion = baseline ? JSON.stringify(job.sources.map(sourceKey)) : undefined
     const result = await deliberate({
@@ -1545,6 +1545,9 @@ async function applyCommand(
         presetChoice,
         text: material,
         references,
+        officialSource:
+          packet?.priceReview ??
+          (packet?.publication?.feed.id === 'catalog' ? packet.publication.feed.data : undefined),
         output: outputs.at(-1)!.output,
         outputs,
         authors: [
@@ -1563,7 +1566,7 @@ async function applyCommand(
         assurance.remedy === 'none',
         '品質確認で納品を保留しました。実行・成果物で指摘を確認してください。',
       )
-      const quality = assurance.checks
+      const { checks: quality, edition } = assurance
       if (job?.presetId) {
         check(
           job.factCheck?.required && quality.length === 2 && quality.every((c) => c.status === 'pass'),
@@ -1607,6 +1610,8 @@ async function applyCommand(
           }
           completed.results.unshift({
             reference: id,
+            ...(edition && { reviewDigest: edition }),
+            ...(packet?.priceReview && { priceReview: packet.priceReview }),
             ...(packet?.author && { blogAuthor: packet.author }),
             ...(packet?.advisory && { advisory: packet.advisory }),
             ...(webSources.length && { webSources }),

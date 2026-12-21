@@ -1,5 +1,6 @@
 import { agentTurn, type AgentInference } from './agentModel.ts'
 import { blogEditing } from './blogPolicy.ts'
+import { reviewScope } from './reviewPolicy.ts'
 import type { createAgents } from './agentRuntime.ts'
 import type { AgentView } from './agentTypes.ts'
 import { aiTextId, presetModel } from './ai-config.ts'
@@ -69,6 +70,7 @@ export function context(job: Brief) {
     成果: job.outcome,
     情報源: job.sources.map(({ name, scope, route, operation }) => ({ name, scope, route, operation })),
     手順と条件: job.rules,
+    ...reviewScope(job.presetId),
     ...(job.presetId === 'blog' && { 編集時の照合: blogEditing }),
   }
 }

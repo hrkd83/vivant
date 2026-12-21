@@ -1,5 +1,6 @@
 import { limits } from '../server/limits.ts'
 import { AdvisoryReport } from './AdvisoryReport'
+import { PriceDetails } from './PriceDetails'
 import { isWebTool, officialTools, webDescription, webTools } from '../server/webTools'
 import { WebInputs, WebReferences } from './WebInputs'
 import { businessDay } from '../server/businessDay'
@@ -1634,6 +1635,12 @@ function JobResults({
             <QualityRecord checks={result.quality} factCheck={result.factCheck} />
           ) : (
             <small>この実行には共通の品質確認の記録がありません。</small>
+          )}
+          {job.presetId === 'prices' && result.priceReview && (
+            <>
+              <PriceDetails review={result.priceReview} />
+              <h3>AIの所見</h3>
+            </>
           )}
           {job.presetId === 'advisory' && result.advisory ? (
             <AdvisoryReport result={result} />
