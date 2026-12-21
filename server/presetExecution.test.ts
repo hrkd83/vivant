@@ -114,7 +114,9 @@ async function install(t: TestContext, ctoReplies: (string | Response)[] = []) {
         value:
           role === '接続改善提案担当'
             ? Object.fromEntries(reportSchema.required.map((k) => [k, '証拠が不足し見送り']))
-            : { title: '', changes: [] },
+            : task.変更できる段落番号
+              ? { title: '', changes: [] }
+              : '改善の考え方\n\n今週は何を確認しますか。',
       })
     return answer({ action: 'accept', value: null })
   })
