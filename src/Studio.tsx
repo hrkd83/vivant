@@ -76,6 +76,8 @@ import { decisionFor, ExecutionModels, executionModels, hasBranches } from './Ex
 import { MediaReview, useWorkAudio, WorkOutputs } from './WorkMedia'
 import { CostOverview, ResultCost } from './Costs'
 import { Routine, RoutineInput } from './Routine'
+import { InterruptionNotice, SchedulePanel } from './WorkSchedule'
+import { pendingInterruption } from './scheduleInfo'
 import { ReviewPanels } from './ReviewPanels'
 import type { Tab } from './journey'
 import { operations } from './openapi'
@@ -1188,6 +1190,7 @@ function RunWork({ job, data, busy, send }: Inside) {
   const [input, setInput] = useState('')
   const audio = useWorkAudio(job.executionPlan, data.modelPlugins)
   const manual = !job.presetId && job.sources.some((s) => s.route === 'manual')
+  const interrupted = !!pendingInterruption(job)
   const confirmed = boardApproved(job)
   const latestPost = job.presetId === 'blog' ? data.blog?.[0] : undefined
   const publishedToday =
@@ -1214,6 +1217,27 @@ function RunWork({ job, data, busy, send }: Inside) {
   return (
     <div className="stack">
       <Routine job={job} data={data} />
+      <InterruptionNotice job={job} send={send} busy={busy} />
+      {!job.presetId && !job.supersededBy && (confirmed || job.schedule) && (
+        <SchedulePanel
+          key={job.schedule?.digest ?? 'new'}
+          job={job}
+          send={send}
+          busy={busy}
+          model={presetModel}
+          audio={audio.required}
+          blocked={
+            !confirmed ||
+            !!job.boardQueue ||
+            !!job.candidate ||
+            (!!job.lastReview && !job.lastReview.human) ||
+            (!!data.state.setup && !data.state.setup.completedAt) ||
+            !data.state.narrative ||
+            job.board?.charter !== data.state.narrative.version ||
+            !!needs.length
+          }
+        />
+      )}
       <section className="surface stack">
         {!confirmed && <p>試行の結果を経営ボード全員が承認すると、通常の業務を実行できます。</p>}
         {confirmed && !!needs.length && <p className="note">実行に必要な項目　{needs.join('、')}</p>}
@@ -1261,6 +1285,7 @@ function RunWork({ job, data, busy, send }: Inside) {
               disabled={
                 busy ||
                 publishedToday ||
+                interrupted ||
                 !!job.boardQueue ||
                 !!needs.length ||
                 (!job.presetId && (audio.required ? audio.missing : manual && !input.trim()))
@@ -1364,7 +1389,7 @@ function Answer({
       <p>
         {first
           ? '誰に、何を、いつまでに届けるか。分かっている範囲で書いてください。'
-          : 'タイミングや例外、どこで人の確認が必要かを残します。実行は手動で開始します。'}
+          : 'タイミングや例外、どこで人の確認が必要かを残します。運用の承認後に「実行・成果物」で繰り返し実行を設定できます。'}
       </p>
       <label>
         {first ? '成果と完了条件' : '手順と承認条件'}
@@ -1620,6 +1645,19 @@ function JobResults({
       ) : (
         <div className="stack" key={result.at}>
           {job.lastQualityHold && <strong>以前に保存した成果物</strong>}
+          {result.scheduledFor && (
+            <small>
+              定期実行の予定日時　
+              <time dateTime={result.scheduledFor}>
+                {resultTime.format(new Date(result.scheduledFor))} JST
+              </time>
+              {result.inputDigest && (
+                <>
+                  　入力の版　<code>{result.inputDigest}</code>
+                </>
+              )}
+            </small>
+          )}
           {post && (
             <div className="row wrap">
               <span>
@@ -1755,6 +1793,8 @@ function Lineage({ job, data }: Pick<Inside, 'job' | 'data'>) {
 export function Job({
   job,
   data,
+  busy,
+  send,
   threadHref,
   threadTitle,
 }: Inside & { threadHref: string; threadTitle: string }) {
@@ -1789,6 +1829,7 @@ export function Job({
       </div>
       <h1>{job.title || job.brief}</h1>
       <CostOverview data={data} job={job} />
+      <InterruptionNotice job={job} send={send} busy={busy} />
       <Routine job={job} data={data} href={threadHref} />
       <Lineage job={job} data={data} />
       <PendingReview job={job} data={data} />

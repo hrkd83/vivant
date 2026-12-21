@@ -8,6 +8,7 @@ import { portfolioTargets, portfolioDueAt, invalidatePortfolio } from './portfol
 import type { createOperations } from './operations.ts'
 import { Conflict, type openLedger } from './ledger.ts'
 import type { Session, Command } from './schema.ts'
+import { currentSchedule, nextDue, pauseSchedule } from './recurring.ts'
 
 type DB = Awaited<ReturnType<typeof openLedger<Session>>>
 
@@ -55,6 +56,67 @@ export function boardScheduler(
         (!!record.state.setup.completedAt && jobs.some((j) => j.presetId && presetReady(j)))
       const ready = setupReady && (!record.state.modelGrants || !!boardRoute())
       const queued = jobs.find((j) => j.boardQueue && (!j.presetId || (ready && presetReady(j))))
+      // nextAt is the durable queue. A new reservation compares the ledger
+      // revision and consumes the job/time pair under the same row lock.
+      const item = nextDue(record.state, now)
+      if (item && (!queued || item.due.resume)) {
+        const { job, id, due } = item
+        if (attempted.has(id)) return
+        attempted.add(id)
+        const target = job.id
+        const needsInput =
+          job.sources.some((source) => source.route === 'manual') ||
+          job.executionPlan?.steps.some((step) => step.tools?.some((tool) => tool.kind === 'stt'))
+        const permitted =
+          currentSchedule(job, record.state) && (!record.state.modelGrants || !!boardRoute())
+        let hold = !permitted
+        if (permitted && !needsInput) {
+          try {
+            await operations.start(id, (signal) =>
+              execute(
+                db,
+                { action: 'run', target, text: '' },
+                id,
+                record.seq,
+                true,
+                undefined,
+                signal,
+                due,
+              ),
+            )
+            continue
+          } catch (error) {
+            if (closed || error instanceof Conflict) return
+            // Post-reservation failures are recorded by apply. A changed
+            // revision cannot be overwritten by this preflight fallback.
+            hold = true
+          }
+        }
+        try {
+          await db.change('defer:' + id + ':' + record.seq, record.seq, (prev) => {
+            const state = structuredClone(prev!)
+            const draft = state.assignments.find((j) => j.id === target)!
+            const reason = hold
+              ? '予定、承認、接続先または予算を確認してください。自動実行を保留しました。'
+              : '今回の手渡し資料を待っています。新しい資料を指定して実行してください。'
+            if (hold) pauseSchedule(draft, reason)
+            else Object.assign(draft.schedule!, { status: 'waiting', reason })
+            if (state.scheduledWork?.target === target) delete state.scheduledWork
+            return {
+              state,
+              event: {
+                action: hold ? 'scheduleHeld' : 'inputRequired',
+                target,
+                label: reason,
+                actor: 'Vivant',
+              },
+            }
+          })
+        } catch (error) {
+          if (!(error instanceof Conflict)) throw error
+        }
+        continue
+      }
       if (!queued && (!setupReady || (managed && !ready))) return
       const agenda = portfolioTargets(record.state)
       const due = portfolioDueAt(record.state, agenda)

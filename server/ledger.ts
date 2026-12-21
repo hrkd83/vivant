@@ -33,6 +33,7 @@ import {
 import type { MemoryEntry } from './memoryTypes.ts'
 
 export { Conflict }
+export class RuntimeBusy extends Error {}
 
 export type LogEvent = {
   seq: number
@@ -102,7 +103,7 @@ async function connect(dir: string, url?: string, dedicatedPg?: PoolConfig): Pro
         process.exit(1)
       })
       const guard = await owner.query("SELECT pg_try_advisory_lock(hashtext('vivant.runtime')) AS acquired")
-      if (guard.rows[0]?.acquired !== true) throw Error('別のVivantがこのDBを使用しています。')
+      if (guard.rows[0]?.acquired !== true) throw new RuntimeBusy('別のVivantがこのDBを使用しています。')
     } catch (error) {
       owner?.release(true)
       await pool.end()

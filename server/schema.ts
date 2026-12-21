@@ -334,6 +334,8 @@ export type Turn = {
 export type Result = {
   priceReview?: PriceReview
   reviewDigest?: string
+  scheduledFor?: string
+  inputDigest?: string
   webSources?: { source: string; url: string; title: string; fetchedAt: string; scope?: string }[]
   advisory?: import('./advisory.ts').AdvisoryRecord
   reference?: string
@@ -353,7 +355,33 @@ export type Result = {
   })[]
   agents?: AgentView[]
 }
+export type SchedulePlan = {
+  frequency: 'daily' | 'weekdays' | 'weekly'
+  weekday?: number
+  time: string
+  timeZone: string
+  budgetYen?: number
+}
+export type WorkSchedule = SchedulePlan & {
+  enabled: boolean
+  nextAt: string
+  status: 'scheduled' | 'paused' | 'waiting' | 'running' | 'held' | 'completed' | 'recovering'
+  reason?: string
+  lastAt?: string
+  lastRun?: string
+  completedSteps?: number
+  digest: string
+}
 export type Assignment = {
+  schedule?: WorkSchedule
+  interruption?: {
+    reference: string
+    scheduledFor: string
+    inputDigest?: string
+    completedSteps: number
+    stage: string
+    acknowledgedAt?: string
+  }
   /** A shared business outcome. Grouping never merges approval or access scopes. */
   valueGroup?: { id: string; title: string; outcome: string }
   interruptedReview?: { at: string; issue: string; rounds: import('./board.ts').ReviewProgress[] }
@@ -454,6 +482,8 @@ export type ModelReview = {
   after?: ModelVote[]
 }
 export type Session = {
+  /** Server-only recovery journal for the reserved occurrence. */
+  scheduledWork?: import('./recurring.ts').ScheduledWork
   roleBindings?: RoleBindings
   modelReviews?: ModelReview[]
   modelAttempts?: Partial<Record<ModelRole, { key: string; at: string }>>
@@ -639,6 +669,9 @@ export type Dashboard = LedgerRecord<Session> & {
   voice?: { configured: boolean; retryAfterSeconds: number; name?: string }
 }
 export type Command =
+  | { action: 'schedule'; mode: 'acknowledge'; target: string; reference: string }
+  | { action: 'schedule'; target: string; mode: 'save'; plan: SchedulePlan }
+  | { action: 'schedule'; target: string; mode: 'pause' | 'resume' | 'cancel' }
   | {
       action: 'modelPlugin'
       target: string

@@ -1,4 +1,9 @@
 import { Conflict } from './memoryStore.ts'
+export class RuntimeShutdown extends DOMException {
+  constructor() {
+    super('Vivant is stopping', 'AbortError')
+  }
+}
 
 // An HTTP response may end before the operation. Only the in-flight handles
 // live here. The reservation and terminal event live in the ledger.
@@ -27,7 +32,7 @@ export function createOperations() {
     async close() {
       closing = true
       const active = [...jobs.values()]
-      for (const { owner } of active) owner.abort()
+      for (const { owner } of active) owner.abort(new RuntimeShutdown())
       await Promise.allSettled(active.map(({ work }) => work))
     },
   }

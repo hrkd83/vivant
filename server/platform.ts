@@ -1,5 +1,18 @@
-import { commandPhase, costScope } from './usage.ts'
+import { commandPhase, costScope, flushCharges, guardSpending } from './usage.ts'
+import {
+  canSchedule,
+  completeOccurrence,
+  currentSchedule,
+  hashFields,
+  pauseSchedule,
+  recoverOccurrence,
+  reserveOccurrence,
+  setSchedule,
+  type Due,
+  type ScheduledWork,
+} from './recurring.ts'
 import { BoardAgentFailure } from './boardAgent.ts'
+import { RuntimeShutdown } from './operations.ts'
 import { articleText, postedToday } from './blog.ts'
 import { advisoryOutput } from './advisoryReport.ts'
 import { webAttribution } from './webOperations.ts'
@@ -430,11 +443,41 @@ export function change(previous: Session, cmd: Command, available = endpoints())
   }
   const job = locate(state, clean(cmd.target, 64))
   check(!job.supersededBy, '再編済みの業務は履歴から参照できます。後継業務を開いてください。')
+  if (cmd.action === 'schedule') {
+    if (cmd.mode === 'acknowledge') {
+      check(
+        job.interruption &&
+          !job.interruption.acknowledgedAt &&
+          cmd.reference === job.interruption.reference,
+        '照合する実行IDを確認してください。',
+      )
+      job.interruption.acknowledgedAt = new Date().toISOString()
+      if (job.schedule?.status === 'held')
+        job.schedule.reason = '中断した回を照合しました。次の予定から再開できます。'
+      return record(state, cmd.action, job.id, '中断した実行結果を照合。自動再送なし')
+    }
+    check(
+      ['save', 'pause', 'resume', 'cancel'].includes(cmd.mode) && (cmd.mode === 'save' || !!job.schedule),
+      '操作する予定を確認してください。',
+    )
+    if (cmd.mode === 'save' || cmd.mode === 'resume') {
+      check(canSchedule(job, state), '初期設定、審議、現行の業務と送信先への承認を確認してください。')
+      checkReady(job, available)
+    }
+    if (state.scheduledWork?.target === job.id) delete state.scheduledWork
+    try {
+      return record(state, cmd.action, job.id, setSchedule(job, cmd, Date.now()))
+    } catch {
+      throw new Invalid('定期実行の曜日・時刻・タイムゾーン・予算を確認してください。')
+    }
+  }
   if (cmd.action !== 'humanDecision') invalidatePortfolio(state, job.id)
   function done(label: string) {
     return record(state, cmd.action, job.id, label)
   }
   if (cmd.action === 'trashJob') {
+    pauseSchedule(job)
+    if (state.scheduledWork?.target === job.id) delete state.scheduledWork
     // Keep the thread binding intact. With no matching active job, resolveThread
     // rejects the old scope and cannot treat it as a fresh, unlinked handoff.
     delete job.boardQueue
@@ -450,6 +493,8 @@ export function change(previous: Session, cmd: Command, available = endpoints())
   }
   if (cmd.action === 'reopen') {
     check(job.approved, '設計はまだ承認されていません。')
+    pauseSchedule(job)
+    if (state.scheduledWork?.target === job.id) delete state.scheduledWork
     job.approved = false
     archiveBoard(job)
     return { ...done('承認を解除し、担当を休止して再設計を開始'), teamChange: job }
@@ -551,6 +596,7 @@ function prepare(state: Session, cmd: External, available: Endpoint[]) {
     check(job && steps(job.steps).some((step) => !step.name), '命名が必要なAI社員がいません。')
   } else if (cmd.action === 'run') {
     check(job && authorized(job), '現在の設計と接続先に対するAI経営ボード全員の承認が必要です。')
+    check(!job.interruption || job.interruption.acknowledgedAt, '中断した回の外部処理を照合してください。')
     check(
       state.narrative && (job.board ?? job.presetApproval)?.charter === state.narrative.version,
       '企業の原則を確認し、再審議してください。',
@@ -1094,8 +1140,28 @@ export async function apply(...args: Parameters<typeof applyCommand>) {
     const state = (await db.read())?.state
     if (state) target = resolveThread(state, target)?.job?.id ?? 'platform'
   }
-  return costScope({ target, reference, phase: commandPhase(cmd) }, () => applyCommand(...args))
+  const scope = { target, reference, phase: commandPhase(cmd) }
+  if (cmd.action === 'run') {
+    const plan = (await db.read())?.state.assignments.find((j) => j.id === target)?.schedule
+    if (plan?.enabled && plan.budgetYen && (args[7] || plan.status === 'waiting')) {
+      const previous = await db.usage.forReference(reference)
+      const guard = new AbortController()
+      let remaining = plan.budgetYen - previous.yen
+      if (previous.unpriced || remaining <= 0) throw new Invalid('費用の上限と料金情報を確認してください。')
+      args[6] = args[6] ? AbortSignal.any([args[6], guard.signal]) : guard.signal
+      return costScope(scope, () =>
+        guardSpending(
+          (yen) => {
+            if (yen === undefined || (remaining -= yen) <= 0) guard.abort(new BudgetStop())
+          },
+          () => applyCommand(...args),
+        ),
+      )
+    }
+  }
+  return costScope(scope, () => applyCommand(...args))
 }
+class BudgetStop extends Error {}
 async function applyCommand(
   db: DB,
   cmd: Command,
@@ -1104,8 +1170,11 @@ async function applyCommand(
   consent: boolean,
   onQuestion?: (ref: MemoryRef, linked: boolean) => void,
   owner?: AbortSignal,
+  due?: Due,
 ) {
   const available = endpoints()
+  if (cmd.action === 'schedule' && ['save', 'resume', 'acknowledge'].includes(cmd.mode))
+    check(consent, '予定、情報源、送信先と定期実行の許可を確認してください。')
   if (cmd.action === 'narrative') check(consent, '会社情報の登録・利用範囲を確認してください。')
   if (cmd.action === 'reviewPortfolio' || cmd.action === 'resolvePortfolio') {
     check(consent, '業務横断の審議と比較試行を確認してください。')
@@ -1140,11 +1209,27 @@ async function applyCommand(
   requestIds.add(id)
   try {
     let reserved = false
-    const current = await db.change(id, seq, (prev) => {
+    const reservation = due?.resume ? 'resume:' + id + ':' + seq : id
+    const current = await db.change(reservation, seq, (prev) => {
       const alongsideRun = cmd.action === 'chat' && prev?.active?.action === 'run' && !prev.concurrentChat
       const state = alongsideRun ? structuredClone(prev!) : writable(prev!)
       const { job, model } = prepare(state, cmd, available)
       if (cmd.action === 'run') {
+        const waiting = job!.schedule?.status === 'waiting'
+        if (due || waiting) {
+          check(currentSchedule(job!, state), '予定と利用許可を再確認してください。')
+          check(!due || !job!.sources.some((s) => s.route === 'manual'), '今回の手渡し資料が必要です。')
+          reserveOccurrence(
+            state,
+            job!,
+            id,
+            due ?? {
+              scheduledFor: job!.schedule!.nextAt,
+              checkedAt: Date.now(),
+              resume: false,
+            },
+          )
+        }
         if (job?.presetId) job.presetAttemptAt = new Date().toISOString()
         delete job!.boardQueue
         delete job!.queueDigest
@@ -1185,6 +1270,32 @@ async function applyCommand(
     const { job, model, thread } = prepare(current.state, cmd, available)
     const target = job?.id ?? cmd.target ?? 'secretary'
     const signal = owner ?? new AbortController().signal
+    const occurrence =
+      current.state.scheduledWork?.reference === id ? current.state.scheduledWork : undefined
+    const budgetReason = '概算費用が上限に達したか、料金を確認できないため保留しました。'
+    async function checkpoint(
+      phase: ScheduledWork['phase'],
+      label: string,
+      update?: (work: ScheduledWork) => void,
+    ) {
+      signal.throwIfAborted()
+      if (phase === 'ready' && job?.schedule?.budgetYen) await flushCharges()
+      await db.change('checkpoint:' + crypto.randomUUID(), ownsSlot, (prev) => {
+        signal.throwIfAborted()
+        const state = structuredClone(prev!)
+        const draft = locate(state, target)
+        const work = state.scheduledWork
+        check(
+          work?.reference === id && work.digest === draft.schedule?.digest && currentSchedule(draft, state),
+          '予定・実行権限を確認してください。',
+        )
+        update?.(work)
+        work.phase = phase
+        work.stage = label
+        draft.schedule!.completedSteps = work.steps.length
+        return record(state, 'checkpoint', target, label, 'Vivant')
+      })
+    }
     let publication: Publication | undefined
     function finish(
       action: string,
@@ -1201,6 +1312,24 @@ async function applyCommand(
         if ((cmd.action === 'run' || cmd.action === 'design') && state.lastAgents?.target === target)
           delete state.lastAgents
         update(state)
+        if (occurrence) {
+          const draft = locate(state, target)
+          if (action === 'run') {
+            check(
+              currentSchedule(draft, state) && state.scheduledWork?.reference === id,
+              '予定・実行権限を確認してください。',
+            )
+            completeOccurrence(draft.schedule!, Date.now())
+          } else {
+            pauseSchedule(
+              draft,
+              signal.reason instanceof BudgetStop
+                ? budgetReason
+                : label + '。記録を確認してから次回の予定を再開してください。',
+            )
+          }
+          delete state.scheduledWork
+        }
         const teamChange = action === 'nameTeam' && job?.approved ? locate(state, target) : undefined
         return {
           ...record(state, action, eventTarget, label, 'Vivant'),
@@ -1217,25 +1346,29 @@ async function applyCommand(
     let checking = false
     function track(index: number) {
       return async (view: AgentView, agents: AgentView[], turn: number) => {
-        await db.change(id + ':' + (index < 0 ? view.id : index) + ':' + turn, ownsSlot, (prev) => {
-          const state = structuredClone(prev!)
-          check(state.active?.id === id, '処理の記録が変更されています。')
-          const returning = state.active.agents?.some((a) => a.id === view.id)
-          const previous = agents.find((a) => a.id === state.active?.agent)
-          const prefix =
-            !previous || previous.id === view.id
-              ? ''
-              : previous.state === 'waiting'
-                ? '前担当は待機、'
-                : '前担当を回収し、'
-          Object.assign(state.active, { role: view.role, agent: view.id, step: index, agents })
-          const actor = view.name ? view.name + '（' + view.role + '）' : view.role
-          const label =
-            turn === 1
-              ? prefix + actor + (returning ? 'が作業を再開' : 'を生成')
-              : actor + (view.state === 'checking' ? 'が成果を検証' : 'が追加検討')
-          return record(state, turn === 1 ? 'agent' : 'agent-turn', target, label, 'Vivant')
-        })
+        await db.change(
+          reservation + ':' + (index < 0 || occurrence ? view.id + ':' + view.turns : index) + ':' + turn,
+          ownsSlot,
+          (prev) => {
+            const state = structuredClone(prev!)
+            check(state.active?.id === id, '処理の記録が変更されています。')
+            const returning = state.active.agents?.some((a) => a.id === view.id)
+            const previous = agents.find((a) => a.id === state.active?.agent)
+            const prefix =
+              !previous || previous.id === view.id
+                ? ''
+                : previous.state === 'waiting'
+                  ? '前担当は待機、'
+                  : '前担当を回収し、'
+            Object.assign(state.active, { role: view.role, agent: view.id, step: index, agents })
+            const actor = view.name ? view.name + '（' + view.role + '）' : view.role
+            const label =
+              turn === 1
+                ? prefix + actor + (returning ? 'が作業を再開' : 'を生成')
+                : actor + (view.state === 'checking' ? 'が成果を検証' : 'が追加検討')
+            return record(state, turn === 1 ? 'agent' : 'agent-turn', target, label, 'Vivant')
+          },
+        )
       }
     }
     try {
@@ -1520,17 +1653,45 @@ async function applyCommand(
       const material = packet?.text ?? cmd.text
       const webSources: NonNullable<import('./schema.ts').Result['webSources']> = []
       if (packet) validateMaterial(material, job!.sources, job!.executionPlan)
-      for (const source of job!.sources) {
+      if (occurrence?.input) {
+        references.push(...occurrence.input.references)
+        webSources.push(...occurrence.input.webSources)
+      } else if (occurrence) {
+        await checkpoint('sending', '今回の情報源を取得中')
+      }
+      for (const source of occurrence?.input ? [] : job!.sources) {
         if (source.route === 'manual') continue
         signal.throwIfAborted()
         const text = await readMaterial(source, signal)
         references.push({ source: source.name, text })
         if (source.route === 'WEB') webSources.push(...webAttribution(source.name, text))
       }
+      const inputDigest =
+        occurrence &&
+        hashFields(
+          material,
+          cmd.audio,
+          references.map((r) => [r.source, r.text]),
+        )
+      if (occurrence && !occurrence.input)
+        await checkpoint('ready', '今回の入力を確定', (work) => {
+          work.input = { references, webSources, digest: inputDigest! }
+        })
+      if (occurrence?.input) check(inputDigest === occurrence.input.digest, '入力の版が変わりました。')
+      const earlier = interrupted(occurrence?.participants ?? [])
       const outputs = await executeWorkflow({
         runtime,
         job: job!,
         sequence,
+        ...(occurrence && {
+          resumeSteps: occurrence.steps,
+          beforeStep: (index: number) => checkpoint('sending', '工程' + (index + 1) + 'を実行中'),
+          afterStep: (steps) =>
+            checkpoint('ready', '工程の成果を確定', (work) => {
+              work.steps = steps
+              work.participants = [...earlier, ...runtime.snapshots()]
+            }),
+        }),
         model,
         presetChoice,
         text: material,
@@ -1539,6 +1700,7 @@ async function applyCommand(
         track,
       })
       checking = true
+      if (occurrence) await checkpoint('sending', '品質確認を開始')
       assurance = await checkDeliverable({
         job: job!,
         model,
@@ -1553,6 +1715,7 @@ async function applyCommand(
         authors: [
           ...(packet?.author ? [packet.author.agent] : []),
           ...(packet?.advisory?.agents ?? []),
+          ...earlier,
           ...runtime.snapshots(),
         ],
         resolve: headquarters,
@@ -1567,6 +1730,7 @@ async function applyCommand(
         '品質確認で納品を保留しました。実行・成果物で指摘を確認してください。',
       )
       const { checks: quality, edition } = assurance
+      if (occurrence && job?.schedule?.budgetYen) await flushCharges()
       if (job?.presetId) {
         check(
           job.factCheck?.required && quality.length === 2 && quality.every((c) => c.status === 'pass'),
@@ -1612,13 +1776,14 @@ async function applyCommand(
             reference: id,
             ...(edition && { reviewDigest: edition }),
             ...(packet?.priceReview && { priceReview: packet.priceReview }),
+            ...(occurrence && { scheduledFor: occurrence.scheduledFor, inputDigest }),
             ...(packet?.author && { blogAuthor: packet.author }),
             ...(packet?.advisory && { advisory: packet.advisory }),
             ...(webSources.length && { webSources }),
             model: model.id,
             at,
             steps: outputs,
-            agents: runtime.snapshots(),
+            agents: [...earlier, ...runtime.snapshots()],
             ...(job!.executionPlan && { executionPlan: job!.executionPlan }),
             ...(job!.factCheck && { factCheck: job!.factCheck }),
             quality,
@@ -1633,23 +1798,35 @@ async function applyCommand(
       return saved
     } catch (error) {
       await runtime.close()
+      if (occurrence && signal.reason instanceof RuntimeShutdown) {
+        // Do not consume finish:<id> until a terminal result is committed.
+        await db.change('shutdown:' + reservation, ownsSlot, (prev) => {
+          const state = structuredClone(prev!)
+          const label = recoverOccurrence(state)
+          delete state.active
+          return record(state, 'interrupted', target, label ?? '定期実行を中断', 'Vivant')
+        })
+        throw new Invalid('停止のため定期実行を中断しました。')
+      }
       const agents = assurance?.actors ?? runtime.snapshots()
       const held = assurance && assurance.remedy !== 'none' && !signal.aborted ? assurance : undefined
       await finish(
         'failed',
-        signal.aborted
-          ? '中止要求を受け付け、実行枠を解放'
-          : held
-            ? '品質確認で納品を保留　' +
-              held.checks
-                .filter((c) => c.status !== 'pass')
-                .map((c) => c.role)
-                .join('・')
-            : checking
-              ? '品質確認を完了できず納品を停止'
-              : error instanceof ReadIssue
-                ? error.message + '　自動再送していません。'
-                : '処理を中止し、実行枠を解放',
+        signal.reason instanceof BudgetStop
+          ? budgetReason
+          : signal.aborted
+            ? '中止要求を受け付け、実行枠を解放'
+            : held
+              ? '品質確認で納品を保留　' +
+                held.checks
+                  .filter((c) => c.status !== 'pass')
+                  .map((c) => c.role)
+                  .join('・')
+              : checking
+                ? '品質確認を完了できず納品を停止'
+                : error instanceof ReadIssue
+                  ? error.message + '　自動再送していません。'
+                  : '処理を中止し、実行枠を解放',
         (s) => {
           if (agents.length) s.lastAgents = { target, agents }
           if (cmd.action === 'run' && !signal.aborted) {
@@ -1668,6 +1845,7 @@ async function applyCommand(
           }
         },
       )
+      if (signal.reason instanceof BudgetStop) throw new Invalid(budgetReason)
       if (signal.aborted) throw new Invalid('処理を中止しました。自動再送はしていません。')
       if (error instanceof Invalid || error instanceof Conflict) throw error
       if (error instanceof ReadIssue) throw new Invalid(error.message + '　自動再送していません。')
@@ -1688,8 +1866,17 @@ async function applyCommand(
   }
 }
 
+// A resumed occurrence keeps the same reference. Two different crashes
+// require two recoveries, while a replay of one snapshot must be harmless.
+export async function recoverActive(db: DB, saved: { state: Session; seq: number }) {
+  const active = saved.state.active ?? saved.state.concurrentChat
+  if (!active) return
+  await db.change('recover:' + active.id + ':' + saved.seq, saved.seq, (prev) => recover(prev!))
+}
+
 export function recover(prev: Session): Mutation {
   const state = structuredClone(prev)
+  const recovery = recoverOccurrence(state)
   const target = state.active?.target ?? state.concurrentChat!.target
   const reviewed =
     state.active && ['approve', 'reviewBoard', 'trial'].includes(state.active.action)
@@ -1715,6 +1902,12 @@ export function recover(prev: Session): Mutation {
   delete state.concurrentChat
   return {
     ...(minute && { minute }),
-    ...record(state, 'interrupted', target, '再起動前の実行を中断。再送せず実行枠を解放', 'Vivant'),
+    ...record(
+      state,
+      'interrupted',
+      target,
+      recovery ?? '再起動前の実行を中断。再送せず実行枠を解放',
+      'Vivant',
+    ),
   }
 }

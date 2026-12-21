@@ -11,7 +11,7 @@ import { createServer, type IncomingMessage } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { join, extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { openLedger, Conflict, type LedgerRecord } from './ledger.ts'
+import { openLedger, Conflict, RuntimeBusy, type LedgerRecord } from './ledger.ts'
 import { shareWebPacing } from './webTransport.ts'
 import { createOperations, initialResponse } from './operations.ts'
 import { boardScheduler } from './boardScheduler.ts'
@@ -25,7 +25,7 @@ import { extractSource } from './narrativeSources.ts'
 import { runtimeConfig } from './runtime.ts'
 import { hostedTarget } from './hostedHayato.ts'
 import { listenLocalFoundry } from './localFoundry.ts'
-import { initial, apply, check, recover, Invalid } from './platform.ts'
+import { initial, apply, check, recoverActive, Invalid } from './platform.ts'
 import { createSummarizer, handleMemory, InvalidMemory, liaisonScope, recallVoice } from './memory.ts'
 import { endpoints, sourceEndpoints } from './gateway.ts'
 import { callKnowledge, liveKnowledge, planningKnowledge } from './knowledge.ts'
@@ -54,6 +54,8 @@ import { createVoiceService, localOrigin } from './voice.ts'
 import type { Session, Command, Dashboard } from './schema.ts'
 
 const { azure, bind, dedicatedPg } = runtimeConfig()
+const scheduled = process.argv.includes('--scheduled')
+if (scheduled && (!azure || !dedicatedPg)) throw Error('定期ジョブにはAzure専用台帳が必要です。')
 initAIConfig()
 applyGrants([])
 const voice = createVoiceService({
@@ -112,6 +114,10 @@ const db = await openLedger<Session>({
   url: process.env.VIVANT_DATABASE_URL,
   dedicatedPg,
   hosted: hostedTarget(),
+}).catch((error) => {
+  // A live app (or an earlier scheduled invocation) already owns this clock.
+  if (scheduled && error instanceof RuntimeBusy) process.exit(0)
+  throw error
 })
 shareWebPacing(db.webPacing)
 registerKeyStore(await pluginVault(), db.readPluginKey)
@@ -142,15 +148,13 @@ const board = boardScheduler(db, operations, apply, async (state) => {
 })
 const saved = await db.read()
 if (!saved) await db.change('init', 0, initial)
-else if (saved.state.active || saved.state.concurrentChat)
-  await db.change('recover:' + (saved.state.active ?? saved.state.concurrentChat)!.id, saved.seq, (prev) =>
-    recover(prev!),
-  )
+else await recoverActive(db, saved)
 
 // Hosted mode only loads the employee binding. Health checks never allocate a sandbox.
-await db.hayato
-  .start()
-  .catch(() => console.error('AIハヤトを起動できません。実行環境と社員の登録を確認してください。'))
+if (!scheduled)
+  await db.hayato
+    .start()
+    .catch(() => console.error('AIハヤトを起動できません。実行環境と社員の登録を確認してください。'))
 
 async function bytes(req: IncomingMessage, limit: number) {
   const chunks: Buffer[] = []
@@ -204,6 +208,7 @@ async function dashboard(record: LedgerRecord<Session>): Promise<Dashboard> {
     state: {
       ...state,
       portfolioInputs: undefined,
+      scheduledWork: undefined,
       roleBindings: undefined,
       modelAttempts: undefined,
       modelReviews: undefined,
@@ -545,6 +550,7 @@ const app = createServer(async (req, res) => {
           'refreshCatalog',
           'setConnectionTags',
           'setValueGroup',
+          'schedule',
           'forget',
           'intake',
           'newThread',
@@ -676,7 +682,8 @@ async function startJobs() {
   // Do not schedule anything until all protected designs exist.
   await installDefaults(db, priorPermissions)
   await presets.bind()
-  board.start()
+  if (scheduled) await board.check()
+  else board.start()
 }
 const foundryChannel = process.env.VIVANT_FOUNDRY_DIGEST
   ? listenLocalFoundry(process.env.VIVANT_FOUNDRY_DIGEST, () => {
@@ -686,6 +693,23 @@ const foundryChannel = process.env.VIVANT_FOUNDRY_DIGEST
 app.once('close', () => foundryChannel?.close())
 // Local credentials arrive over a private socket after the HTTP app starts.
 // Don't treat the gap as a changed binding and revoke an overdue job.
+if (scheduled) {
+  const stop = () => {
+    void board.close()
+    void operations.close()
+  }
+  process.once('SIGTERM', stop)
+  process.once('SIGINT', stop)
+  try {
+    await startJobs()
+  } finally {
+    await board.close()
+    await operations.close()
+    await flushCharges()
+    await db.close()
+  }
+  process.exit(0)
+}
 if (!foundryChannel) await startJobs()
 app.listen(port, bind, () =>
   console.log(azure ? 'Vivant Azure ready' : 'Vivant   http://127.0.0.1:' + port),

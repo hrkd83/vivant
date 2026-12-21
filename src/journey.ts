@@ -1,5 +1,6 @@
 import type { Assignment, Dashboard, BoardDecision, BoardMinute } from '../server/schema.ts'
 import { boardApproved, needsHuman, reviewing } from './overview.ts'
+import { pendingInterruption, scheduleLabel, scheduleStates } from './scheduleInfo.ts'
 
 export const tabs = {
   chat: '会話',
@@ -26,6 +27,7 @@ export function nextStep(
   data: Dashboard,
 ): { tab: WorkTab; label: string; live?: boolean } {
   const active = data.state.active
+  if (pendingInterruption(job)) return { tab: 'run', label: '中断した外部処理の結果を照合してください' }
   if (active?.action === 'modelRenewal' && active.target === job.id)
     return { tab: 'board', label: 'モデルの切替を審議中', live: true }
   if (reviewing(job, active) && active) {
@@ -71,11 +73,13 @@ export function nextStep(
       label:
         active?.target === job.id && active.action === 'run'
           ? '業務を実行中'
-          : job.results.length
-            ? '運用中　成果物 ' + job.results.length + '件'
-            : job.presetId
-              ? '承認済みです。定例の実行予定を確認できます'
-              : '運用を承認しました。通常実行の資料を渡してください',
+          : job.schedule
+            ? scheduleStates[job.schedule.status] + '　' + scheduleLabel(job.schedule)
+            : job.results.length
+              ? '運用中　成果物 ' + job.results.length + '件'
+              : job.presetId
+                ? '承認済みです。定例の実行予定を確認できます'
+                : '運用を承認しました。通常実行の資料を渡してください',
     }
   if (!data.state.narrative) return { tab: 'board', label: '作戦室で企業の原則を登録してください' }
   if (job.presetId)

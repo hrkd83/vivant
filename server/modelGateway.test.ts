@@ -22,7 +22,12 @@ import { currentCatalog, publishCatalog } from './modelRegistry.ts'
 import { probeModel } from './modelTrial.ts'
 import { pluginCredential, pluginRoute } from './pluginAuth.ts'
 import { customCredential, customRoute, decisionId, liveId, textId } from './pluginBindings.ts'
-import type { ModelGrant, ModelRoute } from './schema.ts'
+import type { ModelGrant, ModelRoute, Session } from './schema.ts'
+import { approvedFixture, fixtureNarrative } from '../scripts/fixtures/board.ts'
+import { openLedger } from './ledger.ts'
+import { apply, initial } from './platform.ts'
+import { boardScheduler } from './boardScheduler.ts'
+import { createOperations } from './operations.ts'
 import { transcribeJapanese, wavDuration } from './speech.ts'
 import { createVoiceService } from './voice.ts'
 import { prepareWork, produceWork } from './workTools.ts'
@@ -419,6 +424,101 @@ test('ローカルとAzureでハヤト・業務実行・経営ボードの審議
     assert.equal(await consultModel('sol', '指示', '審議', options), '結果')
   }
   assert.deepEqual(sent, [textId, textId, board, textId, textId, board])
+})
+
+test('定期業務で情報源を読み直し、購読キーはモデルへの送信だけに使う', async (t) => {
+  const { grants, request } = fixture(t)
+  const source = { id: 'updates', protocol: 'API', name: '更新一覧', url: 'https://data.example.org/feed' }
+  process.env.VIVANT_ENDPOINTS = JSON.stringify([source])
+  const db = await openLedger<Session>({ dir: 'memory://' })
+  const operations = createOperations()
+  const clock = boardScheduler(db, operations)
+  t.after(async () => {
+    await clock.close()
+    await operations.close()
+    await db.close()
+  })
+  const target = crypto.randomUUID()
+  const directory = await db.directory.list()
+  const opened = await db.change('init', 0, () => {
+    const entry = initial()
+    entry.state.modelGrants = grants
+    entry.state.narrative = fixtureNarrative
+    const job = approvedFixture(
+      {
+        id: target,
+        brief: '更新を集計',
+        outcome: '集計表',
+        rules: '原文と照合',
+        model: aiTextId,
+        approved: false,
+        results: [],
+        discussion: [],
+        steps: [{ role: '集計', instruction: '合計を記載する' }],
+        sources: [
+          { name: source.name, route: 'API', scope: '更新数', endpoint: source.id, operation: 'GET /feed' },
+        ],
+      },
+      directory,
+    )
+    delete job.nextReviewAt
+    entry.state.assignments.push(job)
+    return entry
+  })
+  let reads = 0,
+    inferences = 0
+  request.mock.mockImplementation(async (url, init) => {
+    const headers = new Headers(init?.headers)
+    if (url === source.url) {
+      assert.equal(headers.has('api-key'), false)
+      return Response.json({ updates: ++reads })
+    }
+    assert.equal(url, endpoint + paths[textId])
+    assert.equal(headers.get('api-key'), key)
+    assert.ok(!String(init?.body).includes(key))
+    const task = JSON.parse(JSON.parse(String(init?.body)).input)
+    inferences++
+    const reply = task.品質確認
+      ? { status: 'pass', reason: '原文と一致' }
+      : task.draft
+        ? { action: 'accept', value: null }
+        : { action: 'propose', value: '更新は1件です。' }
+    return Response.json({
+      output: [
+        {
+          type: 'message',
+          role: 'assistant',
+          content: [{ type: 'output_text', text: JSON.stringify(reply) }],
+        },
+      ],
+    })
+  })
+  const saved = await apply(
+    db,
+    {
+      action: 'schedule',
+      target,
+      mode: 'save',
+      plan: { frequency: 'daily', time: '09:00', timeZone: 'Asia/Tokyo' },
+    },
+    crypto.randomUUID(),
+    opened.seq,
+    true,
+  )
+  await clock.check(Date.parse(saved.state.assignments[0].schedule!.nextAt))
+  const result = (await db.read())!
+  const first = result.state.assignments[0]
+  assert.equal(first.schedule?.status, 'completed')
+  assert.equal(first.results[0].steps[0].output, '更新は1件です。')
+  assert.equal(reads, 1)
+  assert.equal(inferences, 4)
+  assert.ok(!JSON.stringify(result).includes(key))
+  delete process.env.VIVANT_MODEL_GATEWAY_ORIGIN
+  applyGrants(grants)
+  await clock.check(Date.parse(first.schedule!.nextAt))
+  assert.equal((await db.read())!.state.assignments[0].schedule?.status, 'held')
+  assert.equal(reads, 1)
+  assert.equal(inferences, 4)
 })
 
 test('許可外URLと異なる用途の資格情報を拒否し、Azureの認証をAPIMへ転送しない', async (t) => {

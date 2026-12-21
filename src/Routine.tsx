@@ -2,6 +2,7 @@ import { CalendarClock, ChevronRight } from 'lucide-react'
 import type { Assignment, Dashboard, PresetId, PresetJob } from '../server/schema'
 import { boardApproved } from './overview'
 import { nextStep, tabs } from './journey'
+import { ScheduleSummary } from './WorkSchedule'
 import './Routine.css'
 
 const date = new Intl.DateTimeFormat('ja-JP', {
@@ -88,7 +89,7 @@ export function Routine({
   href?: string
   compact?: boolean
 }) {
-  if (!job.presetId) return null
+  if (!job.presetId) return href ? <ScheduleSummary job={job} href={href} compact={compact} /> : null
   const task = data.presets?.find((item) => item.id === job.presetId)
   const approved = boardApproved(job)
   const step = nextStep(job, data)
