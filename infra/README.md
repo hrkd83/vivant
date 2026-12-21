@@ -12,6 +12,8 @@ flowchart TB
       Auth["Container Apps 組み込み認証"] --> App["Vivant 本体<br/>React・Node.js・Python"]
       App -->|"マネージド ID・TLS"| PG[("PostgreSQL 17<br/>スレッド・発言・業務・社員・履歴")]
       ACR["Container Registry Basic"] -->|"イメージ取得"| App
+      ACR -->|"本体と同じイメージ"| Job["Container Apps Job<br/>任意の間隔で起動"]
+      Job -->|"予定と進捗を照合"| PG
       subgraph Foundry["Vivant 専用 Foundry"]
         Project["プロジェクト"] --> Hayato["社員別 Hosted Agent<br/>連絡官1人・専門担当4人・品質管理担当2人・経営ボード5人"]
       end
@@ -19,6 +21,9 @@ flowchart TB
       ACR -->|"本部共通の実行イメージ"| Hayato
     end
     App -->|"本体のマネージドIDで推論を要求"| External["既存のモデル提供用 Foundry"]
+    App -->|"購読キー"| Gateway["既存の APIM"]
+    Job -->|"購読キー"| Gateway
+    Gateway --> External
     Person <-->|"音声・WebRTC"| External
     Hayato -.->|"社員IDと照合"| AgentID["Microsoft Entra Agent ID"]
 ```
@@ -41,7 +46,7 @@ $env:AZURE_ENV_NAME = 'dev'
 | `.local/<環境名>/params.local.json` | 配備先、名前、ネットワーク、DB管理グループ、配備段階を記入します。秘密値は含めません。 |
 | [config](config/) | `configFile` が選ぶ標準設定です。パスは公開例のある `params/` を起点とし、ローカルに展開しても変えません。 |
 | [config/capacity](config/capacity/) | [Container Apps](config/capacity/container-apps.json)・[PostgreSQL](config/capacity/postgresql.json)・[ACR](config/capacity/container-registry.json) ごとに、[容量定義](modules/capacity.bicep) が `common` に `profiles.<capacityProfile>` を重ねます。 |
-| [main.bicepparam](main.bicepparam) | `AZURE_ENV_NAME` で選択した環境の JSON を読み込み、[main.bicep](main.bicep) に渡します。本体を配備するときだけ `VIVANT_LOGIN_CLIENT_SECRET` をセキュアパラメーターとして受け取ります。 |
+| [main.bicepparam](main.bicepparam) | `AZURE_ENV_NAME` で選択した JSON を [main.bicep](main.bicep) に渡します。本体の配備時に `VIVANT_LOGIN_CLIENT_SECRET`、APIMを使う場合は `VIVANT_APIM_KEY_MAIN` もセキュアパラメーターとして受け取ります。 |
 
 `environmentName` は英小文字で始まる英小文字・数字の1〜4文字です。`productName` は英小文字で始まる1〜12文字で、数字と単語間のハイフンも使えます。`dev` と `vivant` の場合、専用リソースグループは `rg-dev-vivant-svc`、本体は `dev-vivant-<suffix>`、DBは `pg-dev-vivant-<suffix>` となります。環境名と容量設定は別々に選べます。例として、環境名 `qa1` にプロファイル `stg` を指定できます。
 
@@ -54,6 +59,7 @@ $env:AZURE_ENV_NAME = 'dev'
 | [main.bicep](main.bicep) | サブスクリプションを対象に専用の `rg-<environmentName>-<productName>-svc` を新設。既存のモデル提供用FoundryとAPIMは管理対象外 |
 | [runtime.bicep](modules/container-apps/runtime.bicep) | Container Apps環境のConsumptionプロファイル、アプリ専用のユーザー割り当てマネージドID、ACR Basic。アプリとFoundryプロジェクトのIDにレジストリ単位でAcrPullを付与 |
 | [app.bicep](modules/container-apps/app.bicep) | 0.5 vCPU、1 GiB、0〜1レプリカ、ポート4317。組み込み認証と送信元IPv4を試用者に限定。起動・準備・生存確認はTCP |
+| [定期実行](#azure-schedule) | 同じ環境・ID・ダイジェストの Container Apps Job。自動起動は既定で無効。外部向けの HTTP 入口はありません。 |
 | [postgres.bicep](modules/services/postgres.bicep) | PostgreSQL Flexible Server 17、B1ms、32 GiB、単一構成、バックアップ7日。Entra認証専用。アプリDBは `vivant`。[会話の保存設計](../docs/chat-storage.md) |
 | [foundry.bicep](modules/services/foundry.bicep) | アカウントとプロジェクト、各マネージドID、Private EndpointとDNS。キー認証・公開アクセスは無効。Agent Serviceは[プラットフォーム管理のデータ領域を使う構成](https://learn.microsoft.com/en-us/azure/foundry/agents/concepts/networking-options)を想定 |
 | [network.bicep](modules/network/network.bicep) | 試作用VNet。アプリ、DB、エージェント、Private Endpointの4つに分ける。DBとFoundryの名前解決用ゾーンは各モジュール内で定義 |
@@ -121,12 +127,23 @@ az deployment sub what-if --subscription $settings.subscriptionId --location $se
 ### 4. 本部社員と外部モデルを接続する　同じ `phase=access` を更新
 
 1. [本部社員の初回登録とEntra照合](hosted.md)に従います。初回アクセス後の名簿から社員IDと定義の版を取得し、専用プロジェクトで登録したHosted Agentの版、イメージ、Entra Agent IDを照合します。ハヤトの照合結果は `hayatoBinding`、専門担当4人・品質管理担当2人・経営ボード5人の照合結果は配列 `specialistBindings` で渡します。ハヤトだけを登録して接続確認を始められます。Azureでの業務開始の決議には専門担当4人・経営ボード5人に加え、[品質確認計画](../docs/board.md#通常実行と試行に共通の品質確認)に応じた担当が必要です。AIリツは全件で必須です。すでに紐付けた社員の照合結果が欠けている場合は起動を拒否します。
-2. 既存のモデル提供用Foundryに、本体の `appPrincipalId` から承認済みのモデルを利用するための権限と通信経路が必要です。外部リソースへの権限付与はこのBicepの対象外です。ハヤトは同じWebSocketで本体に推論を依頼します。認証情報を本体が管理し、ハヤトにはモデルのキーやDB接続情報を渡しません。通話の音声はブラウザとLiveの間で流れます。
-3. ローカルの接続設定は `.local/<環境名>/secrets/ai.json` に置きます。`AZURE_ENV_NAME` のローカル既定値は `dev` です。`node scripts/azure-profile.mjs` で資格情報を取得せず形式を確認し、下記の手順で配備用に変換します。
+2. APIM経由では[購読キーと接続先](#gateway)を設定します。Foundry直結では本体の `appPrincipalId` に承認済みモデルへの権限と通信経路を用意します。外部リソースへの権限付与はこのBicepの対象外です。
+3. ハヤトは本体に推論を依頼します。本体からハヤトにモデルのキーやDB接続情報を渡しません。通話の音声はブラウザとLiveの間を流れます。
 4. 上記の更新手順で外部モデル設定と社員別の登録情報を同時に設定します。アプリのマネージドIDには照合対象の各エージェントに限定してFoundry Agent Consumerを付与します。起動時に社員ID・版・専用プロジェクトを照合し、異なる対応関係を拒否します。再度空の設定を渡しても、増分配備で以前のロール割り当てや社員の登録は取り消されません。
 5. 本人確認とテキスト・音声の引き継ぎを試し、[停止試験](hosted.md)と、放置後に本体が0台になることを確認します。初回起動時間、処理ごとの起動・停止時間、料金の反映は実環境で計測します。
 
-#### 既存のモデルを用途別に指定する
+<a id="gateway"></a>
+
+#### APIMの購読キーで接続する
+
+1. `.local/<環境名>/params.local.json` の `gatewayOrigin` に、信頼するHTTPSオリジンを英小文字で指定します。例は `https://gateway.example.invalid` です。ポート・パス・末尾のスラッシュ・クエリは指定しません。この値が `VIVANT_MODEL_GATEWAY_ORIGIN` として本体と有効な定期ジョブに渡り、画面の初期値とサーバー側の購読キーの送信先になります。ゲートウェイだけを使う場合、`modelProfile` は `{}` のままにできます。`hayatoBinding` と `specialistBindings` の本人照合は従来通りです。
+2. 配備時のプロセスに `VIVANT_APIM_KEY_MAIN` を安全な入力経路から渡します。キーは配備用JSON、コマンド履歴、出力に残しません。Bicepが本体と有効な定期ジョブのシークレットに登録して環境変数で参照させます。サインイン用シークレットは本体だけが使います。
+3. [モデルごとの接続設定](../docs/plugin-auth.md#apim)で「API Management（APIM）」を選びます。Azure Container Appsでは「購読キー（サーバー設定名）」に `VIVANT_APIM_KEY_MAIN` を指定します。画面の「ゲートウェイURL」は編集できますが、サーバー側のキーを使う場合は `gatewayOrigin` と完全に一致させます。操作ごとのPOST先を確かめてから、必要に応じて「接続確認」を押します。試験用の入力で実際のAPIを呼び出すため、料金が発生する場合があります。接続定義の登録と利用許可は別途行います。共有購読ではゲートウェイ上の監査単位も購読になります。
+4. キーの更新時は新しい値で再配備し、[既存リビジョンの再起動](https://learn.microsoft.com/azure/container-apps/manage-secrets)または新リビジョンの起動と、次のジョブでの疎通を確認してから古いキーを無効にします。接続を解除する時は対象業務を停止し、`gatewayOrigin` を空にして再配備します。
+
+#### 既存のFoundryに直接接続する
+
+ローカルの接続設定は `.local/<環境名>/secrets/ai.json` に置きます。`AZURE_ENV_NAME` のローカル既定値は `dev` です。
 
 PowerShell で対象の `AZURE_ENV_NAME` を指定してから [変換スクリプト](../scripts/azure-profile.mjs) を実行します。
 
@@ -149,6 +166,23 @@ node scripts/azure-profile.mjs --json > ".local/$env:AZURE_ENV_NAME/generated/mo
 例のIDは利用可否を示すものではありません。対象のFoundryで利用可能な配備と社内の許可を確認します。参照専用のカタログにだけ載っているモデルは、これらの一覧に含められません。
 
 `executionModels` を指定するときは、同じFoundryの `decision` に配備ID `decision-1-1` を指定します。Microsoft Decision-1.1に業務要件、担当の指示、負荷や品質の情報を渡してモデルと推論強度を選ぶためです。[業務開始・日次の審議](../docs/board.md#工程と品質担当ごとのモデル選定)には `organization.sol` の許可も必要です。`executionModels` を省略すると従来の単一モデル構成を利用できます。すでに承認した実行計画のモデルが利用できなくなった場合は、その業務を止めて設定と再審議の必要性を確認します。
+
+<a id="azure-schedule"></a>
+
+### 本体が0台の間も予定を確認する
+
+`scheduledJobMinutes` は [Container Apps Job](https://learn.microsoft.com/azure/container-apps/jobs) が予定を確認する間隔です。各業務の頻度・時刻・タイムゾーンはVivantで承認し、PostgreSQLの台帳に保存します。Azureの配備・時刻精度・停止復旧はまだ実測していません。
+
+| 値 | 挙動 |
+|---|---|
+| 未指定または `0` | 自動起動を無効にします。増分配備で古いスケジュールが残らないよう、Jobを手動起動に設定し、実行内容をNodeのバージョン表示だけに戻します。 |
+| `1`、`5`、`10`、`15`、`30` | `application` または `access` で指定した分間隔のUTC cronを設定します。毎分なら1日1,440回、5分間隔なら288回です。予定がない場合やロックを取得できない場合にも起動コストがかかります。 |
+
+1. 初回は `0` のまま手動で業務の完了を確認します。承認した予定と許容できる遅延を確認し、`.local/<環境名>/params.local.json` の間隔を変更して再配備します。開始時刻には次の確認までの時間とコールドスタート、先行処理の待ち時間が加わります。
+2. ブラウザを閉じ、本体のレプリカが0台になった後に、Jobの実行履歴と台帳の予定時刻・実行ID・成果物を照合します。Jobは `node server/main.ts --scheduled` で同じ業務処理を1回起動し、期限が来た仕事を処理して終了します。Web用レプリカの起動や認証例外の追加は不要です。
+3. 本体または別のJobが台帳のロックを持つ間、後続のJobは仕事を取得せずに正常終了します。通常の本体は起動時と稼働中の60秒ごとに確認します。逆にJobの処理中は新たに起動した本体もロックを取得できず、画面の利用が待たされることがあります。
+4. Jobのレプリカごとの上限は24時間で、自動リトライは0回です。次回の起動時に確定済み工程と進捗を照合します。外部への送信結果が不明な処理は自動再送を保留するため、台帳と外部の実行履歴を確認します。
+5. 定期起動を止めるときは、現在の `application` または `access` で `scheduledJobMinutes` を `0` にして再配備し、トリガーが手動になったことと実行中のJobの終了を確認します。`foundation` へ戻すだけでは作成済みのJobは更新されません。業務自体の予定を止めるときはVivantで停止します。
 
 ### 待機料金を抑える仕組み
 
@@ -174,4 +208,4 @@ node scripts/azure-profile.mjs --json > ".local/$env:AZURE_ENV_NAME/generated/mo
 
 **配備後の検証点**　[Hosted AgentのWebSocket](https://learn.microsoft.com/en-us/azure/foundry/agents/how-to/build-voice-agent#maximum-connection-duration)は1接続あたり約30分、PingとPongを含め無通信が5分続くと切断されます。120秒を超えてモデルを待つ間の休止判定、通話中の長いHTTP応答、複数の推論が1接続の寿命を超える場合の挙動を実機で確認します。一時切断は同一セッションと同じSDKタスクに再接続し、未確認の応答だけを通番と内容で照合します。再接続に失敗した場合やプロセスを失った場合は中断し、モデルやツールを自動で再実行しません。
 
-受付は単一レプリカで実行し、受付と完了の記録をPostgreSQLに残します。APIのプロセスが失われた場合、再起動時に中断として記録し未確認の停止要求を再照合します。ゼロスケールや再配備をまたぐ業務の自動再開は未対応です。試験中は進捗の確認を続け、実行中のリビジョン更新を避けてください。
+受付は単一レプリカで実行し、受付と完了の記録をPostgreSQLに残します。定期業務の再開条件は[定期実行](#azure-schedule)を参照してください。試験中は進捗の確認を続け、実行中のリビジョン更新を避けてください。
