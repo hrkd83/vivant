@@ -3,12 +3,19 @@ import { serviceOperations } from '../server/azureServices'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, BookOpenText, ExternalLink, FileUp, Globe, Layers3, X } from 'lucide-react'
 import type { Dashboard, NarrativeFields, NarrativeSource } from '../server/schema'
+import type { ManualSource } from '../server/narrativeSources'
 import { narrativeKeys, narrativeRules } from '../server/narrative'
 import { appCredentials } from './appRequest'
 import './NarrativeSources.css'
 
-type Extract = { name: string; url?: string; text: string }
-type Item = { id: string; included: boolean; source: Extract }
+type Extract = Omit<ManualSource, 'analysis'>
+type Item = {
+  id: string
+  included: boolean
+  source: Extract
+  analysis?: ManualSource['analysis']
+  pending?: File
+}
 type Organized = { fields: Partial<NarrativeFields>; sources: NarrativeSource[] }
 type Props = {
   data: Dashboard
@@ -22,7 +29,7 @@ async function request<T>(
   route: 'extract' | 'organize',
   input: File | { url: string } | { sources: Extract[]; model: string },
   signal: AbortSignal,
-  ocr = false,
+  analysis?: 'preview' | 'confirmed',
 ) {
   const file = input instanceof File ? input : undefined
   const response = await fetch('/api/narrative/' + route, {
@@ -34,8 +41,8 @@ async function request<T>(
       'X-Vivant': 'local',
       'Content-Type': file ? 'application/octet-stream' : 'application/json',
       ...(file && { 'X-Vivant-Filename': encodeURIComponent(file.name) }),
-      ...((route === 'organize' || ocr) && { 'X-Vivant-External': 'confirmed' }),
-      ...(ocr && { 'X-Vivant-Ocr': 'confirmed' }),
+      ...((route === 'organize' || analysis === 'confirmed') && { 'X-Vivant-External': 'confirmed' }),
+      ...(analysis && { 'X-Vivant-Document-Analysis': analysis }),
     },
     body: file ?? JSON.stringify(input),
     signal,
@@ -52,10 +59,17 @@ function errorMessage(error: unknown) {
     : '応答を確認できません。再送はしていません。'
 }
 
-export function SourceLink({ source }: { source: NarrativeSource }) {
+export function SourceLink({
+  source,
+  page,
+}: {
+  source: Pick<NarrativeSource, 'name' | 'url' | 'kind'>
+  page?: number
+}) {
   const { url, kind, name } = source
   const target = url && URL.canParse(url) && new URL(url)
   if (!target || target.protocol !== 'https:' || target.username || target.password) return <>{name}</>
+  if (page) target.hash = 'page=' + page
   return (
     <a
       className="narrative-source-link"
@@ -66,6 +80,7 @@ export function SourceLink({ source }: { source: NarrativeSource }) {
     >
       {kind === 'pdf' && <b>PDF</b>}
       <span>{name}</span>
+      {page && <b>{page}ページ</b>}
       <ExternalLink aria-hidden />
     </a>
   )
@@ -87,7 +102,7 @@ export function Proposals({ result, onExtract }: { result: Organized; onExtract?
             .map((source, i) => (
               <blockquote key={i}>
                 <small>
-                  <SourceLink source={source} />
+                  <SourceLink source={source} page={source.pages?.[key]} />
                 </small>
                 {source.quotes[key]}
               </blockquote>
@@ -121,12 +136,13 @@ export function NarrativeSources({ data, onExtract }: Props) {
   const documentRead = data.modelPlugins?.find(
     (plugin) => plugin.id === serviceOperations.read.id && plugin.status === 'enabled' && !plugin.reason,
   )
-  const [ocr, setOcr] = useState(false)
   const models = data.endpoints.filter((ep) => ep.protocol === 'LLM')
   const [selection, select] = useState('')
-  const selected =
+  const legacyModel =
     models.find((ep) => ep.id === (selection || data.defaults?.secretary)) ??
     (!selection ? models[0] : undefined)
+  const research = data.setupOptions?.researchModel
+  const selected = data.state.setup ? research : legacyModel
   const [url, setUrl] = useState('')
   const [items, update] = useState<Item[]>([])
   const [result, setResult] = useState<Organized>()
@@ -179,13 +195,23 @@ export function NarrativeSources({ data, onExtract }: Props) {
             if (!address || address.protocol !== 'https:' || address.username || address.password)
               throw Error('認証が不要な公開HTTPSのURLを指定してください。')
           }
-          const raw = await request<Extract>('extract', input, signal, !!documentRead && ocr)
+          const mode = !documentRead
+            ? undefined
+            : input instanceof File
+              ? /\.pdf$/i.test(input.name)
+                ? 'preview'
+                : undefined
+              : 'confirmed'
+          const raw = await request<ManualSource>('extract', input, signal, mode)
           signal.throwIfAborted()
-          if (!raw?.text?.trim()) throw Error('読み取れるテキストがありません。')
+          const pending = input instanceof File && raw?.analysis?.status === 'pending' ? input : undefined
+          if (!raw?.text?.trim() && !pending) throw Error('読み取れるテキストがありません。')
           const item = {
             id: crypto.randomUUID(),
-            included: true,
+            included: !pending,
             source: { name: raw.name, url: raw.url, text: raw.text },
+            analysis: raw.analysis,
+            pending,
           }
           update((previous) => [...previous, item])
           if (!(input instanceof File)) setUrl('')
@@ -196,6 +222,37 @@ export function NarrativeSources({ data, onExtract }: Props) {
       }
       setError(issues.join('\n'))
     })
+  }
+  function supplement(item: Item) {
+    const file = item.pending
+    if (!file || !documentRead) return
+    void run(async (signal) => {
+      setProgress('PDFの読み取り中　' + file.name)
+      const raw = await request<ManualSource>('extract', file, signal, 'confirmed')
+      signal.throwIfAborted()
+      if (!raw?.text?.trim()) throw Error('読み取れるテキストがありません。')
+      change(
+        items.map((current) =>
+          current === item
+            ? {
+                ...item,
+                included: true,
+                source: { ...item.source, text: raw.text },
+                analysis: raw.analysis,
+                pending: undefined,
+              }
+            : current,
+        ),
+      )
+    })
+  }
+  function keepLocal(item: Item) {
+    if (!item.source.text) return change(items.filter((i) => i !== item))
+    change(
+      items.map((i) =>
+        i === item ? { ...i, included: true, analysis: undefined, pending: undefined } : i,
+      ),
+    )
   }
   function organize() {
     if (!valid || !selected) return
@@ -221,18 +278,6 @@ export function NarrativeSources({ data, onExtract }: Props) {
           件。取り込んだ本文を確認・編集してから、整理する資料を選べます。
         </small>
       </header>
-      {documentRead && (
-        <label className="narrative-option">
-          <input type="checkbox" checked={ocr} disabled={busy} onChange={(e) => setOcr(e.target.checked)} />
-          <span>
-            スキャンPDFにOCRを使う
-            <small>
-              取り込み時に文字を抽出できないPDFを{documentRead.name}に送信し、先頭から
-              {limits.company.ocrPages}ページまで読み取ります。利用料が発生します。
-            </small>
-          </span>
-        </label>
-      )}
       <div className="source-inputs">
         <div>
           <label className="source-upload" aria-disabled={busy || full}>
@@ -251,9 +296,14 @@ export function NarrativeSources({ data, onExtract }: Props) {
             />
           </label>
           <small>
-            {documentRead && ocr ? 'PDF' : 'テキスト層のあるPDF'}、DOCX、PPTX、XLSX、TXT、MD、CSV、HTML。1件
+            {documentRead ? 'PDF' : 'テキスト層のあるPDF'}、DOCX、PPTX、XLSX、TXT、MD、CSV、HTML。1件
             {fileMiB} MiBまで。
           </small>
+          {documentRead && (
+            <small>
+              選択したPDFはまずVivant内で読み取ります。補完が必要な場合だけ、原本を送信する前に確認します。
+            </small>
+          )}
         </div>
         <div>
           <div className="source-url">
@@ -287,6 +337,12 @@ export function NarrativeSources({ data, onExtract }: Props) {
           <small>
             指定した公開HTTPSページを1件だけ取得します。認証情報や共有用トークンを含むURLは使わないでください。
           </small>
+          {documentRead && (
+            <small>
+              公開PDFの補完が必要な場合、原本を{documentRead.name}に送信し、先頭{limits.company.ocrPages}
+              ページ以内をReadまたはLayoutで解析します。利用料が発生します。
+            </small>
+          )}
         </div>
       </div>
       {!!items.length && (
@@ -304,14 +360,14 @@ export function NarrativeSources({ data, onExtract }: Props) {
             整理に使う資料にチェックを入れ、不要な箇所を削除してください。元の資料は変更されません。
           </small>
           {items.map((item) => {
-            const { source } = item
+            const { source, analysis, pending } = item
             return (
               <div key={item.id} className="source-preview">
                 <div>
                   <label>
                     <input
                       type="checkbox"
-                      disabled={busy}
+                      disabled={busy || !!pending}
                       checked={item.included}
                       onChange={(e) =>
                         change(items.map((i) => (i === item ? { ...item, included: e.target.checked } : i)))
@@ -331,50 +387,106 @@ export function NarrativeSources({ data, onExtract }: Props) {
                   </button>
                 </div>
                 {source.url && <small>{source.url}</small>}
-                <textarea
-                  aria-label={source.name + 'の本文'}
-                  rows={5}
-                  spellCheck={false}
-                  readOnly={busy}
-                  value={source.text}
-                  onChange={(e) =>
-                    change(
-                      items.map((i) =>
-                        i === item ? { ...item, source: { ...source, text: e.target.value } } : i,
-                      ),
-                    )
-                  }
-                />
+                {analysis && (
+                  <section className="source-analysis">
+                    {pending ? (
+                      <>
+                        <small>
+                          {source.text ? '表や文字を補完できます。' : '文字を抽出できませんでした。'}
+                          PDFの原本をAzure Document Intelligenceに送信し、
+                          {analysis.model === 'layout' ? 'Layout' : 'Read'}で指定ページ（{analysis.pages}
+                          ）を解析できます。利用料が発生します。
+                        </small>
+                        <div className="row wrap">
+                          {documentRead && (
+                            <button
+                              className="secondary"
+                              type="button"
+                              disabled={busy}
+                              onClick={() => supplement(item)}
+                            >
+                              原本を送信して読み取る
+                            </button>
+                          )}
+                          <button
+                            className="link"
+                            type="button"
+                            disabled={busy}
+                            onClick={() => keepLocal(item)}
+                          >
+                            {source.text ? '送信せずに本文を使う' : '送信せずに取り消す'}
+                          </button>
+                        </div>
+                      </>
+                    ) : (
+                      <small>
+                        {analysis.model === 'layout' ? 'Layout' : 'Read'}（対象ページ {analysis.pages}）
+                        {analysis.status === 'used'
+                          ? 'で解析しました。'
+                          : 'で補完できなかったため、Vivant内で読み取った本文を残しました。'}
+                      </small>
+                    )}
+                  </section>
+                )}
+                {(!pending || source.text) && (
+                  <textarea
+                    aria-label={source.name + 'の本文'}
+                    rows={5}
+                    spellCheck={false}
+                    readOnly={busy || !!pending}
+                    value={source.text}
+                    onChange={(e) =>
+                      change(
+                        items.map((i) =>
+                          i === item ? { ...item, source: { ...source, text: e.target.value } } : i,
+                        ),
+                      )
+                    }
+                  />
+                )}
               </div>
             )
           })}
           <div className="source-organize">
-            <label>
-              整理に使うモデル
-              <select
-                value={selected?.id ?? ''}
-                onChange={(e) => {
-                  select(e.target.value)
-                  setResult(undefined)
-                  setError('')
-                }}
-                disabled={busy || !models.length}
-              >
-                {!selected && <option value="">モデルを選択</option>}
-                {models.map((ep) => (
-                  <option key={ep.id} value={ep.id}>
-                    {ep.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+            {!data.state.setup && (
+              <label>
+                整理に使うモデル
+                <select
+                  value={selected?.id ?? ''}
+                  onChange={(e) => {
+                    select(e.target.value)
+                    setResult(undefined)
+                    setError('')
+                  }}
+                  disabled={busy || !models.length}
+                >
+                  {!selected && <option value="">モデルを選択</option>}
+                  {models.map((ep) => (
+                    <option key={ep.id} value={ep.id}>
+                      {ep.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <small>
               {chosen.length}件を選択中　{count(length)} / {count(limit)}文字
             </small>
             {selected ? (
               <p>
-                選んだ資料の番号とプレビューの本文を{selected.name}
+                選んだ資料の番号とプレビューの本文を
+                {data.state.setup && research
+                  ? `経営ボードと同じ${research.name}（推論強度 ${research.effort}）`
+                  : selected.name}
                 に送信して整理します。資料名とURLはVivantで出典に使います。モデルの利用料が発生します。
+              </p>
+            ) : data.state.setup ? (
+              <p>
+                本文のプレビューはこのまま確認できます。整理するには
+                <a href="#setup" target="_blank" rel="noopener">
+                  セットアップ
+                </a>
+                で経営ボードのモデルと接続を確認してください。
               </p>
             ) : (
               <p>

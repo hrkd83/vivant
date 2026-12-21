@@ -1,17 +1,19 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { CheckCircle2, Globe, LoaderCircle, ScanText, X } from 'lucide-react'
-import { serviceOperations } from '../server/azureServices'
 import { limits } from '../server/limits'
 import { narrativeKeys } from '../server/narrative'
 import type {
   CompanyProgress,
+  CompanyResearch,
   CompanySummary,
   Dashboard,
   NarrativeFields,
   NarrativeSource,
+  ResearchServices,
 } from '../server/schema'
 import { appCredentials } from './appRequest'
 import { Proposals } from './NarrativeSources'
+import { DocumentReport, ResearchPlan, ResearchSelection } from './CompanyResearch'
 import './CompanySite.css'
 
 type Result = {
@@ -26,18 +28,26 @@ type Props = {
   fields: NarrativeFields
   disabled: boolean
   setReading: (active: boolean) => void
-  onExtract: (fields: Result['fields'], sources: NarrativeSource[]) => void
+  research?: CompanyResearch
+  onResearch: (research?: CompanyResearch) => void
+  onExtract: (fields: Result['fields'], sources: NarrativeSource[], url: string) => void
 }
 const stageNames = {
   discover: 'サイトマップとリンクを探索中',
+  profile: '会社概要と公開情報から探索方針を検討中',
   collect: '関連ページとPDFを読み取り中',
+  refine: '不足項目を別の資料で確認中',
   organize: '候補と出典を整理中',
 }
 const { documents, pdfMiB, sitemaps, entries, ocrDocuments, ocrPages } = limits.company
 const count = (n: number) => n.toLocaleString('ja-JP')
 
 async function collect(
-  input: { url: string; model: string; ocr?: boolean; language?: boolean },
+  input: {
+    url: string
+    model: string
+    services: ResearchServices
+  },
   progress: (event: CompanyProgress) => void,
   signal: AbortSignal,
 ): Promise<Result> {
@@ -90,32 +100,41 @@ function Coverage({ report }: { report: CompanyProgress | CompanySummary }) {
         読取 {count(report.read)}件（PDF {count(report.pdfs)}件）
       </span>
       {report.skipped > 0 && <span>スキップ {count(report.skipped)}件</span>}
+      {'passes' in report && !!report.passes && <span>モデルでの整理 {report.passes}回</span>}
+      {'durationMs' in report && !!report.durationMs && (
+        <span>所要時間 {Math.ceil(report.durationMs / 1000)}秒</span>
+      )}
     </small>
   )
 }
 
-export function CompanySite({ data, fields, disabled, setReading, onExtract }: Props) {
-  const models = data.endpoints.filter((ep) => ep.protocol === 'LLM')
-  const preferred =
-    data.setupOptions?.activeExecution ?? data.state.setup?.execution ?? data.defaults?.secretary
-  const [model, select] = useState(
-    () => models.find((ep) => ep.id === preferred)?.id ?? models[0]?.id ?? '',
-  )
-  const selected = models.find((ep) => ep.id === model)
-  const available = (id: string) =>
-    data.modelPlugins?.find((p) => p.id === id && p.status === 'enabled' && !p.reason)
-  const documentRead = available(serviceOperations.read.id)
-  const language = available(serviceOperations.language.id)
-  const [useOcr, toggleOcr] = useState(false)
-  const [useLanguage, toggleLanguage] = useState(false)
-  const [url, setUrl] = useState('')
+export function CompanySite({
+  data,
+  fields,
+  disabled,
+  setReading,
+  onExtract,
+  research,
+  onResearch,
+}: Props) {
+  const researchModel = data.setupOptions?.researchModel
+  const services = data.setupOptions?.researchServices ?? {}
+  const [initial] = useState(research)
+  const [url, setUrl] = useState(initial?.url ?? '')
   const [error, setError] = useState('')
-  const [result, setResult] = useState<Result>()
+  const [result, setResult] = useState<Result & { url: string }>()
   const [progress, setProgress] = useState<CompanyProgress>()
   const operation = useRef<AbortController | null>(null)
   const panel = useRef<HTMLElement>(null)
   const busy = !!progress
   const summary = result?.summary
+  const report = result
+    ? {
+        url: result.url,
+        profile: result.summary.profile ?? [],
+        strategy: result.summary.strategy ?? [],
+      }
+    : initial
   // The editor stays usable during a crawl. Merge against the latest typed
   // values and citations, never the snapshot from the original click.
   const apply = useRef(onExtract)
@@ -125,7 +144,7 @@ export function CompanySite({ data, fields, disabled, setReading, onExtract }: P
   useEffect(() => () => operation.current?.abort(), [])
 
   async function scan() {
-    if (!selected || disabled || operation.current) return
+    if (!researchModel || disabled || operation.current) return
     const text = url.trim()
     const address = URL.canParse(text) && new URL(text)
     if (
@@ -142,7 +161,6 @@ export function CompanySite({ data, fields, disabled, setReading, onExtract }: P
     const owner = new AbortController()
     operation.current = owner
     setError('')
-    setResult(undefined)
     setReading(true)
     setProgress({ stage: 'discover', discovered: 0, read: 0, pdfs: 0, skipped: 0 })
     panel.current?.scrollIntoView({ block: 'start' })
@@ -150,16 +168,15 @@ export function CompanySite({ data, fields, disabled, setReading, onExtract }: P
       const response = await collect(
         {
           url: address.href,
-          model: selected.id,
-          ...(documentRead && useOcr && { ocr: true }),
-          ...(language && useLanguage && { language: true }),
+          model: researchModel.id,
+          services,
         },
         setProgress,
         owner.signal,
       )
       owner.signal.throwIfAborted()
-      setResult(response)
-      apply.current(response.fields, response.sources)
+      setResult({ ...response, url: address.href })
+      apply.current(response.fields, response.sources, address.href)
     } catch (e) {
       setError(
         owner.signal.aborted
@@ -182,7 +199,7 @@ export function CompanySite({ data, fields, disabled, setReading, onExtract }: P
         企業サイトから仮入力
       </h3>
       <p>
-        トップページから会社概要・沿革・代表メッセージ・IR資料を探し、空欄だけを補います。登録前に出典を確認できます。
+        トップページのURLを入力してください。サイトマップと会社概要を手がかりに、事業や成長段階に合う資料を探し、空欄だけを補います。
       </p>
       <div className="site-inputs">
         <input
@@ -197,22 +214,8 @@ export function CompanySite({ data, fields, disabled, setReading, onExtract }: P
           onChange={(e) => {
             setUrl(e.target.value)
             setError('')
-            setResult(undefined)
           }}
         />
-        <select
-          aria-label="候補の整理に使うモデル"
-          value={selected?.id ?? ''}
-          disabled={busy || !models.length}
-          onChange={(e) => select(e.target.value)}
-        >
-          {!selected && <option value="">モデルを選択</option>}
-          {models.map(({ id, name }) => (
-            <option key={id} value={id}>
-              {name}
-            </option>
-          ))}
-        </select>
         {busy ? (
           <button className="secondary" type="button" onClick={() => operation.current?.abort()}>
             <X aria-hidden />
@@ -222,7 +225,7 @@ export function CompanySite({ data, fields, disabled, setReading, onExtract }: P
           <button
             className="primary"
             type="button"
-            disabled={disabled || !selected || !url.trim()}
+            disabled={disabled || !researchModel || !url.trim()}
             onClick={scan}
           >
             <ScanText aria-hidden />
@@ -230,65 +233,29 @@ export function CompanySite({ data, fields, disabled, setReading, onExtract }: P
           </button>
         )}
       </div>
-      {(documentRead || language) && (
-        <div className="site-options">
-          {documentRead && (
-            <label className="narrative-option">
-              <input
-                type="checkbox"
-                disabled={busy}
-                checked={useOcr}
-                onChange={(e) => toggleOcr(e.target.checked)}
-              />
-              <span>
-                スキャンPDFにOCRを使う
-                {useOcr && (
-                  <small>
-                    文字を抽出できないPDFを{documentRead.name}に送信し、最大{ocrDocuments}件、各{ocrPages}
-                    ページまで読み取ります。
-                  </small>
-                )}
-              </span>
-            </label>
+      {researchModel ? (
+        <div className="site-analysis">
+          <small>
+            経営ボードの{researchModel.name}（推論強度 {researchModel.effort}）で分析します。
+            公開資料の抜粋を最大2回送信します。利用料が発生します。
+          </small>
+          {services.documents && (
+            <small>
+              PDFはまずローカルで読み、文字認識にはRead、表や段組みにはLayoutを自動で使います。
+              必要な場合のみAzure Document Intelligenceに原本全体を最大{ocrDocuments}件送信し、 各文書の先頭
+              {ocrPages}ページ以内を解析します。
+            </small>
           )}
-          {language && (
-            <label className="narrative-option">
-              <input
-                type="checkbox"
-                disabled={busy}
-                checked={useLanguage}
-                onChange={(e) => toggleLanguage(e.target.checked)}
-              />
-              <span>
-                重要な語句を抽出する
-                {useLanguage && (
-                  <small>本文の一部を{language.name}に送信し、長い資料から関連する箇所を選びます。</small>
-                )}
-              </span>
-            </label>
+          {services.language && (
+            <small>長い資料は抜粋をAzure Languageに送り、重要な語句を抽出します。</small>
           )}
         </div>
-      )}
-      {selected ? (
-        <small>
-          公開資料の抜粋を{selected.name}に送信します。選択したモデルとサービスの利用料が発生します。
-        </small>
       ) : (
         <small>
-          {models.length ? (
-            '整理するテキストモデルを選んでください。'
-          ) : (
-            <>
-              自動入力にはテキストモデルが必要です。
-              <a
-                href={data.state.setup && !data.state.setup.completedAt ? '#setup' : '#connections'}
-                target="_blank"
-                rel="noopener"
-              >
-                接続を設定
-              </a>
-            </>
-          )}
+          企業調査には経営ボードのモデルが必要です。
+          <a href="#setup" target="_blank" rel="noopener">
+            セットアップで接続を確認
+          </a>
         </small>
       )}
       <details className="site-scope">
@@ -306,6 +273,7 @@ export function CompanySite({ data, fields, disabled, setReading, onExtract }: P
             {stageNames[progress.stage]}
           </h3>
           <Coverage report={progress} />
+          <ResearchPlan report={progress} />
           {progress.current && <small className="site-path">{progress.current}</small>}
         </div>
       )}
@@ -314,7 +282,7 @@ export function CompanySite({ data, fields, disabled, setReading, onExtract }: P
           {error}
         </p>
       )}
-      {summary && result && (
+      {!busy && summary && result && (
         <div className="site-report">
           <div role="status">
             <h3>
@@ -322,12 +290,15 @@ export function CompanySite({ data, fields, disabled, setReading, onExtract }: P
               {Object.keys(result.fields).length}項目の候補を整理しました
             </h3>
             <Coverage report={summary} />
+            {summary.modelName && <small>仮入力に使ったモデル　{summary.modelName}</small>}
             {summary.partial && (
+              <small>一部のページは読み取っていません。未確定の項目はハヤトの質問に答えて補えます。</small>
+            )}
+            {!!(summary.ocr || summary.layout) && (
               <small>
-                一部のページは読み取っていません。足りない情報は資料の追加や直接入力で補ってください。
+                Azure Document Intelligence　Read {summary.ocr ?? 0}件、Layout {summary.layout ?? 0}件
               </small>
             )}
-            {!!summary.ocr && <small>OCRでPDFを{summary.ocr}件読み取りました。</small>}
             {summary.language && <small>重要な語句の抽出にAzure Languageを使用しました。</small>}
             {!!summary.unreadablePdfs && (
               <small className="site-issue">
@@ -340,18 +311,23 @@ export function CompanySite({ data, fields, disabled, setReading, onExtract }: P
               </small>
             ))}
           </div>
+          <ResearchPlan report={summary} />
+          <DocumentReport summary={summary} />
           <details>
             <summary>サイトの候補と出典を確認</summary>
             <Proposals
               result={result}
               onExtract={
                 narrativeKeys.some((key) => result.fields[key] && !fields[key].trim())
-                  ? onExtract
+                  ? (values, items) => onExtract(values, items, result.url)
                   : undefined
               }
             />
           </details>
         </div>
+      )}
+      {!busy && report && (
+        <ResearchSelection key={report.url} candidates={report} selected={research} change={onResearch} />
       )}
     </section>
   )

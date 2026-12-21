@@ -260,6 +260,10 @@ export async function deliberate(order: Order) {
     ビジョン: vision,
     バリュー: values,
     背景: story,
+    ...(charter.research?.scope && { 導入範囲: charter.research.scope }),
+    ...(charter.research?.strategy.length && {
+      経営戦略の参考情報: charter.research.strategy.map((item) => item.text),
+    }),
     判断優先順位: priorities,
     委任対象外: boundaries,
   }

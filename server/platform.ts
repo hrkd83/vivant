@@ -82,6 +82,7 @@ import {
 import { minutes } from './boardMeeting.ts'
 import { makeNarrative } from './narrative.ts'
 import { checkedCitations } from './narrativeImport.ts'
+import { checkedResearch } from './companyResearch.ts'
 import { wavDuration } from './speech.ts'
 
 export class Invalid extends Error {}
@@ -331,6 +332,8 @@ export function change(previous: Session, cmd: Command, available = endpoints())
     try {
       state.narrative = makeNarrative(cmd.fields, cmd.version + 1)
       if (cmd.sources?.length) state.narrative.sources = checkedCitations(cmd.sources)
+      if (cmd.research !== undefined)
+        state.narrative.research = checkedResearch(cmd.research, state.narrative.at)
     } catch {
       throw new Invalid('会社情報、入力欄の文字数と資料の引用を確認してください。')
     }

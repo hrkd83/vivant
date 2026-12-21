@@ -19,6 +19,7 @@ import { lifecycleView, renewModel } from './modelLifecycle.ts'
 import { portfolioTargets, portfolioDueAt } from './portfolioOperations.ts'
 import { organizeMaterials } from './narrativeImport.ts'
 import { streamCompany } from './companyImport.ts'
+import { reviewCompany } from './companyResearch.ts'
 import { documentReader } from './companyServices.ts'
 import { extractSource } from './narrativeSources.ts'
 import { runtimeConfig } from './runtime.ts'
@@ -280,13 +281,32 @@ const app = createServer(async (req, res) => {
     }
     if (
       req.method === 'POST' &&
-      ['/api/narrative/extract', '/api/narrative/organize', '/api/narrative/site'].includes(path)
+      [
+        '/api/narrative/extract',
+        '/api/narrative/organize',
+        '/api/narrative/site',
+        '/api/narrative/review',
+      ].includes(path)
     ) {
       if (!localOrigin(req.headers) || req.headers['x-vivant'] !== 'local')
         return json(403, { error: '企業の原則から操作してください。' })
       const format = req.headers['content-type']?.split(';')[0].trim()
       const lifetime = new AbortController()
       res.once('close', () => lifetime.abort())
+      if (path.endsWith('/review')) {
+        if (format !== 'application/json' || req.headers['x-vivant-external'] !== 'confirmed')
+          return json(403, { error: '更新を確認するサイトを確認してください。' })
+        const input = await readBody(req, 1024)
+        const value = (await db.read())?.state.narrative
+        if (!value?.research || input?.version !== value.version || input?.at !== value.at)
+          return json(409, { error: '最新版の原則を確認してください。' })
+        try {
+          return json(200, await reviewCompany(value, lifetime.signal))
+        } catch {
+          if (!res.destroyed) return json(422, { error: '出典を確認できませんでした。' })
+          return
+        }
+      }
       if (path.endsWith('/site')) {
         if (format !== 'application/json' || req.headers['x-vivant-external'] !== 'confirmed')
           return json(403, { error: '企業サイトと送信先を確認してください。' })
@@ -311,6 +331,14 @@ const app = createServer(async (req, res) => {
         }
         return
       }
+      const ocr = req.headers['x-vivant-ocr'] === 'confirmed'
+      const analysis = req.headers['x-vivant-document-analysis']
+      if (
+        (analysis !== undefined && (ocr || (analysis !== 'preview' && analysis !== 'confirmed'))) ||
+        (analysis === 'preview' && format !== 'application/octet-stream') ||
+        ((ocr || analysis === 'confirmed') && req.headers['x-vivant-external'] !== 'confirmed')
+      )
+        return json(403, { error: '文書解析への資料送信を確認してください。' })
       try {
         const source =
           format === 'application/octet-stream'
@@ -322,19 +350,18 @@ const app = createServer(async (req, res) => {
               ? { url: (await readBody(req, 8192)).url }
               : undefined
         check(source, '資料を確認してください。')
-        const ocr = req.headers['x-vivant-ocr'] === 'confirmed'
-        if (ocr && req.headers['x-vivant-external'] !== 'confirmed')
-          return json(403, { error: 'OCRへの資料送信を確認してください。' })
-        const result = await costScope({ phase: '企業情報' }, () =>
-          extractSource(source, lifetime.signal, ocr ? documentReader() : undefined),
-        )
+        const result = await costScope({ phase: '企業情報' }, () => {
+          const mode =
+            analysis === 'confirmed' ? { analyze: documentReader() } : ocr ? documentReader() : analysis
+          return extractSource(source, lifetime.signal, mode)
+        })
         if (!res.destroyed) return json(200, result)
       } catch {
         if (!res.destroyed)
           return json(422, {
             error:
-              req.headers['x-vivant-ocr'] === 'confirmed'
-                ? '本文を取得できませんでした。OCRの利用許可・接続と資料の形式を確認してください。'
+              ocr || analysis === 'confirmed'
+                ? '本文を取得できませんでした。文書解析の利用許可・接続と資料の形式を確認してください。'
                 : `本文を取得できませんでした。${limits.materials.fileMiB} MiB以内の文字入り資料、またはログイン不要の公開HTTPSページを指定してください。`,
           })
       }

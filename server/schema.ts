@@ -31,8 +31,43 @@ export type NarrativeFields = {
   boundaries: string
 }
 export type CompanyPage = { name: string; url: string; text: string; kind: 'html' | 'pdf' }
+export type CompanyTrait = {
+  label: string
+  value: string
+  confidence: 'high' | 'medium' | 'low'
+  evidence: string
+  url?: string
+}
+export type CompanyDocumentReport = {
+  url: string
+  name: string
+  kind?: 'html' | 'pdf'
+  status: 'read' | 'skipped' | 'failed' | 'pending'
+  reason?: string
+  used?: string[]
+  analysis?: { model: 'read' | 'layout'; pages: string; status: 'used' | 'failed' | 'limit' }
+}
+export type CompanyStrategy = {
+  text: string
+  quote: string
+  name: string
+  url: string
+  page?: number
+}
+export type CompanyResearch = {
+  url: string
+  scope?: string
+  profile: CompanyTrait[]
+  strategy: CompanyStrategy[]
+  reviewedAt?: string
+}
+export type CompanyReview = {
+  items: { name: string; url: string; status: 'same' | 'changed' | 'unavailable'; fields: string[] }[]
+}
 export type CompanyProgress = {
-  stage: 'discover' | 'collect' | 'organize'
+  stage: 'discover' | 'profile' | 'collect' | 'organize' | 'refine'
+  profile?: CompanyTrait[]
+  plan?: string[]
   discovered: number
   read: number
   pdfs: number
@@ -40,24 +75,33 @@ export type CompanyProgress = {
   current?: string
 }
 export type CompanySummary = Omit<CompanyProgress, 'stage' | 'current'> & {
+  modelName?: string
   sitemaps: number
   partial: boolean
   ocr?: number
+  layout?: number
   unreadablePdfs?: number
   language?: boolean
   warnings?: string[]
+  documents?: CompanyDocumentReport[]
+  externalLinks?: { url: string; name: string }[]
+  strategy?: CompanyStrategy[]
+  passes?: number
+  durationMs?: number
 }
 export type NarrativeSource = {
   kind?: CompanyPage['kind']
   name: string
   url?: string
   quotes: Partial<Record<keyof NarrativeFields, string>>
+  pages?: Partial<Record<keyof NarrativeFields, number>>
 }
 export type CompanyNarrative = NarrativeFields & {
   version: number
   at: string
   principles: Record<BoardRole, string>
   sources?: NarrativeSource[]
+  research?: CompanyResearch
 }
 export type BoardPolicy = {
   role: BoardRole
@@ -598,7 +642,13 @@ export type Command =
       group: null | { id: string } | { title: string; outcome: string }
     }
   | { action: 'setConnectionTags'; target: string; tags: string[] }
-  | { action: 'narrative'; fields: NarrativeFields; version: number; sources?: NarrativeSource[] }
+  | {
+      action: 'narrative'
+      fields: NarrativeFields
+      version: number
+      sources?: NarrativeSource[]
+      research?: CompanyResearch
+    }
   | { action: 'newThread' }
   | { action: 'renameThread'; target?: string; title: string }
   | { action: 'archiveThread'; target?: string; archived: boolean }

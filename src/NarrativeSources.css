@@ -95,6 +95,11 @@
   color: #cad8ec;
   margin-top: 6px;
 }
+.source-analysis {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
 .source-preview:has(input:not(:checked)) {
   border-color: var(--line);
   background: transparent;

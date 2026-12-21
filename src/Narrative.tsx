@@ -20,6 +20,8 @@ import { makeNarrative, narrativeKeys, narrativeRules } from '../server/narrativ
 import type { Props } from './Studio'
 import { NarrativeSources, SourceLink } from './NarrativeSources'
 import { CompanySite } from './CompanySite'
+import { SelectedResearch } from './CompanyResearch'
+import { ResearchReview } from './ResearchReview'
 import hayato from './hayato.png'
 import './Narrative.css'
 
@@ -54,19 +56,24 @@ function References({ items, remove }: { items: NarrativeSource[]; remove?: (ind
           {items.length} / {limits.materials.citations}
         </span>
       </h3>
-      {items.map(({ name, url, kind, quotes }, index) => (
+      {items.map(({ name, url, kind, quotes, pages }, index) => (
         <div key={index}>
           <details>
             <summary>
               {kind === 'pdf' && 'PDF  ·  '}
               {name}
             </summary>
-            {url && <SourceLink source={{ name: url, url, quotes }} />}
+            {url && <SourceLink source={{ name: url, url }} />}
             {narrativeKeys.map(
               (key) =>
                 quotes[key] && (
                   <blockquote key={key}>
-                    <b>{narrativeRules[key].title}</b>
+                    <b>
+                      {narrativeRules[key].title}
+                      {pages?.[key] && (
+                        <SourceLink source={{ name: '引用箇所を開く', url, kind }} page={pages[key]} />
+                      )}
+                    </b>
                     {quotes[key]}
                   </blockquote>
                 ),
@@ -100,11 +107,12 @@ function Readout({ value }: { value: CompanyNarrative }) {
           {narrativeKeys.map((key) => (
             <div key={key}>
               <dt>{narrativeRules[key].title}</dt>
-              <dd>{value[key] || '未記入'}</dd>
+              <dd>{value[key] || (key === 'story' ? '未記入' : '未確定')}</dd>
             </div>
           ))}
         </dl>
         <References items={value.sources ?? []} />
+        {value.research && <SelectedResearch research={value.research} />}
       </section>
       <section>
         <h3>
@@ -135,6 +143,10 @@ function Editor({ data, send, busy, onClose }: NarrativeProps) {
   const [shown, setShown] = useState(base)
   const [fields, setFields] = useState(() => definition(base))
   const [sources, setSources] = useState(base?.sources ?? [])
+  const [research, setResearch] = useState(base?.research)
+  const [scanned, setScanned] = useState(false)
+  const [followUp, setFollowUp] = useState(false)
+  const [decisions, setDecisions] = useState<Partial<Record<Key, boolean>>>({})
   const [mode, setMode] = useState<Mode>('direct')
   const [step, setStep] = useState(0)
   const [screen, setScreen] = useState<'read' | 'edit' | 'review'>(base ? 'read' : 'edit')
@@ -146,12 +158,18 @@ function Editor({ data, send, busy, onClose }: NarrativeProps) {
   const version = base?.version ?? 0
   const stale = version !== (data.state.narrative?.version ?? 0)
   const current = narrativeKeys[step]
-  const last = step === narrativeKeys.length - 1
+  const pending = narrativeKeys.filter((key) => decisions[key] === false)
+  const missing = narrativeKeys.filter(
+    (key) => key !== 'story' && (!fields[key].trim() || pending.includes(key)),
+  )
+  const remaining = missing.find((key) => key !== current)
+  const last = followUp ? !remaining : step === narrativeKeys.length - 1
   const editing = screen === 'edit',
     reviewing = screen === 'review'
   const dirty =
     JSON.stringify(definition(base)) !== JSON.stringify(fields) ||
-    JSON.stringify(base?.sources ?? []) !== JSON.stringify(sources)
+    JSON.stringify(base?.sources ?? []) !== JSON.stringify(sources) ||
+    JSON.stringify(base?.research) !== JSON.stringify(research)
   const history = base ? [base, ...(data.state.narrativeHistory ?? [])] : []
   const guided = editing && mode === 'guide'
   const [preview, setPreview] = useState<CompanyNarrative>()
@@ -181,12 +199,15 @@ function Editor({ data, send, busy, onClose }: NarrativeProps) {
   function editField(key: Key) {
     const { title, limit } = narrativeRules[key]
     const length = fields[key].length
+    const decision = key === 'priorities' || key === 'boundaries'
     const evidence = sources.filter((item) => item.quotes[key])
     return (
       <div key={key} className="narrative-field">
         <div>
           <label htmlFor={'narrative-' + key}>{title}</label>
           {key === 'story' && <small>任意</small>}
+          {scanned && decision && <small>自社で決定</small>}
+          {scanned && !decision && key !== 'story' && !fields[key].trim() && <small>要補足</small>}
           <small className="narrative-counter" data-invalid={length > limit}>
             {length} / {limit}
           </small>
@@ -200,13 +221,17 @@ function Editor({ data, send, busy, onClose }: NarrativeProps) {
           aria-invalid={length > limit}
           onChange={(e) => {
             setFields({ ...fields, [key]: e.target.value })
+            if (decisions[key] !== undefined)
+              setDecisions({ ...decisions, [key]: e.target.value.trim() ? false : undefined })
             if (!e.target.value.trim() && evidence.length)
               setSources(
                 sources
                   .map((source) => {
                     const quotes = { ...source.quotes }
+                    const pages = { ...source.pages }
                     delete quotes[key]
-                    return { ...source, quotes }
+                    delete pages[key]
+                    return { ...source, quotes, pages: Object.keys(pages).length ? pages : undefined }
                   })
                   .filter((source) => Object.keys(source.quotes).length),
               )
@@ -222,11 +247,24 @@ function Editor({ data, send, busy, onClose }: NarrativeProps) {
             </summary>
             {evidence.map((source, index) => (
               <blockquote key={index}>
-                <SourceLink source={source} />
+                <SourceLink source={source} page={source.pages?.[key]} />
                 <p>{source.quotes[key]}</p>
               </blockquote>
             ))}
           </details>
+        )}
+        {decisions[key] !== undefined && (
+          <label className="narrative-option narrative-confirm">
+            <input
+              type="checkbox"
+              checked={decisions[key]}
+              onChange={(e) => {
+                setDecisions({ ...decisions, [key]: e.target.checked })
+                setError('')
+              }}
+            />
+            <span>{key === 'priorities' ? 'この優先順位を採用する' : 'この判断・操作をAIに委ねない'}</span>
+          </label>
         )}
       </div>
     )
@@ -235,6 +273,27 @@ function Editor({ data, send, busy, onClose }: NarrativeProps) {
     setStep(index)
     move('edit', narrativeKeys[index])
   }
+  function askMissing() {
+    setMode('guide')
+    setFollowUp(true)
+    navigate(narrativeKeys.indexOf(missing[0]))
+  }
+  function unanswered() {
+    if (!missing.length) return null
+    return (
+      <aside className="narrative-unanswered">
+        <img src={hayato} alt="" />
+        <div>
+          <b>確認が必要な項目　{missing.length}件</b>
+          <p>{missing.map((key) => narrativeRules[key].title).join('、')}</p>
+          <small>未確定のまま行動指針を確認できます。登録前に入力や採用の確認を済ませてください。</small>
+        </div>
+        <button className="secondary" type="button" onClick={askMissing}>
+          ハヤトの質問に答える
+        </button>
+      </aside>
+    )
+  }
   function next() {
     try {
       if (guided && !last) {
@@ -242,11 +301,20 @@ function Editor({ data, send, busy, onClose }: NarrativeProps) {
           throw Error(narrativeRules[current].title + 'を入力してください。')
         if (fields[current].trim().length > narrativeRules[current].limit)
           throw Error('表示の文字数以内で入力してください。')
-        navigate(step + 1)
+        if (pending.includes(current))
+          throw Error(narrativeRules[current].title + 'の採用を確認してください。')
+        navigate(followUp && remaining ? narrativeKeys.indexOf(remaining) : step + 1)
         return
       }
-      const value = makeNarrative(fields, version + 1)
-      setPreview({ ...value, sources })
+      if (research?.profile.some((item) => !item.value.trim())) {
+        setMode('direct')
+        move('edit')
+        throw Error('会社の特徴の訂正欄に入力するか、空欄の項目の選択を外してください。')
+      }
+      const draft = { ...fields }
+      for (const key of pending) draft[key] = ''
+      const value = makeNarrative(draft, version + 1, scanned)
+      setPreview({ ...value, sources, research })
       move('review')
     } catch (e) {
       const issue = e instanceof Error ? e.message : '入力内容を確認してください。'
@@ -255,13 +323,14 @@ function Editor({ data, send, busy, onClose }: NarrativeProps) {
       setError(issue)
     }
   }
-  function extract(values: Partial<NarrativeFields>, items: NarrativeSource[], fromSite = false) {
+  function extract(values: Partial<NarrativeFields>, items: NarrativeSource[], site?: string) {
     if (stale) return
+    if (site) setScanned(true)
     setError('')
     setMessage('')
     const keys = narrativeKeys.filter((key) => !fields[key].trim() && values[key]?.trim())
     if (!keys.length) {
-      if (fromSite) {
+      if (site) {
         setMessage('入力済みの内容を残しました。サイトの候補と出典を確認できます。')
         return
       }
@@ -274,9 +343,14 @@ function Editor({ data, send, busy, onClose }: NarrativeProps) {
         keys.filter((key) => item.quotes[key]).map((key) => [key, item.quotes[key]]),
       )
       if (!Object.keys(quotes).length) continue
+      const pages = Object.fromEntries(
+        keys.filter((key) => item.quotes[key] && item.pages?.[key]).map((key) => [key, item.pages![key]]),
+      )
       const known = refs.find((r) => r.name === item.name && r.url === item.url)
-      if (known) Object.assign(known.quotes, quotes)
-      else refs.push({ ...item, quotes })
+      if (known) {
+        Object.assign(known.quotes, quotes)
+        if (Object.keys(pages).length) known.pages = { ...known.pages, ...pages }
+      } else refs.push({ ...item, quotes, pages: Object.keys(pages).length ? pages : undefined })
     }
     if (refs.length > limits.materials.citations) {
       setError(
@@ -288,18 +362,25 @@ function Editor({ data, send, busy, onClose }: NarrativeProps) {
     for (const key of keys) updated[key] = values[key]!
     setFields(updated)
     setSources(refs)
-    if (!fromSite) {
+    if (site) {
+      if (!research) setResearch({ url: site, profile: [], strategy: [] })
+      const nextDecisions = { ...decisions }
+      for (const key of keys) if (key === 'priorities' || key === 'boundaries') nextDecisions[key] = false
+      setDecisions(nextDecisions)
+    } else {
       setMode('direct')
       move('edit')
     }
     setMessage(keys.length + '項目の空欄を補いました。原文と照らし合わせて、必要な箇所を修正してください。')
   }
   async function save() {
-    if (!reviewing || !preview || busy || saving || stale) return
+    if (!reviewing || !preview || busy || saving || stale || missing.length || !dirty) return
     setSaving(true)
     setError('')
     try {
-      if (await send({ action: 'narrative', fields: definition(preview), version, sources }, true))
+      if (
+        await send({ action: 'narrative', fields: definition(preview), version, sources, research }, true)
+      )
         onClose()
       else setError('保存を確認できませんでした。接続と作戦室の表示をご確認ください。')
     } catch {
@@ -352,7 +433,9 @@ function Editor({ data, send, busy, onClose }: NarrativeProps) {
             disabled={stale}
             fields={fields}
             setReading={setReading}
-            onExtract={(values, items) => extract(values, items, true)}
+            onExtract={extract}
+            research={research}
+            onResearch={setResearch}
           />
         </div>
         {editing && (
@@ -367,6 +450,7 @@ function Editor({ data, send, busy, onClose }: NarrativeProps) {
                   disabled={reading && key !== mode}
                   onClick={() => {
                     setMode(key)
+                    setFollowUp(false)
                     move('edit')
                   }}
                 >
@@ -380,6 +464,7 @@ function Editor({ data, send, busy, onClose }: NarrativeProps) {
                 {message}
               </p>
             )}
+            {mode === 'direct' && scanned && !reading && unanswered()}
             {mode === 'direct' && <div className="narrative-grid">{narrativeKeys.map(editField)}</div>}
             {guided && (
               <div className="narrative-guide">
@@ -391,7 +476,7 @@ function Editor({ data, send, busy, onClose }: NarrativeProps) {
                         aria-current={step === i ? 'step' : undefined}
                         onClick={() => navigate(i)}
                       >
-                        {fields[key].trim() ? <Check /> : i + 1}
+                        {fields[key].trim() && !pending.includes(key) ? <Check /> : i + 1}
                         <span>{narrativeRules[key].title}</span>
                       </button>
                     </li>
@@ -404,7 +489,16 @@ function Editor({ data, send, busy, onClose }: NarrativeProps) {
                       <small>
                         AIハヤトの入力ガイド　{step + 1} / {narrativeKeys.length}
                       </small>
+                      {followUp && research?.scope && <small>適用範囲　{research.scope}</small>}
+                      {followUp && current === 'priorities' && research?.strategy[0] && (
+                        <small>採用する経営戦略　{research.strategy[0].text}</small>
+                      )}
                       <p>{questions[current]}</p>
+                      {followUp && current === 'boundaries' && (
+                        <small>
+                          契約の締結、送金、対外発信など、人が最終判断する操作を具体的に挙げてください。
+                        </small>
+                      )}
                     </div>
                   </div>
                   {editField(current)}
@@ -446,9 +540,11 @@ function Editor({ data, send, busy, onClose }: NarrativeProps) {
                 {new Date(shown.at).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })} JST 登録
               </small>
             </div>
+            {shown.version === version && shown.research && <ResearchReview key={shown.at} value={shown} />}
             <Readout value={shown} />
           </>
         )}
+        {reviewing && unanswered()}
         {reviewing && (
           <div className="narrative-disclosure">
             <ShieldCheck />
@@ -456,6 +552,11 @@ function Editor({ data, send, busy, onClose }: NarrativeProps) {
               <p>
                 審議では、AI経営ボード5名と分析・業務設計・組織設計・接続設計の各担当が使うモデルに6項目を送ります。ボードの各担当には自身の行動指針も渡します。出典のファイル名・URL・抜粋は審議に送りません。
               </p>
+              {research && (
+                <p>
+                  採用した経営戦略の本文と適用範囲もボードの審議に送ります。会社の推定情報、URL、引用文は送りません。
+                </p>
+              )}
               {(base || data.state.assignments.length > 0) && (
                 <p>変更を反映すると、全業務をいったん停止し、新しい基準で順に再審議します。</p>
               )}
@@ -496,7 +597,7 @@ function Editor({ data, send, busy, onClose }: NarrativeProps) {
             )}
             {editing && (
               <>
-                {guided && step > 0 ? (
+                {guided && step > 0 && !followUp ? (
                   <button type="button" className="link" onClick={() => navigate(step - 1)}>
                     <ArrowLeft />
                     戻る
@@ -524,7 +625,7 @@ function Editor({ data, send, busy, onClose }: NarrativeProps) {
                 <button
                   type="button"
                   className="primary"
-                  disabled={busy || saving || stale || !dirty}
+                  disabled={busy || saving || stale || !dirty || !!missing.length}
                   onClick={save}
                 >
                   {saving ? '保存中…' : !dirty ? '変更なし' : base ? '改訂する' : '登録する'}
