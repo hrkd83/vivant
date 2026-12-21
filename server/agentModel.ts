@@ -2,7 +2,14 @@ import { blogEdits, checkCopy, publicationReview, RedactedPublication } from './
 import { blogEditInstruction } from './blogPolicy.ts'
 import { evidenceRule } from './reviewPolicy.ts'
 import type { Selection } from './advisorRoute.ts'
-import { reportInstruction, reportSchema, reportText } from './advisoryReport.ts'
+import {
+  checkedReport,
+  RepeatedRole,
+  reportInstruction,
+  reportSchema,
+  reportText,
+  roleDuties,
+} from './advisoryReport.ts'
 import type { TurnAction, TurnInput } from './agentTypes.ts'
 import { aiTextId } from './ai-config.ts'
 import {
@@ -21,7 +28,8 @@ type Brief = {
   task: object
   schema: Record<string, unknown>
   validate: (value: unknown) => unknown
-  // For change requests the runtime carries the assembled article between turns.
+  // The runtime carries the assembled publication, the model can review its fields.
+  blogEditing?: boolean
   validateDraft?: (value: unknown) => unknown
 }
 
@@ -77,7 +85,7 @@ function prepare(input: TurnInput, brief: Brief, strict: boolean) {
     brief.schema.type === 'object' &&
       !brief.validateDraft &&
       '設計案はvalueに直接オブジェクトとして格納してください。JSON文字列には変換しません。',
-    brief.validateDraft
+    brief.blogEditing
       ? reviewing
         ? '編集案を検証し、問題がなければacceptでvalueをnullにします。修正するならfinishで原稿からの変更を全件返します。'
         : 'proposeで変更案を提示し、次のターンで検証します。'
@@ -114,7 +122,10 @@ function prepare(input: TurnInput, brief: Brief, strict: boolean) {
         check(remaining >= (reviewing ? 1 : 2))
         return {
           action: 'revise',
-          issue: '成果の形式・長さ・割り当てを確認し、指定した項目だけで作り直してください。',
+          issue:
+            error instanceof RepeatedRole
+              ? '役割別の作業文に役割名が重複しています。各キーの分担に合う作業を、主語を付けずに対象・動作・条件で記してください。'
+              : '成果の形式・長さ・割り当てを確認し、指定した項目だけで作り直してください。',
         }
       }
       function deliver(action: 'propose' | 'finish', value: unknown): TurnAction {
@@ -233,6 +244,7 @@ export async function agentTurn(
         前工程,
         ...(補足 !== undefined && { 補足 }),
         ...(edits && { 変更できる段落番号: edits.editable }),
+        ...(advisory && input.draft === undefined && { 役割の定義: roleDuties }),
         ...publicationReview(publication, 今回の入力, input.draft),
       },
       instructions:
@@ -245,7 +257,8 @@ export async function agentTurn(
           : instructions),
       schema: edits?.schema ?? (advisory ? reportSchema : { type: 'string' }),
       validate: edits?.apply ?? (advisory ? (value) => checkCopy(reportText(value)) : artifact),
-      validateDraft: edits ? artifact : undefined,
+      validateDraft: edits ? artifact : advisory ? checkedReport : undefined,
+      blogEditing: !!edits,
     },
     model === aiTextId,
   )

@@ -1,25 +1,8 @@
 import type { PresetId } from './schema.ts'
 
-// Only inspect generated copy. A source name may legitimately be obscured.
-// Paired emphasis and single asterisks are not mask markers.
-export function hasRedaction(text: string) {
-  const plain = text.replace(
-    /(?<![\p{L}\p{N}*])\*\*([^\s*](?:[^*\r\n]*[^\s*])?)\*\*(?![\p{L}\p{N}*])/gu,
-    '$1',
-  )
-  return /[*＊]{2,}|[█■]{2,}|\[\s*(?:redacted|masked|非表示|伏字|マスク済み)\s*\]|<(?:redacted|masked)>/iu.test(
-    plain,
-  )
-}
-
-export class RedactedPublication extends Error {
-  readonly issue = '生成した文章に伏字が残っているため、掲載・資料作成を止めました。'
-}
-
-export function checkCopy(text: string) {
-  if (hasRedaction(text)) throw new RedactedPublication()
-  return text
-}
+import { checkCopy } from './publicationCopy.ts'
+import { reportFields, roleDuties } from './advisoryReport.ts'
+export { checkCopy, hasRedaction, RedactedPublication } from './publicationCopy.ts'
 
 function paragraphs(body: string) {
   return body
@@ -127,6 +110,7 @@ export function publicationReview(id: PresetId | undefined, input: unknown, outp
   return {
     送信前の照合: {
       生成本文の代表的な伏字記号: '検出なし',
+      ...(id === 'advisory' && reportFields(output) && { 役割の定義: roleDuties }),
       ...(id === 'blog' && typeof input === 'string' && { 原稿との比較: compareDraft(input, output) }),
     },
   }

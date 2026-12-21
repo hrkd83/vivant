@@ -1,3 +1,4 @@
+import { checkedReport, reportReviewRule } from './advisoryReport.ts'
 import { publicationReview } from './publicationReview.ts'
 import { reviewRule, publicationRule } from './reviewPolicy.ts'
 import { createHash } from 'node:crypto'
@@ -102,6 +103,7 @@ export async function checkDeliverable(args: {
     })
   }
   const publication = publicationReview(job.presetId, text, output)
+  const subject = job.presetId === 'advisory' ? checkedReport(output) : output
   const checks: QualityCheck[] = []
   const edition = job.presetId
     ? createHash('sha256')
@@ -129,6 +131,7 @@ export async function checkDeliverable(args: {
       model: choice ? executionLabel(choice) : model.name,
       instructions: [
         reviewRule,
+        ...(job.presetId === 'advisory' ? [reportReviewRule] : []),
         ...('送信前の照合' in publication ? [publicationRule] : []),
         ...(job.presetId === 'prices'
           ? [
@@ -168,7 +171,7 @@ export async function checkDeliverable(args: {
           事実照合計画: job.factCheck,
           今回の入力: text,
           参照資料: references,
-          確認対象: output,
+          確認対象: subject,
           ...publication,
           ...(edition && { 照合番号: edition }),
           ...(edition && !fact && { 現在の工程: '事実照合。AIリツの独立レビューはこの判定後に実施' }),
@@ -184,7 +187,7 @@ export async function checkDeliverable(args: {
                   職務: s.role,
                   判定: plan?.steps[(s.stepNumber ?? i + 1) - 1].decision,
                   文字起こし: s.transcript,
-                  成果: s.output,
+                  成果: s === args.outputs?.at(-1) ? subject : s.output,
                   添付形式: s.assets?.map((a) => a.mime),
                 })),
                 確認範囲:

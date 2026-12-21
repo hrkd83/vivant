@@ -1,4 +1,5 @@
 import { forNewPlan } from './modelRegistry.ts'
+import { isReportStep } from './advisoryReport.ts'
 import { blogEditing } from './blogPolicy.ts'
 import { availableTools } from './workTools.ts'
 import { benchmarkTool } from './assetBenchmark.ts'
@@ -157,7 +158,7 @@ export async function designExecution(
         probes,
         ask,
         signal,
-        job.presetId === 'advisory' && i === proposal.steps.length - 1,
+        job.presetId === 'advisory' && isReportStep(c.branches, i === proposal.steps.length - 1),
       )
       if (evaluated) comparisons.push(evaluated)
     }

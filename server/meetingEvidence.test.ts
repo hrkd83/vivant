@@ -2,7 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { approvedView, fixtureNarrative } from '../scripts/fixtures/board.ts'
 import { advisoryEvidence } from './advisory.ts'
-import { advisoryOutput, reportSchema, reportText } from './advisoryReport.ts'
+import { advisoryFixture } from './advisoryFixture.ts'
+import { advisoryOutput, reportText } from './advisoryReport.ts'
 import type { AgentView } from './agentTypes.ts'
 import { aiTextId, initAIConfig, installLocalFoundry } from './ai-config.ts'
 import { designDigest, seats } from './boardPolicy.ts'
@@ -177,7 +178,7 @@ test('接続案の対象番号が台帳にない場合と候補なしで賛成�
     意見: seats.map((role) => ({ role, support: true, reason: '確認済み' })),
     結論: '検討を提案',
   }
-  const report = reportText(Object.fromEntries(reportSchema.required.map((k) => [k, '検討事項'])))
+  const report = reportText(advisoryFixture())
   const check = () => advisoryOutput(report, JSON.stringify(record))
   assert.ok(check())
   record.接続案.target = 2

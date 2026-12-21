@@ -10,7 +10,8 @@ import {
   presetModel,
 } from './ai-config.ts'
 import { routeHash } from './pluginBindings.ts'
-import { reportSchema } from './advisoryReport.ts'
+import { advisoryFixture } from './advisoryFixture.ts'
+import { reportText } from './advisoryReport.ts'
 import { conveneAdvisory } from './advisory.ts'
 import { isBoardRole } from './headquarters.ts'
 import { openLedger } from './ledger.ts'
@@ -61,6 +62,7 @@ async function install(t: TestContext, ctoReplies: (string | Response)[] = []) {
   assert.ok(allowedExecution(chosen))
   assert.equal(allowedExecution(structuredClone(chosen)), false)
   const calls: { role: string; model: string; effort: string }[] = []
+  const reviews: { 確認対象: unknown; 送信前の照合: { 役割の定義: Record<string, string> } }[] = []
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
     assert.equal(url, 'https://presets.openai.azure.com/openai/v1/responses')
     const body = JSON.parse(String(init.body))
@@ -86,7 +88,10 @@ async function install(t: TestContext, ctoReplies: (string | Response)[] = []) {
       if (reply instanceof Response) return reply
       return answer({ support: false, reason: reply ?? '見送り' })
     }
-    if (task.品質確認) return answer({ status: 'pass', reason: '入力と照合' })
+    if (task.品質確認) {
+      reviews.push(task.品質確認)
+      return answer({ status: 'pass', reason: '入力と照合' })
+    }
     const agenda = task.審議資料
     if (agenda) {
       if (agenda.隔離試行) return answer({ status: 'met', remedy: 'none', reason: '試行結果を確認' })
@@ -113,7 +118,7 @@ async function install(t: TestContext, ctoReplies: (string | Response)[] = []) {
         action: 'propose',
         value:
           role === '接続改善提案担当'
-            ? Object.fromEntries(reportSchema.required.map((k) => [k, '証拠が不足し見送り']))
+            ? advisoryFixture()
             : task.変更できる段落番号
               ? { title: '', changes: [] }
               : '改善の考え方\n\n今週は何を確認しますか。',
@@ -129,11 +134,11 @@ async function install(t: TestContext, ctoReplies: (string | Response)[] = []) {
     ensurePresetAssignments(state, roster)
     return { ...entry, state, teamChanges: state.assignments }
   })
-  return { db, chosen, seeded, calls, grants, execution }
+  return { db, chosen, seeded, calls, grants, execution, reviews }
 }
 
 test('初期設定の実行モデルを標準定例の担当・編集・両検査に使い、役員以外の提案会議スタッフにも適用する', async (t) => {
-  const { db, chosen, seeded, calls, grants, execution } = await install(t)
+  const { db, chosen, seeded, calls, grants, execution, reviews } = await install(t)
   async function run(preset: PresetId) {
     const job = seeded.state.assignments.find((j) => j.presetId === preset)!
     const result = await apply(
@@ -161,7 +166,19 @@ test('初期設定の実行モデルを標準定例の担当・編集・両検�
   }
   const draft = await run('blog')
   assert.ok(draft.blogAuthor)
+  reviews.length = 0
   const advice = await run('advisory')
+  assert.equal(advice.steps.at(-1)?.output, reportText(advisoryFixture()))
+  assert.equal(reviews.length, 2)
+  for (const { 確認対象, 送信前の照合 } of reviews) {
+    assert.deepEqual(確認対象, advisoryFixture())
+    const roles = 送信前の照合.役割の定義
+    assert.deepEqual(Object.keys(roles).sort(), ['R1', 'R2', 'R3', 'R4'])
+    assert.match(roles.R1, /業務/)
+    assert.match(roles.R2, /接続/)
+    assert.match(roles.R3, /判断/)
+    assert.match(roles.R4, /権限/)
+  }
   assert.equal(advice.advisory?.agents.length, 7)
   assert.deepEqual(
     advice.advisory?.agents.slice(0, 2).map((a) => [a.role, a.model]),
