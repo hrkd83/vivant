@@ -1,3 +1,5 @@
+import { blogEdits, checkCopy, publicationReview, RedactedPublication } from './publicationReview.ts'
+import { blogEditInstruction } from './blogPolicy.ts'
 import { evidenceRule } from './reviewPolicy.ts'
 import type { Selection } from './advisorRoute.ts'
 import { reportInstruction, reportSchema, reportText } from './advisoryReport.ts'
@@ -19,6 +21,8 @@ type Brief = {
   task: object
   schema: Record<string, unknown>
   validate: (value: unknown) => unknown
+  // For change requests the runtime carries the assembled article between turns.
+  validateDraft?: (value: unknown) => unknown
 }
 
 function check(ok: unknown): asserts ok {
@@ -45,7 +49,7 @@ function prepare(input: TurnInput, brief: Brief, strict: boolean) {
   check(tools.every((t) => t === 'search' || t === 'inspect'))
   check([...observations, ...memory].every((s) => typeof s === 'string'))
   const reviewing = input.draft !== undefined
-  const draft = reviewing ? brief.validate(input.draft) : undefined
+  const draft = reviewing ? (brief.validateDraft ?? brief.validate)(input.draft) : undefined
   const actions: TurnAction['action'][] = reviewing ? ['accept', 'finish'] : ['propose']
   if (remaining >= (reviewing ? 1 : 2)) actions.push(...tools)
   if (reviewing && remaining > 0 && (!observations.length || tools.length)) actions.push('revise')
@@ -71,10 +75,15 @@ function prepare(input: TurnInput, brief: Brief, strict: boolean) {
       actions.join('、') +
       '。内部の思考過程、認証情報は出力しません。外部のツールは使えません。',
     brief.schema.type === 'object' &&
+      !brief.validateDraft &&
       '設計案はvalueに直接オブジェクトとして格納してください。JSON文字列には変換しません。',
-    reviewing
-      ? '検証段階です。draftが要件・根拠・制約・指定形式を満たすか検証し、問題がなければacceptでvalueをnullにします。修正が必要ならfinishで修正後の成果物全体を返します。'
-      : '作成段階です。proposeで成果物全体を提示し、次のターンで検証します。',
+    brief.validateDraft
+      ? reviewing
+        ? '編集案を検証し、問題がなければacceptでvalueをnullにします。修正するならfinishで原稿からの変更を全件返します。'
+        : 'proposeで変更案を提示し、次のターンで検証します。'
+      : reviewing
+        ? '検証段階です。draftが要件・根拠・制約・指定形式を満たすか検証し、問題がなければacceptでvalueをnullにします。修正が必要ならfinishで修正後の成果物全体を返します。'
+        : '作成段階です。proposeで成果物全体を提示し、次のターンで検証します。',
     actions.includes('revise') &&
       '追加検討が必要ならreviseで修正すべき具体的な箇所だけを120文字以内の一行で返せます。',
     actions.includes('search') &&
@@ -91,13 +100,28 @@ function prepare(input: TurnInput, brief: Brief, strict: boolean) {
     instructions,
     payload: { ...brief.task, turn, remaining, observations, memory, draft },
     read(raw: string): TurnAction {
-      function invalidDraft(): TurnAction {
+      function invalidDraft(error?: unknown): TurnAction {
+        if (error instanceof RedactedPublication) {
+          if (remaining < (reviewing ? 1 : 2) || observations.length) throw error
+          return {
+            action: 'revise',
+            issue:
+              '生成文に伏字が残っています。復元せず、読める根拠だけで対象の工程・行動・条件を明示してください。必須の情報が不明なら不足を明示してください。',
+          }
+        }
         // No replay after a provider failure. Only local validation feedback
         // goes into another bounded turn, never the raw rejected proposal.
         check(remaining >= (reviewing ? 1 : 2))
         return {
           action: 'revise',
           issue: '成果の形式・長さ・割り当てを確認し、指定した項目だけで作り直してください。',
+        }
+      }
+      function deliver(action: 'propose' | 'finish', value: unknown): TurnAction {
+        try {
+          return { action, value: brief.validate(value) }
+        } catch (error) {
+          return invalidDraft(error)
         }
       }
       let result: unknown
@@ -107,11 +131,11 @@ function prepare(input: TurnInput, brief: Brief, strict: boolean) {
         // Legacy text providers without structured output can return a single
         // artifact. A malformed control request is never executed as a tool.
         check(!/^\s*\{\s*"action"\s*:\s*"(search|inspect)"/.test(raw))
-        if (!strict && !/^\s*\{\s*"action"/.test(raw)) return { action: 'finish', value: artifact(raw) }
+        if (!strict && !/^\s*\{\s*"action"/.test(raw)) return deliver('finish', raw)
         return invalidDraft()
       }
       if (!strict && (!result || typeof result !== 'object' || !Object.hasOwn(result, 'action')))
-        return { action: 'finish', value: artifact(raw) }
+        return deliver('finish', raw)
       check(
         result &&
           typeof result === 'object' &&
@@ -124,11 +148,7 @@ function prepare(input: TurnInput, brief: Brief, strict: boolean) {
       switch (action) {
         case 'propose':
         case 'finish':
-          try {
-            return { action, value: brief.validate(value) }
-          } catch {
-            return invalidDraft()
-          }
+          return deliver(action, value)
         case 'accept':
           check(value === null)
           return { action }
@@ -190,19 +210,38 @@ export async function agentTurn(
   signal: AbortSignal,
   infer?: AgentInference,
   beforeRequest?: (payload: string) => void,
-  advisory = false,
+  publication?: 'advisory' | 'blog',
 ): Promise<TurnAction> {
   signal.throwIfAborted()
+  const advisory = publication === 'advisory'
   const { 業務, 担当, 今回の入力, 参照資料, 前工程, 補足 } = input.task
+  const edits = publication === 'blog' ? blogEdits(今回の入力) : undefined
+  const instructions = publication
+    ? executionInstructions.replace('日本語の文字列', '日本語の指定形式') +
+      '\n' +
+      (advisory ? reportInstruction : blogEditInstruction)
+    : executionInstructions
   const request = prepare(
     input,
     {
-      task: { 業務, 担当, 今回の入力, 参照資料, 前工程, ...(補足 !== undefined && { 補足 }) },
-      instructions: advisory
-        ? executionInstructions.replace('日本語の文字列', '日本語の指定形式') + '\n' + reportInstruction
-        : executionInstructions,
-      schema: advisory ? reportSchema : { type: 'string' },
-      validate: advisory ? reportText : artifact,
+      task: {
+        業務,
+        担当,
+        今回の入力,
+        参照資料,
+        前工程,
+        ...(補足 !== undefined && { 補足 }),
+        ...(edits && { 変更できる段落番号: edits.editable }),
+        ...publicationReview(publication, 今回の入力, input.draft),
+      },
+      instructions:
+        publication && input.draft !== undefined
+          ? instructions +
+            '\n「送信前の照合」はVivantによる案の機械的な確認。表示上の伏字だけを理由に、読める根拠と整合する案を削ったり書き直したりしない。意味の欠落や誤りは根拠に沿って直す。'
+          : instructions,
+      schema: edits?.schema ?? (advisory ? reportSchema : { type: 'string' }),
+      validate: edits?.apply ?? (advisory ? (value) => checkCopy(reportText(value)) : artifact),
+      validateDraft: edits ? artifact : undefined,
     },
     model === aiTextId,
   )

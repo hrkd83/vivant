@@ -197,7 +197,9 @@ export async function executeWorkflow({
                     completeExecution(choice, system + outputContract(choice), payload, { schema, signal })
                 : infer,
               beforeRequest && ((payload) => beforeRequest(index, payload, label)),
-              job.presetId === 'advisory' && index === sequence.length - 1,
+              index === sequence.length - 1 && (job.presetId === 'advisory' || job.presetId === 'blog')
+                ? job.presetId
+                : undefined,
             ),
     })
     validateOutput?.(index, agent.value)

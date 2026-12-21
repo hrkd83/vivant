@@ -146,3 +146,15 @@ test('本部以外の担当や許可外の送信先は呼ばず、補正でき�
   await assert.rejects(writeBoardDraft(order), /題名と本文/)
   assert.equal(calls.length, 2)
 })
+
+test('伏字を含む原稿は1回だけ書き直し、該当文を再送せず、残る場合は止める', async (t) => {
+  const masked = { ...article, body: '一案目は＊＊だけに任せる。' }
+  const { order, calls } = setup(t, [masked, article, masked, masked])
+  const written = await writeBoardDraft(order)
+  assert.deepEqual(JSON.parse(written.text).原稿, article)
+  assert.match(calls[0].instructions, /工程と動作/)
+  assert.match(calls[1].input, /伏字.*推測せず/)
+  assert.doesNotMatch(calls[1].input, /一案目/)
+  await assert.rejects(writeBoardDraft(order), /伏字/)
+  assert.equal(calls.length, 4)
+})

@@ -249,7 +249,8 @@ test('再審議の形式異常を当該担当が同一セッション内で1回�
 
 test(
   '再審議の失敗席を明示し、進行中の応答を回収しても追加の補正や第2回の採決は行わない',
-  { timeout: 15000 },
+  // Two rounds start twice as many real MAF processes as the single-round test.
+  { timeout: 2 * 15000 },
   async (t) => {
     let finalSeat!: () => void
     const allStarted = new Promise<void>((done) => {

@@ -119,6 +119,44 @@ test('日次の議題と接続提案は伏字でも業務番号、品質保留�
   assert.notEqual(masked.業務[0].資料[0].ツール番号, masked.登録ツール[0].ツール番号)
 })
 
+test('接続提案は名前が全て同じ伏字でも業務ごとの工程と資料を識別できる', () => {
+  const hidden = '＊＊＊＊'
+  const first = job('internal-a')
+  first.steps.push({ ...first.steps[0] })
+  first.sources.push({ ...first.sources[0], endpoint: 'internal-other' })
+  const assignments = [first, job('internal-b')].map((j) => ({
+    ...j,
+    title: hidden,
+    steps: j.steps.map((s) => ({ ...s, role: hidden })),
+    sources: j.sources.map((s) => ({ ...s, name: hidden })),
+  }))
+  const advice = advisoryEvidence(
+    { assignments, chat: [] },
+    [],
+    [
+      { id: 'internal-other', protocol: 'API', name: hidden },
+      { id: 'internal', protocol: 'API', name: hidden },
+    ],
+  )
+  assert.doesNotMatch(JSON.stringify(advice), /非公開|internal|AIナツ/)
+  assert.deepEqual(
+    advice.業務.flatMap((j) => j.工程.map((s) => [j.番号, s.工程番号])),
+    [
+      [1, 1],
+      [1, 2],
+      [2, 1],
+    ],
+  )
+  assert.deepEqual(
+    advice.業務.flatMap((j) => j.資料.map((s) => [j.番号, s.資料番号, s.ツール番号])),
+    [
+      [1, 1, 2],
+      [1, 2, 1],
+      [2, 1, 2],
+    ],
+  )
+})
+
 test('接続案の対象番号が台帳にない場合と候補なしで賛成した記録を拒否する', () => {
   const record = {
     台帳: { 業務: [{ 番号: 1 }], 対象件数: 1 },
