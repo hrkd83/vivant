@@ -22,6 +22,8 @@ const profile = JSON.stringify({
       volumes: ['./scripts/offline-responses.mjs:/app/offline-responses.mjs:ro'],
       environment: {
         VIVANT_OFFLINE: '1',
+        VIVANT_MODEL_GATEWAY_ORIGIN: '',
+        VIVANT_APIM_KEY_MAIN: '',
         VIVANT_ENDPOINTS: JSON.stringify([
           {
             id: 'sim',
@@ -235,6 +237,23 @@ try {
     'vivant|vivant_app|',
   )
   assert.match(sql('SHOW server_version'), /^17\./)
+  // A concurrent scheduler must leave the web process in charge of the clock.
+  compose(
+    'exec',
+    '-T',
+    'app',
+    'node',
+    '--input-type=module',
+    '-e',
+    `import assert from 'node:assert/strict'
+     import { openLedger, RuntimeBusy } from './server/ledger.ts'
+     import { runtimeConfig } from './server/runtime.ts'
+     const { dedicatedPg } = runtimeConfig()
+     assert.ok(dedicatedPg)
+     await assert.rejects(openLedger({ dedicatedPg }), RuntimeBusy)`,
+  )
+  assert.equal((await state()).seq, initial.seq)
+  console.log('Web本体の稼働中は同じ台帳で二重起動できず、台帳の版も変わらないことを確認しました。')
   assert.equal(
     sql(
       "SELECT count(*) FROM pg_stat_activity WHERE application_name='vivant' AND usename='vivant_app' AND client_addr IS NULL",
@@ -340,13 +359,25 @@ try {
   assert.ok(registered.hayato.runs > 0)
   await page.goto(origin + '/#principles')
   await button('資料から入力').click()
+  const policy = {
+    ミッション: '業務を支える',
+    ビジョン: '確認待ちを減らす',
+    バリュー: '正確さ',
+    背景: '共同創業',
+    判断の優先順位: '品質優先',
+    AIの権限外: '社外送信',
+  }
   await field('企業の資料').setInputFiles({
     name: 'policy.txt',
     mimeType: 'text/plain',
-    buffer: Buffer.from('業務を支える\n確認待ちを減らす\n正確さ\n共同創業\n品質優先\n社外送信'),
+    buffer: Buffer.from(Object.values(policy).join('\n')),
   })
-  await button('LLMで整理').click()
-  await button('空欄に反映して確認').click()
+  await field('policy.txtの本文').waitFor()
+  assert.equal(await field('policy.txtの本文').inputValue(), Object.values(policy).join('\n'))
+  // This new installation has a simulated text endpoint but no saved board.
+  assert.ok(await button('LLMで整理').isDisabled())
+  await button('直接入力').click()
+  for (const [name, value] of Object.entries(policy)) await field(name).fill(value)
   await button('行動指針を確認').click()
   await save('登録する', 'narrative')
   await page.goto(url + '/manage')

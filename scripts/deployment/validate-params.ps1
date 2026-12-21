@@ -82,6 +82,9 @@ if ($settings.phase -ne 'foundation') {
         throw 'A canonical IPv4 address is required.'
     }
     if ([string]::IsNullOrWhiteSpace($env:VIVANT_LOGIN_CLIENT_SECRET)) { throw 'Supply VIVANT_LOGIN_CLIENT_SECRET for the application.' }
+    if ($settings.gatewayOrigin -and [string]::IsNullOrWhiteSpace($env:VIVANT_APIM_KEY_MAIN)) {
+        throw 'Supply VIVANT_APIM_KEY_MAIN for the model gateway.'
+    }
 }
 foreach ($field in $ids) {
     if ([guid]$settings[$field] -eq [guid]::Empty) { throw "Replace the sample $field before provisioning." }

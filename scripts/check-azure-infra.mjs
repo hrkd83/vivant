@@ -6,12 +6,10 @@ import { delimiter, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { hostedPosts } from '../server/headquarters.ts'
 import { definitions } from '../server/modelCatalog.ts'
-
 const cwd = fileURLToPath(new URL('../infra/', import.meta.url))
 const files = readdirSync(cwd, { recursive: true }).filter(name => name.endsWith('.bicep')).sort()
 const profiles = ['dev', 'stg', 'prod']
 const readJson = file => JSON.parse(readFileSync(join(cwd, file), 'utf8'))
-
 function findBicep() {
   const name = process.platform === 'win32' ? 'bicep.exe' : 'bicep'
   const candidates = process.env.BICEP_BIN
@@ -47,6 +45,7 @@ function compile() {
     return stdout
   }
   try {
+    env.VIVANT_APIM_KEY_MAIN = crypto.randomUUID().replaceAll('-', '')
     for (const file of files) run('lint', '--no-restore', file)
     const main = JSON.parse(run('build', '--no-restore', 'main.bicep', '--stdout'))
     // Compile the real bridge against isolated fixtures. Never read a developer's .local directory.
@@ -62,6 +61,10 @@ function compile() {
       const result = JSON.parse(run('build-params', '--no-restore', join(work, 'main.bicepparam'), '--stdout'))
       const { parameters } = JSON.parse(result.parametersJson)
       assert.deepEqual(parameters.configuration.value, input)
+      assert.equal(
+        parameters.gatewayKey.value,
+        input.phase !== 'foundation' && input.gatewayOrigin ? env.VIVANT_APIM_KEY_MAIN : '',
+      )
       assert.equal(parameters.loginClientSecret.value, input.phase === 'foundation' ? '' : 'fixture-only')
     }
     for (const profile of profiles) {
@@ -79,12 +82,18 @@ function compile() {
       ...readJson('../params/stg.example.json'),
       phase: 'application',
       environmentName: 'qa1',
+      scheduledJobMinutes: 5,
+      gatewayOrigin: 'https://gateway.example.invalid',
       productName: 'vi-vant',
       imageDigest: 'sha256:' + 'a'.repeat(64),
       loginClientId: '11111111-1111-4111-8111-111111111111',
       operatorObjectId: '22222222-2222-4222-8222-222222222222',
       allowedIPv4: '192.0.2.1',
     })
+    const legacy = readJson('../params/dev.example.json')
+    delete legacy.scheduledJobMinutes
+    delete legacy.gatewayOrigin
+    checkBridge(legacy)
     return main
   } finally {
     rmSync(scratch, { recursive: true, force: true })
@@ -121,6 +130,7 @@ const inventory = {
     'Microsoft.CognitiveServices/accounts/projects/agents', // Scope only, must remain existing.
     'Microsoft.Authorization/roleAssignments',
     'Microsoft.App/containerApps',
+    'Microsoft.App/jobs',
     'Microsoft.App/containerApps/authConfigs',
   ],
 }
@@ -134,7 +144,15 @@ function checkConfiguration(main) {
   const fields = inputFields(main)
   assert.equal(main.definitions.DeploymentConfiguration.additionalProperties, false)
   assert.deepEqual(Object.keys(schema.properties).sort(), Object.keys(fields).sort())
-  assert.deepEqual(Object.keys(main.parameters).sort(), ['configuration', 'loginClientSecret'])
+  assert.deepEqual(Object.keys(main.parameters).sort(), [
+    'configuration',
+    'gatewayKey',
+    'loginClientSecret',
+  ])
+  assert.deepEqual(
+    main.definitions.ScheduleInterval.allowedValues.toSorted(),
+    schema.properties.scheduledJobMinutes.enum.toSorted(),
+  )
   assert.deepEqual(main.definitions.ConfigFile.allowedValues.toSorted(), schema.properties.configFile.enum.toSorted())
   assert.equal(main.variables.sizing, "[variables('capacity')[parameters('configuration').configFile]]")
   assert.match(main.variables.capacity, /union.*common.*profiles.*common.*profiles.*common.*profiles/)
@@ -204,7 +222,9 @@ function checkModules(main) {
     modules[key] = template
   }
   for (const template of [main, ...Object.values(modules)]) {
-    assert.ok(!/loginClientSecret|listKeys\(|listSecrets\(/i.test(JSON.stringify(template.outputs)))
+    assert.ok(
+      !/loginClientSecret|gatewayKey|listKeys\(|listSecrets\(/i.test(JSON.stringify(template.outputs)),
+    )
   }
   return modules
 }
@@ -274,7 +294,60 @@ function checkRuntime({ runtime, application }) {
   const functions = application.functions.find(fn => fn.namespace === '__bicep').members
   assert.match(functions.digest.output.value, /71.*sha256:.*only\(.*0123456789abcdef/)
   assert.match(functions.only.output.value, /filter.*contains.*substring/)
-  assert.equal(container.env.find(v => v.name === 'VIVANT_AI_CONFIG')?.value, '')
+  assert.equal(container.env, "[variables('runtimeEnv')]")
+  assert.equal(application.variables.settings.find((v) => v.name === 'VIVANT_AI_CONFIG')?.value, '')
+}
+
+function checkScheduledJob(main, { application }) {
+  const { app, scheduler } = application.resources
+  const { properties: job } = scheduler
+  const { variables: vars } = application
+  const params = main.resources.application.properties.parameters
+  assert.equal(params.scheduledJobMinutes.value, "[variables('interval')]")
+  assert.equal(application.parameters.scheduledJobMinutes.defaultValue, 0)
+  assert.equal(vars.scheduled, "[not(equals(parameters('scheduledJobMinutes'), 0))]")
+  assert.equal(job.environmentId, app.properties.environmentId)
+  assert.deepEqual(scheduler.identity, app.identity)
+  assert.match(job.configuration, /variables\('timer'\).*'replicaTimeout', 86400, 'replicaRetryLimit', 0/)
+  assert.match(job.configuration, /'identity', parameters\('appIdentityId'\)/)
+  assert.match(
+    job.configuration,
+    /'secrets', if\(variables\('scheduled'\), variables\('gatewaySecrets'\), createArray\(\)\)/,
+  )
+  assert.doesNotMatch(JSON.stringify(scheduler), /loginClientSecret|secretName|ingress/)
+  assert.match(
+    vars.timer,
+    /if\(variables\('scheduled'\).*'Schedule'.*'scheduleTriggerConfig'.*'parallelism', 1, 'replicaCompletionCount', 1.*'Manual'/,
+  )
+  assert.ok(vars.timer.includes("format('*/{0} * * * *', parameters('scheduledJobMinutes'))"))
+  const [worker] = job.template.containers
+  assert.equal(worker.image, app.properties.template.containers[0].image)
+  assert.deepEqual(worker.command, ['node'])
+  assert.equal(
+    worker.args,
+    "[if(variables('scheduled'), createArray('server/main.ts', '--scheduled'), createArray('--version'))]",
+  )
+  assert.equal(worker.env, "[if(variables('scheduled'), variables('runtimeEnv'), createArray())]")
+  assert.equal(params.gatewayKey.value, "[parameters('gatewayKey')]")
+  assert.equal(params.gatewayOrigin.value, "[variables('gatewayOrigin')]")
+  assert.equal(
+    vars.settings.find((v) => v.name === 'VIVANT_MODEL_GATEWAY_ORIGIN').value,
+    "[variables('gateway')]",
+  )
+  assert.match(vars.gateway, /https:.*gatewayKey.*fail\(/)
+  assert.match(
+    vars.runtimeEnv,
+    /concat\(variables\('settings'\).*empty\(variables\('gateway'\)\).*'VIVANT_APIM_KEY_MAIN', 'secretRef', variables\('gatewaySecret'\)/,
+  )
+  assert.doesNotMatch(vars.runtimeEnv, /parameters\('gatewayKey'\)/)
+  assert.match(
+    vars.gatewaySecrets,
+    /empty\(variables\('gateway'\)\).*variables\('gatewaySecret'\), 'value', parameters\('gatewayKey'\)/,
+  )
+  for (const template of [main, application]) {
+    assert.equal(template.parameters.gatewayKey.type.toLowerCase(), 'securestring')
+    assert.equal(template.parameters.gatewayKey.defaultValue, '')
+  }
 }
 
 function checkModelProfile(main, { application }) {
@@ -336,8 +409,12 @@ function checkHosted(main, { application }) {
       assert.doesNotMatch(JSON.stringify(template.outputs), new RegExp(key))
     }
     assert.equal(params[key].value, `[parameters('configuration').${key}]`)
-    const field = app.properties.template.containers[0].env.find(entry => entry.name === name)
-    assert.equal(field?.value, `[if(variables('bound'), string(parameters('${key}')), '')]`)
+    const field = vars.settings.find((entry) => entry.name === name)
+    const gate =
+      key === 'modelProfile'
+        ? "and(not(empty(parameters('modelProfile'))), variables('bound'))"
+        : "variables('bound')"
+    assert.equal(field?.value, `[if(${gate}, string(parameters('${key}')), '')]`)
   }
   assert.equal(params.projectEndpoint.value, "[reference('foundry').outputs.projectEndpoint.value]")
   assert.equal(params.projectPrincipalId.value, "[reference('foundry').outputs.projectPrincipalId.value]")
@@ -364,7 +441,7 @@ function checkHosted(main, { application }) {
     assert.doesNotMatch(JSON.stringify(template.outputs), /specialistBindings/)
   }
   assert.equal(params.specialistBindings.value, "[parameters('configuration').specialistBindings]")
-  const specialistField = app.properties.template.containers[0].env.filter(e => e.name === 'VIVANT_SPECIALIST_BINDINGS')
+  const specialistField = vars.settings.filter((e) => e.name === 'VIVANT_SPECIALIST_BINDINGS')
   assert.equal(specialistField.length, 1)
   assert.equal(specialistField[0].value,
     "[if(and(variables('bound'), not(empty(parameters('specialistBindings')))), string(parameters('specialistBindings')), '')]")
@@ -443,8 +520,9 @@ function checkAccess(main, { application }) {
   const ref = "parameters('loginClientSecret')"
   assert.equal(JSON.stringify(main).split(ref).length - 1, 2)
   assert.ok(deployment.properties.parameters.loginClientSecret.value === '[' + ref + ']')
-  assert.ok(secrets.length === 1 && secrets[0].value === '[' + ref + ']')
-  assert.equal(provider.registration.clientSecretSettingName, secrets[0].name)
+  assert.ok(secrets.includes(`createObject('name', variables('secretName'), 'value', ${ref})`))
+  assert.ok(secrets.includes("variables('gatewaySecrets')"))
+  assert.equal(provider.registration.clientSecretSettingName, "[variables('secretName')]")
 }
 
 const main = compile()
@@ -452,6 +530,7 @@ checkConfiguration(main)
 const modules = checkModules(main)
 checkData(modules)
 checkRuntime(modules)
+checkScheduledJob(main, modules)
 checkModelProfile(main, modules)
 checkHosted(main, modules)
 checkAccess(main, modules)

@@ -1,7 +1,7 @@
 targetScope = 'subscription'
 
 import { ConfigFile, capacity } from './modules/capacity.bicep'
-import { ModelProfile, SpecialistBinding } from './modules/container-apps/app.bicep'
+import { ModelProfile, ScheduleInterval, SpecialistBinding } from './modules/container-apps/app.bicep'
 import { NetworkConfiguration } from './modules/network/network.bicep'
 
 @sealed()
@@ -11,6 +11,9 @@ type DeploymentConfiguration = {
   schemaVersion: 1
   configFile: ConfigFile
   phase: 'foundation' | 'application' | 'access'
+  scheduledJobMinutes: ScheduleInterval?
+  @maxLength(261)
+  gatewayOrigin: string?
   @minLength(1)
   @maxLength(12)
   productName: string
@@ -42,20 +45,25 @@ type DeploymentConfiguration = {
 
 param configuration DeploymentConfiguration
 @secure()
+param gatewayKey string = ''
+@secure()
 param loginClientSecret string = ''
 
 var phase = configuration.phase
+var gatewayOrigin = configuration.?gatewayOrigin ?? ''
+var interval = configuration.?scheduledJobMinutes ?? 0
 var sizing = capacity[configuration.configFile]
 var targetMatches = configuration.subscriptionId =~ subscription().subscriptionId && configuration.tenantId =~ tenant().tenantId
 var bindingsMatch = !contains([
-  empty(configuration.modelProfile) == empty(configuration.hayatoBinding)
+  empty(configuration.modelProfile) == empty(configuration.hayatoBinding) || (!empty(gatewayOrigin) && empty(configuration.modelProfile))
+  phase != 'foundation' || (empty(gatewayOrigin) && interval == 0)
   phase != 'foundation' || empty(configuration.hayatoBinding)
   empty(configuration.specialistBindings) || !empty(configuration.hayatoBinding)
 ], false)
 var prefix = !targetMatches
   ? fail('サブスクリプションとテナントが配備設定に一致しません。')
   : !bindingsMatch
-    ? fail('基盤の初期化後にmodelProfileとhayatoBindingを同時に設定してください。')
+    ? fail('基盤の初期化後にモデル接続先、配備記録、定期実行の設定を確認してください。')
     : '${configuration.environmentName}-${configuration.productName}'
 var suffix = uniqueString(subscription().id, prefix, configuration.location, configuration.installationId)
 var stem = '${prefix}-${suffix}'
@@ -126,6 +134,9 @@ module application './modules/container-apps/app.bicep' = if (phase != 'foundati
     environmentId: runtime.outputs.environmentId
     appResources: sizing.appResources
     appScale: sizing.appScale
+    scheduledJobMinutes: interval
+    gatewayOrigin: gatewayOrigin
+    gatewayKey: gatewayKey
     defaultDomain: runtime.outputs.defaultDomain
     registryServer: runtime.outputs.registryServer
     appIdentityId: runtime.outputs.appIdentityId
