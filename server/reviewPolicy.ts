@@ -20,13 +20,19 @@ const meetingRule =
   '今回の資料内の業務番号と実績・計測区分を用いる。名称や日時が読めなくても、区分や順位から確認できる範囲を示せる。' +
   '未算出分を含む費用を総額とせず、未測定の削減効果や原因を断定しない。'
 
+export const publicationRule =
+  '「送信前の照合」はVivantが生成本文をローカルで調べた結果。審査画面に見える伏字だけで元の本文にも伏字が残ったとは断定しない。記号の検出なしは意味や事実の保証ではない。' +
+  '読める根拠と照らして意味の欠落や逆転があれば revise。判断に不可欠な意味を確認できなければ、確認できない箇所と影響を示して insufficient。'
+
 const scopes: Record<PresetId, string> = {
   prices: priceReviewRule,
   catalog: catalogReviewRule,
   daily: meetingRule,
   weekly: meetingRule,
-  advisory: meetingRule + '台帳の実績と提案を区別し、意見と結論の対応を確認する。',
-  blog: '掲載日と当番はVivantが管理する。活動集計を事実の根拠とし、意見・仮定と実績を区別する。原稿の判断や条件を変えない。',
+  advisory:
+    meetingRule +
+    '台帳の実績と提案を区別し、意見と結論の対応を確認する。業務番号と、その業務内の工程番号・資料番号で対象を照合する。提案する役割ごとに何をどう確認し、誰が何を決めるかが読み取れること。',
+  blog: '掲載日と当番はVivantが管理する。活動集計を事実の根拠とし、意見・仮定と実績を区別する。集計にない社内の制度や手順を事実として書かない。原稿の判断や条件、工程間の負担の移動を照合する。段落は空行区切りで先頭を1とし、位置ごとの文字列の違いは要確認箇所。変更だけを理由に誤りとしない。',
 }
 
 export function reviewScope(id?: PresetId) {

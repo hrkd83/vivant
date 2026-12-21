@@ -233,7 +233,13 @@ async function setup(
       return response(
         responses
           ? payload.turn === 1
-            ? { action: 'propose', value: mode.workOutput }
+            ? {
+                action: 'propose',
+                value:
+                  payload.変更できる段落番号 && mode.workOutput.includes('\n')
+                    ? { title: mode.workOutput.split('\n')[0], changes: [] }
+                    : mode.workOutput,
+              }
             : { action: 'accept', value: null }
           : '内部成果物本文',
       )
@@ -1635,7 +1641,10 @@ test('経営ブログは役員の隔離試行・独立レビュー保留・形�
   assert.equal(review.確認対象, good)
   assert.equal(review.今回の入力, fact.今回の入力)
   assert.match(review.業務.編集時の照合, /優先順位/)
-  assert.deepEqual(review.事実照合記録, { 照合番号: fact.照合番号, 担当: 'AIシオリ', 判定: 'pass' })
+  assert.deepEqual(review.送信前の照合, fact.送信前の照合)
+  assert.equal(fact.送信前の照合.生成本文の代表的な伏字記号, '検出なし')
+  assert.deepEqual(fact.送信前の照合.原稿との比較.同じ位置で一致しない段落, [])
+  assert.deepEqual(review.事実照合記録, { 照合番号: fact.照合番号, 担当: 'AIシオリ', 実施済み: true })
   assert.match((await job()).board!.trial!.evidence, new RegExp(fact.照合番号))
   for (const p of beforeTrial) {
     const load = p.現在の移管状況.今回の設計負荷
@@ -1645,9 +1654,14 @@ test('経営ブログは役員の隔離試行・独立レビュー保留・形�
   }
   assert.deepEqual(publishedBlog(await state()), [])
   await assert.rejects(send({ action: 'run', target, text: '未検証の記事' }), Invalid)
+  mode.workOutput = '集計での実績を断定する題名\n\n' + good
   mode.quality['ファクトチェッカー'] = 'revise'
   await assert.rejects(run(), Invalid)
-  assert.equal(reviews().at(-1).事実照合記録.判定, 'revise')
+  assert.equal(reviews().at(-1).送信前の照合.原稿との比較.題名一致, false)
+  assert.equal(reviews().at(-1).事実照合記録.実施済み, true)
+  assert.equal(reviews().at(-1).事実照合記録.判定, undefined)
+  assert.equal((await job()).lastQualityHold?.quality[0].status, 'revise')
+  mode.workOutput = good
   assert.deepEqual(publishedBlog(await state()), [])
   mode.quality = {}
   mode.quality['独立レビュー担当'] = 'revise'
@@ -1839,6 +1853,12 @@ test('接続改善は分析・設計と全役員の別セッションで検討�
     .map((r) => JSON.parse(JSON.parse(r).input))
     .filter((p) => p.外部接続の改善提案会議)
   assert.equal(articles.length, 14)
+  const inspections = requests.map((r) => JSON.parse(JSON.parse(r).input).品質確認).filter(Boolean)
+  assert.equal(inspections.length, 4)
+  for (const { 送信前の照合, 業務 } of inspections) {
+    assert.deepEqual(送信前の照合, { 生成本文の代表的な伏字記号: '検出なし' })
+    assert.match(業務.検証と所見の分担, /工程番号・資料番号/)
+  }
   assert.ok(articles.every((p) => p.外部接続の改善提案会議.台帳.対象件数 === 0))
   mode.workOutput = '内部成果物本文'
   await send({ action: 'approve', target: ordinary })

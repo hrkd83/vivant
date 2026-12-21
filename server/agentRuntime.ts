@@ -1,6 +1,7 @@
 import { limits } from './limits.ts'
 import { startProcess } from './agentProcess.ts'
 import { headquartersName } from './headquarters.ts'
+import { RedactedPublication } from './publicationReview.ts'
 import { ModelError } from './model.ts'
 import {
   sameBinding,
@@ -129,7 +130,7 @@ export function createAgents(owner: AbortSignal, resolveEmployee?: ResolveEmploy
         view.issue = resolveEmployee?.specialists?.has(view.role)
           ? '本部のエージェントの配備先と起動状態を確認してください。'
           : 'Microsoft Agent Framework を開始できません。pnpm agents:setup で環境を確認してください。'
-      else if (error instanceof ModelError) view.issue = error.issue
+      else if (error instanceof ModelError || error instanceof RedactedPublication) view.issue = error.issue
       failure.abort()
       throw Error('担当の処理を完了できませんでした。')
     } finally {

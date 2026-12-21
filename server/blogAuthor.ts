@@ -5,6 +5,7 @@ import { seats, validDecisionReason } from './boardPolicy.ts'
 import { businessDay, japanDate } from './businessDay.ts'
 import { complete, endpoints } from './gateway.ts'
 import { boardNames, type BoardRole } from './headquarters.ts'
+import { checkCopy, RedactedPublication } from './publicationReview.ts'
 import type { Session } from './schema.ts'
 
 // The caller supplies a Japan calendar date. Choose the same seat across
@@ -70,7 +71,7 @@ function parse(raw: unknown) {
     /[\p{Bidi_Control}]/u.test(draft.title + draft.body)
   )
     throw Error('執筆原稿の題名と本文を確認できませんでした。')
-  return { title: draft.title.trim(), body: draft.body.trim() }
+  return { title: checkCopy(draft.title.trim()), body: checkCopy(draft.body.trim()) }
 }
 
 type Order = {
@@ -111,6 +112,8 @@ export async function writeBoardDraft({ state, day, model, signal, resolve, upda
       '一人称で、日常の小さな選択から書き始める。迷う二案と代償、私ならどう決めるか、その理由を自分の言葉で。最後に読者が次の仕事で試せる工夫か問いを一つ残す。',
       '活動集計だけが今回の事実。関係する数字があれば期間と範囲を守って使う。集計から原因、実績の良し悪し、個別の出来事を推測しない。実績がなくても自分の判断軸だけで書ける。例は「もし」から始めた仮定と明示する。',
       '会議の発言、経験、登場人物、会社名、固有の業務、成果や数値を創作しない。個別情報やリンク、内部識別子を書かない。決議や正式方針の発表、指示、操作、外部送信をしない。',
+      '組織の制度や手順を集計から補わない。私の意見と、仮に置いた状況を分け、条件・選択・理由を短い文で書く。',
+      '人名や部署名に頼らず、工程と動作で説明する。手間の移動を論じるなら、どの作業が減り、どの工程で何が増えるかを対にする。例「もし、作成時の確認を省いて、次の工程で修正が増えるなら」。伏字は使わず、読めない内容を想像で埋めない。',
       '題名は一行、本文は空行で区切った短い段落の平文。挨拶・署名・見出し記号は不要。次のJSON形式のみを返す。' +
         JSON.stringify(schema),
     ],
@@ -127,7 +130,10 @@ export async function writeBoardDraft({ state, day, model, signal, resolve, upda
         : complete(model, system, input, { signal: owner, schema })
     },
     parse,
-    repair: () => 'title は一行の題名、body は本文。どちらも空でない文字列。この2項目だけのJSONで返す。',
+    repair: (error) =>
+      error instanceof RedactedPublication
+        ? '伏字を含む原稿は使えません。隠れた内容を推測せず、テーマと読める集計だけから、仮定と私の判断を工程と動作で新しく書いてください。'
+        : 'title は一行の題名、body は本文。どちらも空でない文字列。この2項目だけのJSONで返す。',
   })
   signal.throwIfAborted()
   if (!sameBinding(result.agent, seat) || !sameBinding(result.agent, await resolve(role)))

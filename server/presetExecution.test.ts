@@ -11,6 +11,7 @@ import {
 } from './ai-config.ts'
 import { routeHash } from './pluginBindings.ts'
 import { reportSchema } from './advisoryReport.ts'
+import { conveneAdvisory } from './advisory.ts'
 import { isBoardRole } from './headquarters.ts'
 import { openLedger } from './ledger.ts'
 import { apply, initial, Invalid } from './platform.ts'
@@ -23,7 +24,7 @@ import { checkDeliverable } from './quality.ts'
 import { createAgents } from './agentRuntime.ts'
 import type { Assignment, ExecutionChoice, ModelRoute, Session, PresetId } from './schema.ts'
 
-async function install(t: TestContext) {
+async function install(t: TestContext, ctoReplies: (string | Response)[] = []) {
   t.mock.property(process, 'env', {
     VIVANT_RUNTIME: 'local-container',
     VIVANT_AI_CONFIG: '',
@@ -81,7 +82,9 @@ async function install(t: TestContext) {
     if (task.外部接続の改善提案会議) {
       if (role === '分析担当') return answer({ analysis: '実績不足' })
       if (role === '接続設計担当') return answer({ candidate: false, target: 0, plan: '再確認待ち' })
-      return answer({ support: false, reason: '見送り' })
+      const reply = role === 'CTO' ? ctoReplies.shift() : undefined
+      if (reply instanceof Response) return reply
+      return answer({ support: false, reason: reply ?? '見送り' })
     }
     if (task.品質確認) return answer({ status: 'pass', reason: '入力と照合' })
     const agenda = task.審議資料
@@ -111,7 +114,7 @@ async function install(t: TestContext) {
         value:
           role === '接続改善提案担当'
             ? Object.fromEntries(reportSchema.required.map((k) => [k, '証拠が不足し見送り']))
-            : '改善の考え方\n\n今週は何を確認しますか。',
+            : { title: '', changes: [] },
       })
     return answer({ action: 'accept', value: null })
   })
@@ -174,6 +177,66 @@ test('初期設定の実行モデルを標準定例の担当・編集・両検�
   applyGrants(grants.filter((g) => g.id !== execution))
   await assert.rejects(run('daily'), Invalid)
   assert.equal(calls.length, 16)
+})
+
+test('接続提案の投票理由に伏字が残った席だけ一度補正し、解消しなければ提案を返さない', async (t) => {
+  const hidden = '単価点***が確認する。'
+  const corrected = '業務側が必要な項目を確認する。'
+  const { db, seeded, chosen, calls } = await install(t, [hidden, corrected, hidden, hidden])
+  const run = () =>
+    conveneAdvisory({
+      state: seeded.state,
+      costs: [],
+      model: aiTextId,
+      presetChoice: chosen,
+      signal: t.signal,
+      resolve: db.headquarters,
+      update: async () => {},
+    })
+  const result = await run()
+  assert.equal(result.advisory.votes.find((v) => v.role === 'CTO')?.reason, corrected)
+  assert.ok(!result.text.includes(hidden))
+  assert.equal(calls.length, 8)
+  assert.equal(calls.filter((c) => c.role === 'CTO').length, 2)
+  calls.length = 0
+  await assert.rejects(run(), /伏字が残っている/)
+  assert.equal(calls.length, 8)
+  assert.equal(calls.filter((c) => c.role === 'CTO').length, 2)
+})
+
+test('会議中の通信失敗は前回の品質保留と区別し、役職・HTTP状態・再送なしを履歴と画面に示す', async (t) => {
+  const { db, seeded, calls } = await install(t, [
+    new Response('非公開の応答', { status: 503, statusText: 'private status' }),
+  ])
+  const state = structuredClone(seeded.state)
+  const job = state.assignments.find((j) => j.presetId === 'advisory')!
+  const target = job.id
+  job.lastQualityHold = { at: new Date(0).toISOString(), quality: [], steps: [{ role: '前回の工程' }] }
+  const prior = await db.change('prior-hold', seeded.seq, () => ({
+    state,
+    event: { actor: 'Vivant', action: 'failed', target, label: '前回の品質保留' },
+  }))
+  let message = ''
+  await assert.rejects(
+    apply(db, { action: 'run', target, text: '' }, crypto.randomUUID(), prior.seq, true),
+    (error) => {
+      assert.ok(error instanceof Invalid)
+      message = error.message
+      assert.match(message, /（CTO）.*HTTP 503.*自動再送していません/)
+      return true
+    },
+  )
+  assert.equal(calls.length, 7)
+  assert.equal(calls.filter((c) => c.role === 'CTO').length, 1)
+  const saved = (await db.read())!
+  assert.equal(saved.events[0].action, 'failed')
+  assert.equal(saved.events[0].label, message)
+  assert.doesNotMatch(message, /品質保留|前回の工程/)
+  assert.doesNotMatch(JSON.stringify(saved.events), /非公開の応答|private status|実績不足|再確認待ち/)
+  assert.equal(saved.state.active, undefined)
+  const failed = saved.state.assignments.find((j) => j.id === target)!
+  assert.equal(failed.results.length, 0)
+  assert.deepEqual(failed.lastQualityHold, job.lastQualityHold)
 })
 
 test('Decisionを使わない日次の工程変更でも、資料準備・隔離試行・切替後の実行に同じ定例モデルを使う', async (t) => {

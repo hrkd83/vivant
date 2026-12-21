@@ -1810,6 +1810,11 @@ async function applyCommand(
       }
       const agents = assurance?.actors ?? runtime.snapshots()
       const held = assurance && assurance.remedy !== 'none' && !signal.aborted ? assurance : undefined
+      // Preparation runs in a separate runtime. Only surface its sanitized issue.
+      const preparationIssue =
+        error instanceof BoardAgentFailure || error instanceof ReadIssue
+          ? error.message + '　自動再送していません。'
+          : undefined
       await finish(
         'failed',
         signal.reason instanceof BudgetStop
@@ -1824,9 +1829,7 @@ async function applyCommand(
                   .join('・')
               : checking
                 ? '品質確認を完了できず納品を停止'
-                : error instanceof ReadIssue
-                  ? error.message + '　自動再送していません。'
-                  : '処理を中止し、実行枠を解放',
+                : (preparationIssue ?? '処理を中止し、実行枠を解放'),
         (s) => {
           if (agents.length) s.lastAgents = { target, agents }
           if (cmd.action === 'run' && !signal.aborted) {
@@ -1848,7 +1851,7 @@ async function applyCommand(
       if (signal.reason instanceof BudgetStop) throw new Invalid(budgetReason)
       if (signal.aborted) throw new Invalid('処理を中止しました。自動再送はしていません。')
       if (error instanceof Invalid || error instanceof Conflict) throw error
-      if (error instanceof ReadIssue) throw new Invalid(error.message + '　自動再送していません。')
+      if (preparationIssue) throw new Invalid(preparationIssue)
       if (error instanceof FlowHold) throw new Invalid(error.message)
       if (checking)
         throw new Invalid(
