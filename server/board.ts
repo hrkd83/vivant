@@ -2,6 +2,7 @@ import { classifierName } from './decisionModels.ts'
 import { isDeepStrictEqual } from 'node:util'
 import { blogEditing } from './blogPolicy.ts'
 import { meetingReport } from './meetingReport.ts'
+import { comparableResult, reviewScope } from './reviewPolicy.ts'
 import { limits } from './limits.ts'
 import {
   assertExecutionPlan,
@@ -127,6 +128,7 @@ function proposal(job: Assignment, available: Endpoint[], defaultModel: string) 
     目的: job.brief,
     成果と完了条件: job.outcome,
     手順と制約: job.rules,
+    ...reviewScope(job.presetId),
     確認事項: job.intakeQuestions ?? [],
     事実照合の計画: job.factCheck ?? { required: true, reason: '未指定のため事実照合を実施' },
     工程: job.steps,
@@ -260,6 +262,10 @@ export async function deliberate(order: Order) {
     ビジョン: vision,
     バリュー: values,
     背景: story,
+    ...(charter.research?.scope && { 導入範囲: charter.research.scope }),
+    ...(charter.research?.strategy.length && {
+      経営戦略の参考情報: charter.research.strategy.map((item) => item.text),
+    }),
     判断優先順位: priorities,
     委任対象外: boundaries,
   }
@@ -315,11 +321,7 @@ export async function deliberate(order: Order) {
     応答回数: q.agent.turns,
   }))
   const evidence = {
-    比較可能な入力あり: !!(
-      comparableInput &&
-      comparableInput.at === job.results[0]?.at &&
-      comparableInput.digest === designDigest(job)
-    ),
+    比較可能な入力あり: !!comparableResult(job, comparableInput, designDigest(job)),
     前回承認版の独立検査: baseline?.trial?.evidence,
     納品済み成果の品質検査累計応答数: job.results.reduce(
       (sum, r) => sum + (r.quality ?? []).reduce((n, q) => n + q.agent.turns, 0),

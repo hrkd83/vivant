@@ -31,8 +31,43 @@ export type NarrativeFields = {
   boundaries: string
 }
 export type CompanyPage = { name: string; url: string; text: string; kind: 'html' | 'pdf' }
+export type CompanyTrait = {
+  label: string
+  value: string
+  confidence: 'high' | 'medium' | 'low'
+  evidence: string
+  url?: string
+}
+export type CompanyDocumentReport = {
+  url: string
+  name: string
+  kind?: 'html' | 'pdf'
+  status: 'read' | 'skipped' | 'failed' | 'pending'
+  reason?: string
+  used?: string[]
+  analysis?: { model: 'read' | 'layout'; pages: string; status: 'used' | 'failed' | 'limit' }
+}
+export type CompanyStrategy = {
+  text: string
+  quote: string
+  name: string
+  url: string
+  page?: number
+}
+export type CompanyResearch = {
+  url: string
+  scope?: string
+  profile: CompanyTrait[]
+  strategy: CompanyStrategy[]
+  reviewedAt?: string
+}
+export type CompanyReview = {
+  items: { name: string; url: string; status: 'same' | 'changed' | 'unavailable'; fields: string[] }[]
+}
 export type CompanyProgress = {
-  stage: 'discover' | 'collect' | 'organize'
+  stage: 'discover' | 'profile' | 'collect' | 'organize' | 'refine'
+  profile?: CompanyTrait[]
+  plan?: string[]
   discovered: number
   read: number
   pdfs: number
@@ -40,24 +75,33 @@ export type CompanyProgress = {
   current?: string
 }
 export type CompanySummary = Omit<CompanyProgress, 'stage' | 'current'> & {
+  modelName?: string
   sitemaps: number
   partial: boolean
   ocr?: number
+  layout?: number
   unreadablePdfs?: number
   language?: boolean
   warnings?: string[]
+  documents?: CompanyDocumentReport[]
+  externalLinks?: { url: string; name: string }[]
+  strategy?: CompanyStrategy[]
+  passes?: number
+  durationMs?: number
 }
 export type NarrativeSource = {
   kind?: CompanyPage['kind']
   name: string
   url?: string
   quotes: Partial<Record<keyof NarrativeFields, string>>
+  pages?: Partial<Record<keyof NarrativeFields, number>>
 }
 export type CompanyNarrative = NarrativeFields & {
   version: number
   at: string
   principles: Record<BoardRole, string>
   sources?: NarrativeSource[]
+  research?: CompanyResearch
 }
 export type BoardPolicy = {
   role: BoardRole
@@ -69,8 +113,20 @@ export type BoardPolicy = {
   at: string
 }
 export type ExecutionEffort = 'low' | 'medium' | 'high'
-export type ModelRoute = { endpoint: string; deployment: string; auth: 'entra' | 'key'; keyEnv?: string }
+export type ResearchServices = { documents?: string; language?: string }
+export type ModelRoute = {
+  endpoint: string
+  deployment: string
+  auth: 'entra' | 'key'
+  keyEnv?: string
+  gateway?: true
+}
 export type ModelPlugin = {
+  documentModels?: import('./pluginRoute.ts').DocumentModel[]
+  apim?: boolean
+  operation?: import('./pluginRoute.ts').PluginOperation
+  managedURL?: string
+  gateway?: string
   service?: string
   reasoningProfile?: 'fast' | 'general' | 'analytical' | 'deep'
   retirement?: string
@@ -90,6 +146,7 @@ export type ModelPlugin = {
   usage?: string
 }
 export type ModelGrant = {
+  documentModels?: import('./pluginRoute.ts').DocumentModel[]
   connection?: ModelRoute
   id: string
   deployment?: string
@@ -113,7 +170,7 @@ export type WorkTool = { kind: 'embedding' | 'image' | 'tts' | 'stt'; model: str
 export type WorkAsset = {
   kind: 'image' | 'tts'
   model: string
-  mime: 'image/png' | 'audio/ogg'
+  mime: 'image/png' | 'audio/ogg' | 'audio/wav'
   base64: string
 }
 export type WorkBranch = { label: string; next: number | 'end' | 'hold'; maxRepeats?: number }
@@ -275,6 +332,10 @@ export type Turn = {
   advice?: { session: string; label: string }
 }
 export type Result = {
+  priceReview?: PriceReview
+  reviewDigest?: string
+  scheduledFor?: string
+  inputDigest?: string
   webSources?: { source: string; url: string; title: string; fetchedAt: string; scope?: string }[]
   advisory?: import('./advisory.ts').AdvisoryRecord
   reference?: string
@@ -294,7 +355,33 @@ export type Result = {
   })[]
   agents?: AgentView[]
 }
+export type SchedulePlan = {
+  frequency: 'daily' | 'weekdays' | 'weekly'
+  weekday?: number
+  time: string
+  timeZone: string
+  budgetYen?: number
+}
+export type WorkSchedule = SchedulePlan & {
+  enabled: boolean
+  nextAt: string
+  status: 'scheduled' | 'paused' | 'waiting' | 'running' | 'held' | 'completed' | 'recovering'
+  reason?: string
+  lastAt?: string
+  lastRun?: string
+  completedSteps?: number
+  digest: string
+}
 export type Assignment = {
+  schedule?: WorkSchedule
+  interruption?: {
+    reference: string
+    scheduledFor: string
+    inputDigest?: string
+    completedSteps: number
+    stage: string
+    acknowledgedAt?: string
+  }
   /** A shared business outcome. Grouping never merges approval or access scopes. */
   valueGroup?: { id: string; title: string; outcome: string }
   interruptedReview?: { at: string; issue: string; rounds: import('./board.ts').ReviewProgress[] }
@@ -395,6 +482,8 @@ export type ModelReview = {
   after?: ModelVote[]
 }
 export type Session = {
+  /** Server-only recovery journal for the reserved occurrence. */
+  scheduledWork?: import('./recurring.ts').ScheduledWork
   roleBindings?: RoleBindings
   modelReviews?: ModelReview[]
   modelAttempts?: Partial<Record<ModelRole, { key: string; at: string }>>
@@ -433,6 +522,18 @@ export type Session = {
   concurrentChat?: { id: string; target: string; advising?: string }
 }
 export type ThreadActivity = { at: string; draft?: string; model: string; firstText?: string }
+export type PriceReview = {
+  asOf: string
+  initial: boolean
+  rows: {
+    ref: string
+    current: OfficialRate
+    previous?: Pick<OfficialRate, 'yen' | 'effective'>
+    unitLabel: string
+    change: 'initial' | 'added' | 'increase' | 'decrease' | 'unchanged'
+    changePercent?: number
+  }[]
+}
 export type OfficialRate = {
   model: string
   meterId: string
@@ -518,6 +619,8 @@ export type CostSummary = {
 export type Dashboard = LedgerRecord<Session> & {
   modelLifecycle?: { notices: ModelNotice[]; reviews: ModelReview[] }
   setupOptions?: {
+    researchModel?: { id: string; name: string; effort: 'high' }
+    researchServices?: ResearchServices
     activeBoard?: string
     activeExecution?: string
     text: string
@@ -566,6 +669,9 @@ export type Dashboard = LedgerRecord<Session> & {
   voice?: { configured: boolean; retryAfterSeconds: number; name?: string }
 }
 export type Command =
+  | { action: 'schedule'; mode: 'acknowledge'; target: string; reference: string }
+  | { action: 'schedule'; target: string; mode: 'save'; plan: SchedulePlan }
+  | { action: 'schedule'; target: string; mode: 'pause' | 'resume' | 'cancel' }
   | {
       action: 'modelPlugin'
       target: string
@@ -583,7 +689,13 @@ export type Command =
       group: null | { id: string } | { title: string; outcome: string }
     }
   | { action: 'setConnectionTags'; target: string; tags: string[] }
-  | { action: 'narrative'; fields: NarrativeFields; version: number; sources?: NarrativeSource[] }
+  | {
+      action: 'narrative'
+      fields: NarrativeFields
+      version: number
+      sources?: NarrativeSource[]
+      research?: CompanyResearch
+    }
   | { action: 'newThread' }
   | { action: 'renameThread'; target?: string; title: string }
   | { action: 'archiveThread'; target?: string; archived: boolean }

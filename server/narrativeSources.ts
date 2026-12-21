@@ -10,11 +10,8 @@ import type { Entry } from 'yauzl'
 
 const fileLimit = limits.materials.fileMiB * 1024 * 1024
 const expandedLimit = limits.materials.expandedMiB * 1024 * 1024
-const largePdf =
-  import.meta.main &&
-  process.argv[2] === '--extract' &&
-  process.argv[3] === 'pdf' &&
-  process.argv[4] === 'company'
+const pagedPdf = import.meta.main && process.argv[2] === '--extract' && process.argv[3] === 'pdf'
+const largePdf = pagedPdf && process.argv[4] === 'company'
 const textLimit = largePdf ? limits.company.pdfCharacters : limits.materials.characters
 const types = {
   pdf: 'application/pdf',
@@ -29,8 +26,28 @@ const types = {
 }
 type Format = keyof typeof types
 type Input = { name: string; bytes: Buffer } | { url: string }
-type Source = { name: string; text: string; url?: string }
+type Plan = NonNullable<ReturnType<typeof import('./documentAnalysis.ts').documentPlan>>
+export type ManualSource = {
+  name: string
+  text: string
+  url?: string
+  analysis?: Plan & { status: 'pending' | 'used' | 'failed' }
+}
+type Analysis =
+  | 'preview'
+  | { analyze: (bytes: Buffer, signal: AbortSignal, plan: Plan) => Promise<string> }
+  | ((bytes: Buffer, signal: AbortSignal) => Promise<string>)
+const companyPdfErrors = {
+  pdfSize: `企業サイトのPDFは1件${limits.company.pdfMiB} MiBまでです。`,
+  pdfExpanded: `PDFの圧縮データが展開後の上限（${limits.materials.expandedMiB} MiB）を超えています。`,
+  pdfPages: 'PDFのページ数が上限（300ページ）を超えています。',
+  pdfLength: `PDFの本文が上限（${limits.company.pdfCharacters.toLocaleString('ja-JP')}文字）を超えています。`,
+  pdfCompressed: 'PDFの圧縮データを確認できませんでした。',
+  pdfOpen: 'PDFを開けませんでした。形式や保護設定を確認してください。',
+  pdfContent: 'PDFのページから本文を解析できませんでした。',
+}
 const errors = {
+  ...companyPdfErrors,
   size: `資料は1件${limits.materials.fileMiB} MiBまでです。圧縮形式は展開後${limits.materials.expandedMiB} MiBまでです。`,
   length: `本文が${textLimit.toLocaleString('ja-JP')}文字を超えています。資料を分割して登録してください。`,
   format: 'PDF・DOCX・PPTX・XLSX・TXT・MD・CSV・HTMLの資料を指定してください。',
@@ -227,13 +244,13 @@ function output() {
   let value = ''
   return {
     add(chunk: string) {
-      if (value.length + chunk.length > textLimit * 2) fail('length')
+      if (value.length + chunk.length > textLimit * 2) fail(largePdf ? 'pdfLength' : 'length')
       value += chunk
     },
     finish() {
-      const text = clean(value)
-      if (!text) fail('empty')
-      if (text.length > textLimit) fail('length')
+      const text = pagedPdf ? value.split('\f').map(clean).join('\f') : clean(value)
+      if (!text.trim()) fail('empty')
+      if (text.length > textLimit) fail(largePdf ? 'pdfLength' : 'length')
       return text
     },
   }
@@ -336,17 +353,18 @@ function checkPdfStreams(bytes: Buffer) {
   while (markers.exec(source)) {
     const start = markers.lastIndex
     if ((bytes[start] & 15) !== 8 || bytes.readUInt16BE(start) % 31 !== 0) continue
-    if (remaining <= 0) fail('size')
+    if (remaining <= 0) fail(largePdf ? 'pdfExpanded' : 'size')
     try {
       remaining -= inflateSync(bytes.subarray(start), { maxOutputLength: remaining }).length
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE') fail('size')
-      fail('document')
+      if ((error as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE')
+        fail(largePdf ? 'pdfExpanded' : 'size')
+      fail(largePdf ? 'pdfCompressed' : 'document')
     }
   }
 }
 async function pdfText(bytes: Buffer) {
-  if (!bytes.subarray(0, 5).equals(Buffer.from('%PDF-'))) fail('document')
+  if (!bytes.subarray(0, 5).equals(Buffer.from('%PDF-'))) fail(largePdf ? 'pdfOpen' : 'document')
   checkPdfStreams(bytes)
   const { getDocumentProxy } = await import('unpdf')
   const doc = await getDocumentProxy(new Uint8Array(bytes), {
@@ -356,18 +374,27 @@ async function pdfText(bytes: Buffer) {
     disableFontFace: true,
     maxImageSize: 1,
     useSystemFonts: false,
-  })
+  }).catch(() => fail(largePdf ? 'pdfOpen' : 'document'))
   const out = output()
   try {
-    if (doc.numPages > 300) fail('size')
+    if (doc.numPages > 300) fail(largePdf ? 'pdfPages' : 'size')
     for (let i = 1; i <= doc.numPages; i++) {
       const page = await doc.getPage(i)
       const { items } = await page.getTextContent()
-      for (const item of items) if ('str' in item) out.add(item.str + (item.hasEOL ? '\n' : ' '))
+      if (i > 1) out.add('\f')
+      for (const item of items) {
+        if (!('str' in item)) continue
+        // Some PDF fonts map decorative glyphs to control bytes. Separate
+        // them like whitespace, reserving page breaks for PDF.js itself.
+        const text = largePdf ? item.str.replace(/[\x00-\x1f\x7f]/g, ' ') : item.str.replaceAll('\f', ' ')
+        out.add(text + (item.hasEOL ? '\n' : ' '))
+      }
       page.cleanup()
       out.add('\n')
     }
     return out.finish()
+  } catch (error) {
+    throw Error(message(error, largePdf ? 'pdfContent' : 'document'))
   } finally {
     await doc.loadingTask.destroy()
   }
@@ -607,16 +634,24 @@ async function parseLimited(bytes: Buffer, format: Format, signal: AbortSignal, 
 export function isScannedPdf(error: unknown) {
   return error instanceof Error && error.message === errors.empty
 }
+export function companyPdfIssue(error: unknown) {
+  if (isScannedPdf(error)) return 'PDFの文字を抽出できません。画像形式の可能性があります。'
+  if (error instanceof Error) {
+    if (error.message === errors.time) return 'PDFの解析が制限時間内に完了しませんでした。'
+    if (Object.values(companyPdfErrors).some((reason) => reason === error.message)) return error.message
+  }
+  return 'PDFを解析できません。形式、容量、保護設定を確認してください。'
+}
 export async function extractCompanyPdf(bytes: Buffer, signal: AbortSignal) {
-  if (bytes.length > limits.company.pdfMiB * 1024 * 1024) fail('size')
+  if (bytes.length > limits.company.pdfMiB * 1024 * 1024) fail('pdfSize')
   return parseLimited(bytes, 'pdf', signal, true)
 }
 
 export async function extractSource(
   input: Input,
   signal: AbortSignal,
-  ocr?: (bytes: Buffer, signal: AbortSignal) => Promise<string>,
-): Promise<Source> {
+  analysis?: Analysis,
+): Promise<ManualSource> {
   signal.throwIfAborted()
   if (pending >= 8) fail('busy')
   const deadline = AbortSignal.any([signal, AbortSignal.timeout(15_000)])
@@ -631,19 +666,46 @@ export async function extractSource(
     if (!name?.trim() || name.length > 200 || /[\\/\p{Cc}\p{Cf}\p{Cs}]/u.test(name)) fail('format')
     if (!Buffer.isBuffer(bytes) || !bytes.length) fail('empty')
     if (bytes.length > fileLimit) fail('size')
-    let text: string
+    const ref = { name: name.trim(), ...(url ? { url } : {}) }
+    let text = ''
     try {
       text = await parseLimited(bytes, format, deadline)
     } catch (error) {
-      if (!ocr || format !== 'pdf' || !isScannedPdf(error)) throw error
+      if (!analysis || format !== 'pdf' || !isScannedPdf(error)) throw error
       deadline.throwIfAborted()
-      text = await ocr(bytes, signal)
-      signal.throwIfAborted()
-      if (text.length > textLimit) fail('length')
-      return { name: name.trim(), text, ...(url ? { url } : {}) }
+      // A legacy OCR grant covers only PDFs with no extractable text.
+      if (typeof analysis === 'function') {
+        text = await analysis(bytes, signal)
+        signal.throwIfAborted()
+        if (text.length > textLimit) fail('length')
+        return { ...ref, text }
+      }
     }
     deadline.throwIfAborted()
-    return { name: name.trim(), text, ...(url ? { url } : {}) }
+    if (format !== 'pdf') return { ...ref, text }
+    const local = text.replaceAll('\f', '\n').trim()
+    if (!analysis || typeof analysis === 'function') return { ...ref, text: local }
+    // Only the parent process plans a request. The isolated parser has no
+    // service access and never receives credentials or the original filename.
+    const { documentPlan, mergeDocumentText } = await import('./documentAnalysis.ts')
+    const plan = documentPlan(text, name)
+    if (!plan) return { ...ref, text: local }
+    if (analysis === 'preview') return { ...ref, text: local, analysis: { ...plan, status: 'pending' } }
+    try {
+      deadline.throwIfAborted()
+      const remote = await analysis.analyze(bytes, signal, plan)
+      signal.throwIfAborted()
+      if (!remote.trim()) fail('empty')
+      if (remote.length > textLimit) fail('length')
+      const merged = mergeDocumentText(text, remote, plan.model).replaceAll('\f', '\n').trim()
+      if (!merged) fail('empty')
+      if (merged.length > textLimit) fail('length')
+      return { ...ref, text: merged, analysis: { ...plan, status: 'used' } }
+    } catch (error) {
+      signal.throwIfAborted()
+      if (!local) throw error
+      return { ...ref, text: local, analysis: { ...plan, status: 'failed' } }
+    }
   } catch (e) {
     signal.throwIfAborted()
     if (deadline.aborted) fail('time')

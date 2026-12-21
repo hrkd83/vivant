@@ -1,4 +1,4 @@
-import type { AzureService, ModelPlugin } from './schema.ts'
+import type { AzureService, ModelGrant, ModelPlugin } from './schema.ts'
 
 // Transport capabilities, never a source of candidates or consent. The
 // available services and their lifecycle come from the dated Microsoft feed.
@@ -9,8 +9,8 @@ export const serviceOperations = {
   read: {
     service: 'document-intelligence',
     id: 'azure:document-read',
-    label: ' Read',
-    purpose: '文書解析・画像のみのPDFから文字を読み取る（OCR）',
+    label: '',
+    purpose: '文書解析・Read（文字認識・OCR）、Layout（表と段組み）、Invoice（請求書）',
   },
   language: {
     service: 'language',
@@ -19,6 +19,23 @@ export const serviceOperations = {
     purpose: '文書解析・長い企業資料から重要な語句を抽出',
   },
 } as const
+
+// One Document Intelligence grant owns all three models and a single credential.
+// Older grants covered the same three operations without listing them.
+export const documentModels = Object.freeze(['read', 'layout', 'invoice'] as const)
+export function documentBundle(id: string) {
+  return id === serviceOperations.read.id ? { documentModels: [...documentModels] } : {}
+}
+export function validDocumentBundle({ id, documentModels: saved }: ModelGrant) {
+  return (
+    saved === undefined ||
+    (id === serviceOperations.read.id &&
+      Array.isArray(saved) &&
+      saved.length === documentModels.length &&
+      documentModels.every((model, index) => model === saved[index]))
+  )
+}
+
 type Operation = keyof typeof serviceOperations
 const operations = Object.keys(serviceOperations) as Operation[]
 export function serviceOperation(id: string) {

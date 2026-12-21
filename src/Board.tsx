@@ -1101,7 +1101,7 @@ export function HumanDecision({
 export function TrialInput({ job, data, send, busy }: Props & { job: Assignment }) {
   const [text, setText] = useState('')
   const candidate = job.candidate
-  const audio = useWorkAudio(candidate?.decision.proposal?.executionPlan)
+  const audio = useWorkAudio(candidate?.decision.proposal?.executionPlan, data.modelPlugins)
   if (!candidate) return null
   const proposal = candidate.decision.proposal
   const manuals = proposal?.sources.filter((s) => s.route === 'manual').map((s) => s.name)

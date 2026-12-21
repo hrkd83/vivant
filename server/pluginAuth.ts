@@ -3,25 +3,23 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import { isAbsolute } from 'node:path'
 import { cognitiveResource, foundryResource, managedToken } from './azure.ts'
-import { paths, cognitive, pluginRoute, type PluginRoute, type PluginOperation } from './pluginRoute.ts'
-export { pluginRoute, type PluginRoute, type PluginOperation } from './pluginRoute.ts'
-type Credential = { url: string; model: string; headers: Record<string, string> }
+import {
+  requestURL,
+  cognitive,
+  pluginRoute as validateRoute,
+  type PluginRoute,
+  type PluginOperation,
+} from './pluginRoute.ts'
+import { gatewayFor } from './modelGateway.ts'
+export type { PluginRoute, PluginOperation } from './pluginRoute.ts'
+type Credential = { url: string; model: string; headers: Record<string, string>; gateway?: true }
+
+export function pluginRoute(route: PluginRoute, operation: PluginOperation, id?: string) {
+  return validateRoute(route, operation, gatewayFor(operation, id), id)
+}
 
 const guid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i
 const printable = (s: unknown): s is string => typeof s === 'string' && /^[!-~]{1,32768}$/.test(s)
-
-function requestURL(endpoint: string, operation: PluginOperation) {
-  // Live, Speech and Decision use different published APIs on the same resource.
-  const resource = new URL(endpoint).hostname.split('.')[0]
-  const service = cognitive(operation)
-    ? 'cognitiveservices'
-    : operation === 'voice'
-      ? 'openai'
-      : operation === 'decision'
-        ? 'services.ai'
-        : undefined
-  return (service ? 'https://' + resource + '.' + service + '.azure.com' : endpoint) + paths[operation]
-}
 
 async function cliToken(resource: string, signal?: AbortSignal) {
   const homebrew = '/opt/homebrew/bin/az'
@@ -147,18 +145,21 @@ export async function pluginCredential(
 ): Promise<Credential> {
   signal?.throwIfAborted()
   const checked = pluginRoute(route, operation)
-  const url = requestURL(checked.endpoint, operation)
+  const gateway = checked.gateway === true
+  const url = requestURL(checked.endpoint, operation, gateway)
+  if (!url) throw Error('接続先のURLを確認してください。')
   const headers: Record<string, string> = {}
   if (checked.auth === 'key') {
     if (checked.keyEnv && apiKey !== undefined) throw Error('APIキーの指定方法を一つ選んでください。')
     const key = checked.keyEnv ? process.env[checked.keyEnv] : apiKey
     if (!printable(key)) throw Error('指定したAPIキーをサーバーで確認できません。')
-    if (operation === 'voice') headers.Authorization = 'Bearer ' + key
+    if (gateway) headers['api-key'] = key
+    else if (operation === 'voice') headers.Authorization = 'Bearer ' + key
     else headers[cognitive(operation) ? 'Ocp-Apim-Subscription-Key' : 'api-key'] = key
   } else {
     if (apiKey !== undefined) throw Error('Microsoft Entra ID 接続にAPIキーは指定できません。')
     headers.Authorization = 'Bearer ' + (await entraToken(operation, signal))
   }
   signal?.throwIfAborted()
-  return { url, model: checked.deployment, headers }
+  return { url, model: checked.deployment, headers, ...(gateway && { gateway: true }) }
 }

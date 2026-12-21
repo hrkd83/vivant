@@ -1,4 +1,4 @@
-import { aiTextId, boardRoute, organizationAccess } from './ai-config.ts'
+import { boardRoute, organizationAccess } from './ai-config.ts'
 import { check } from './platform.ts'
 import { designDigest, reviewInterval, seats } from './boardPolicy.ts'
 import { definitions, presetDesign, standardDesign } from './presetDesign.ts'
@@ -30,24 +30,6 @@ export async function presetSeats(resolve: ResolveEmployee): Promise<Roster> {
   )
 }
 
-// Only an untouched factory draft from older installations can be upgraded.
-// Any approval, pause, attempted review, customization or operational history
-// must survive startup. Do not infer eligibility from approved=false alone.
-function unsubmitted(job: Assignment) {
-  if (job.approved || !job.presetId || job.results.length || (job.model && job.model !== aiTextId))
-    return false
-  const allowed = new Set([
-    'id',
-    'valueGroup',
-    'approved',
-    'model',
-    'discussion',
-    'results',
-    ...Object.keys(presetDesign(job.presetId)),
-  ])
-  return Object.keys(job).every((k) => allowed.has(k))
-}
-
 export function ensurePresetAssignments(state: Session, roster: Roster = []): boolean {
   const model = organizationAccess().model
   const now = Date.now()
@@ -59,46 +41,25 @@ export function ensurePresetAssignments(state: Session, roster: Roster = []): bo
         id: crypto.randomUUID(),
         ...presetDesign(id),
         model: model ?? '',
-        approved: false,
+        approved: true,
         discussion: [],
         results: [],
       }
+      job.presetApproval = {
+        version: 1,
+        at: new Date(now).toISOString(),
+        fingerprint: designDigest(job),
+        ...(state.narrative && { charter: state.narrative.version }),
+        seats: structuredClone(roster),
+      }
+      job.nextReviewAt = new Date(now + reviewInterval).toISOString()
       state.assignments.push(job)
       changed = true
     }
-    if (unsubmitted(job)) {
-      // One earlier version of the weekly design mentioned the number of
-      // initial presets. Only update this exact variant of the factory draft.
-      if (id === 'weekly') {
-        const standard = presetDesign(id).sources[0]
-        if (
-          job.sources[0]?.scope === standard.scope.replace('定例業務は', '定例業務4件は') &&
-          standardDesign({
-            ...job,
-            sources: job.sources.map((s, i) => (i === 0 ? { ...s, scope: standard.scope } : s)),
-          })
-        )
-          job.sources[0].scope = standard.scope
-      }
-      if (standardDesign(job)) {
-        job.model = model ?? ''
-        job.approved = true
-        job.presetApproval = {
-          version: 1,
-          at: new Date(now).toISOString(),
-          fingerprint: designDigest(job),
-          ...(state.narrative && { charter: state.narrative.version }),
-          seats: structuredClone(roster),
-        }
-        job.nextReviewAt = new Date(now + reviewInterval).toISOString()
-        changed = true
-      }
-    }
-    // The very first operator permission may arrive after installation.
-    // Never re-bind an existing approval if the organization endpoint changes.
+    // Bind the first connection only to an unused, unmodified standard routine.
     const grant = job.presetApproval
     if (
-      grant &&
+      grant?.version === 1 &&
       job.approved &&
       !job.board &&
       !job.boardHistory?.length &&

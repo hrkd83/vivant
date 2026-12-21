@@ -159,38 +159,6 @@ test('定例6件を製品承認で登録し、設定後の再起動で組織接�
   assert.equal(network.mock.callCount(), 0)
 })
 
-test('4件がある組織にブログと改善提案会議の2業務と専用スレッドを追加。週次の古い件数は未審議のときだけ修正', (t) => {
-  local(t)
-  for (const submitted of [true, false]) {
-    const state = prepared()
-    const advisory = state.assignments.pop()!
-    const blog = state.assignments.pop()!
-    assert.equal(advisory.presetId, 'advisory')
-    assert.equal(blog.presetId, 'blog')
-    state.threads = state.threads!.filter(
-      (thread) => thread.jobId !== blog.id && thread.jobId !== advisory.id,
-    )
-    const weekly = state.assignments.find((job) => job.presetId === 'weekly')!
-    weekly.approved = false
-    delete weekly.presetApproval
-    delete weekly.nextReviewAt
-    weekly.sources[0].scope = weekly.sources[0].scope.replace('定例業務は', '定例業務4件は')
-    if (submitted) weekly.boardQueue = 'launch'
-    const digest = designDigest(weekly)
-    const original = state.assignments.map((j) => j.id)
-    assert.equal(ensurePresetAssignments(state), true)
-    assert.deepEqual(
-      state.assignments.slice(0, 4).map((j) => j.id),
-      original,
-    )
-    assert.equal(state.assignments.filter((job) => job.presetId === 'blog').length, 1)
-    assert.equal(state.assignments.filter((job) => job.presetId === 'advisory').length, 1)
-    assert.equal(state.threads.length, 6)
-    assert.equal(digest === designDigest(weekly), submitted)
-    assert.equal(ensurePresetAssignments(state), false)
-  }
-})
-
 test('既存の経営ブログの保留案とスレッドを残して改善提案会議だけ追加する', (t) => {
   local(t)
   const state = prepared()
@@ -375,14 +343,14 @@ test('承認・実績・直近入力が揃っても定例業務だけは週次�
   assert.deepEqual(portfolioTargets(state), [ordinary.id])
 })
 
-test('旧環境では未提出の標準設計だけ製品承認に移行し、保留・変更・停止・中断は復活させない', async (t) => {
+test('標準定例の登録で未承認・保留・変更・停止・中断を復活させない', async (t) => {
   local(t)
   const db = await openLedger<Session>({ dir: 'memory://' })
   t.after(() => db.close())
   const roster = await presetSeats(db.headquarters)
   const state = prepared()
   const [clean, edited, stopped, queued, held, failed] = state.assignments
-  for (const job of state.assignments) {
+  for (const job of state.assignments.slice(1)) {
     job.approved = false
     if (job !== stopped) delete job.presetApproval
     delete job.nextReviewAt

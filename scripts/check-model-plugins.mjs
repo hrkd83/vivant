@@ -119,6 +119,7 @@ try {
         }[operation]
         item.deployment = operation === 'remove' ? undefined : (deployment ?? item.deployment)
         if (operation === 'register' || operation === 'update') {
+          if (target === 'azure:document-read') item.documentModels = ['read', 'layout', 'invoice']
           item.connection = connection
           item.managed = !connection
           item.deployment = connection?.deployment ?? deployment
@@ -284,7 +285,7 @@ try {
   await button('編集').waitFor()
   assert.equal(settings[3].deployment, '')
   await page.keyboard.press('Escape')
-  const read = 'Azure Document Intelligence Read'
+  const read = 'Azure Document Intelligence'
   await directory.getByRole('searchbox').fill('OCR')
   assert.equal(await directory.getByRole('rowheader').count(), 1)
   await button(read + ' のサービス情報と単価').click()
@@ -296,13 +297,16 @@ try {
   assert.equal(await auth.inputValue(), 'entra')
   const cognitive = 'https://example.cognitiveservices.azure.com'
   await endpoint.fill(cognitive)
-  await button('接続定義を登録').click()
-  await button('利用を許可して有効化').waitFor()
+  await button('3モデルを一括登録').click()
+  await button('3モデルの利用を許可して有効化').waitFor()
   assert.doesNotMatch(await modal.innerText(), /配備名/)
   assert.deepEqual(settings[4], { endpoint: cognitive, deployment: '', auth: 'entra' })
-  await button('利用を許可して有効化').click()
+  await button('3モデルの利用を許可して有効化').click()
   await modal.waitFor({ state: 'hidden' })
-  assert.match(await registered.getByRole('row').filter({ hasText: read }).innerText(), /有効/)
+  assert.match(
+    await registered.getByRole('row').filter({ hasText: read }).innerText(),
+    /登録モデル.*Read・Layout・Invoice.*有効/s,
+  )
   await directory.getByRole('searchbox').fill('')
   await directory.getByRole('button', { name: /^言語処理/ }).click()
   assert.equal(await directory.getByRole('rowheader').count(), 1)

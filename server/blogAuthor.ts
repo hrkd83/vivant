@@ -97,7 +97,7 @@ export async function writeBoardDraft({ state, day, model, signal, resolve, upda
   const seat = await resolve(role)
   const route = boardRoute()
   const brief = {
-    日付: day,
+    集計期間: '執筆時点。成果物は日本時間で前の暦日の集計。',
     執筆者: { 役職: role, AI名: name },
     テーマ: questions[new Date(day + 'T00:00:00Z').getUTCDay()],
     活動集計: activity(state, day),

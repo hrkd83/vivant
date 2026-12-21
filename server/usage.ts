@@ -22,6 +22,12 @@ type Entry = Context & {
 }
 type Sink = (entry: Entry) => Promise<void>
 const context = new AsyncLocalStorage<Context>()
+// Each scheduled run has its own live guard, including subordinate cost scopes.
+// Abort further calls as soon as usage is known, even within a multi-turn step.
+const spending = new AsyncLocalStorage<(yen?: number) => void>()
+export function guardSpending<T>(account: (yen?: number) => void, run: () => T) {
+  return spending.run(account, run)
+}
 let sink: Sink | undefined
 export function recordCharges(write?: Sink) {
   sink = write
@@ -90,7 +96,14 @@ function save(
     ...web,
     rateDate: pricedAt(),
   }
+  const guard = spending.getStore()
+  if (guard) {
+    const unknown =
+      yen === undefined || web?.webRequests === null || (web?.webRequests && web.webYen === undefined)
+    guard(unknown ? undefined : yen! + (web?.webYen ?? 0))
+  }
   const writing = sink(record).catch(() => {
+    guard?.(undefined)
     console.error('モデルの使用量を記録できませんでした。')
   })
   pending.add(writing)
@@ -184,6 +197,13 @@ export function usageStore(db: Database) {
           ],
         )
       }),
+    async forReference(id: string) {
+      await flushCharges()
+      return db.transaction(
+        async (q) =>
+          (await q<CostTotal>('SELECT ' + sum + ' FROM vivant_usage WHERE reference=$1', [id])).rows[0],
+      )
+    },
     async forJob(id: string) {
       await flushCharges()
       return db.transaction(async (q) => {

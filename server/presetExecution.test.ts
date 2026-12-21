@@ -15,7 +15,9 @@ import { isBoardRole } from './headquarters.ts'
 import { openLedger } from './ledger.ts'
 import { apply, initial, Invalid } from './platform.ts'
 import { ensurePresetAssignments, presetSeats } from './presetAssignments.ts'
-import { designDigest } from './boardPolicy.ts'
+import { authorized, designDigest } from './boardPolicy.ts'
+import { presetDesign } from './presetDesign.ts'
+import { installDefaults } from './installation.ts'
 import { executeWorkflow, executionLabel } from './workflow.ts'
 import { checkDeliverable } from './quality.ts'
 import { createAgents } from './agentRuntime.ts'
@@ -277,5 +279,138 @@ test('定例の初期設定は通常業務と日次改善で作成した工程�
     } finally {
       await runtime.close()
     }
+  }
+})
+
+test('単価更新は伏字のある資料でも検証済みの範囲で判断し、必須根拠が読めない場合は反映しない', async (t) => {
+  const { db, seeded, grants } = await install(t)
+  const { currentRates, pricedAt, publishRates } = await import('./modelRegistry.ts')
+  const previous = currentRates(),
+    oldDate = pricedAt()
+  t.after(() => publishRates(previous, oldDate))
+  publishRates([], '')
+  const target = seeded.state.assignments.find((j) => j.presetId === 'prices')!.id
+  const run = async () =>
+    apply(db, { action: 'run', target, text: '' }, crypto.randomUUID(), (await db.read())!.seq, true)
+  const id = crypto.randomUUID()
+  const effective = new Date(0).toISOString()
+  const amount = 123.456789
+  let repeated = false
+  let maskRequired = true
+  let qualityCalls = 0
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (url.startsWith('https://prices.azure.com/'))
+      return Response.json({
+        NextPageLink: null,
+        Items: [
+          {
+            serviceName: 'MS Bing Services',
+            productName: 'Microsoft Web IQ',
+            armRegionName: 'global',
+            skuName: 'Web',
+            meterName: 'Web Transactions',
+            meterId: id,
+            currencyCode: 'JPY',
+            unitOfMeasure: '1K',
+            retailPrice: amount,
+            effectiveStartDate: effective,
+            tierMinimumUnits: 0,
+            type: 'Consumption',
+          },
+        ],
+      })
+    assert.equal(url, grants[0].connection.endpoint + '/openai/v1/responses')
+    const body = JSON.parse(String(init.body))
+    for (const raw of [id, String(amount), effective.slice(0, 10)]) assert.ok(!body.input.includes(raw))
+    assert.match(body.instructions, /伏字/)
+    // The simulated transport obscures optional names and the shared audit number.
+    const masked = body.input.replace(/web-iq:search|[a-f0-9]{64}/g, '[非表示]')
+    const task = JSON.parse(masked)
+    const prompt = task.品質確認 ?? task
+    assert.match(prompt.業務.検証と所見の分担, /適用日/)
+    assert.match(prompt.業務.検証と所見の分担, /原本明細の省略は不備に当たらない/)
+    if (!task.品質確認) assert.match(task.担当.instruction, /反映可否の判断や保留の勧告はしない/)
+    const visible = JSON.parse(prompt.今回の入力)
+    assert.equal(visible.検証済み明細[0][1], '[非表示]')
+    if (maskRequired) visible.検証結果.適用日 = '[非表示]'
+    const known = visible.検証結果.適用日 === '取得時点で適用済み'
+    assert.match(prompt.業務.検証と所見の分担, /各課金項目の利用量が同じ場合の差額は0円/)
+    if (repeated) {
+      assert.equal(visible.前回比.同額, 1)
+      assert.match(visible.検証結果.単価変更の影響, /全件同額.*差額は0円/)
+    } else {
+      assert.equal(visible.前回比, null)
+      assert.match(visible.検証結果.単価変更の影響, /初回/)
+    }
+    if (task.品質確認) {
+      qualityCalls++
+      assert.match(body.instructions, /insufficient/)
+      assert.match(body.instructions, /保留を勧告したりしたら役割逸脱として revise/)
+      assert.match(body.instructions, /差額0円を算出不可.*revise/)
+      assert.equal(task.品質確認.照合番号, '[非表示]')
+    }
+    const answer = task.品質確認
+      ? known
+        ? { status: 'pass', reason: '単価変更の影響と適用区分を確認' }
+        : { status: 'insufficient', reason: '適用可否の検証結果を読めない' }
+      : task.turn === 1
+        ? {
+            action: 'propose',
+            value: known ? visible.検証結果.単価変更の影響 : '初回で比較不可。適用可否が不明。',
+          }
+        : { action: 'accept', value: null }
+    return Response.json({
+      output: [
+        {
+          type: 'message',
+          role: 'assistant',
+          content: [{ type: 'output_text', text: JSON.stringify(answer) }],
+        },
+      ],
+    })
+  })
+  await assert.rejects(run(), Invalid)
+  const held = (await db.read())!.state.assignments.find((j) => j.id === target)!
+  assert.equal(held.lastQualityHold?.quality[0].status, 'insufficient')
+  assert.equal(held.results.length, 0)
+  assert.equal(currentRates().length, 0)
+  maskRequired = false
+  const result = (await run()).state.assignments.find((j) => j.id === target)!
+  assert.equal(qualityCalls, 4)
+  assert.equal(result.lastQualityHold, undefined)
+  assert.equal(result.results[0].priceReview?.initial, true)
+  assert.equal(result.results[0].priceReview?.rows[0].current.yen, amount)
+  assert.equal(currentRates()[0].effective, effective)
+  assert.equal(currentRates()[0].meterId, id)
+  repeated = true
+  const next = (await run()).state.assignments.find((j) => j.id === target)!
+  assert.equal(qualityCalls, 6)
+  assert.equal(next.results.length, 2)
+  assert.equal(next.results[0].priceReview?.rows[0].change, 'unchanged')
+  assert.match(next.results[0].steps.at(-1)!.output, /各課金項目の利用量が同じなら.*差額は0円/)
+  assert.deepEqual(next.results[1], result.results[0])
+})
+
+test('標準定例の担当には現行の指示を登録し、異なる指示を再起動で自動承認しない', async (t) => {
+  const { db, seeded } = await install(t)
+  const state = structuredClone(seeded.state)
+  const jobs = state.assignments.filter((j) => j.presetId === 'prices' || j.presetId === 'catalog')
+  assert.equal(jobs.length, 2)
+  for (const job of jobs) {
+    assert.deepEqual(await db.directory.steps(job), presetDesign(job.presetId!).steps)
+    assert.ok(authorized(job))
+    job.steps[0].instruction = '別の指示'
+    job.presetApproval!.fingerprint = designDigest(job)
+  }
+  await db.change('different-design', seeded.seq, () => ({
+    state,
+    event: { actor: 'Vivant', action: 'init', target: 'platform', label: '登録' },
+  }))
+  const saved = await installDefaults(db)
+  for (const original of jobs) {
+    const job = saved.state.assignments.find((j) => j.id === original.id)!
+    assert.equal(authorized(job), false)
+    assert.deepEqual(job.steps, original.steps)
+    assert.deepEqual(job.presetApproval, original.presetApproval)
   }
 })

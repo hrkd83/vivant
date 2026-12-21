@@ -3,7 +3,7 @@
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot
 $temp = [IO.Directory]::CreateTempSubdirectory('vivant-params-').FullName
-$variables = 'AZURE_ENV_NAME', 'AZURE_SUBSCRIPTION_ID', 'AZURE_TENANT_ID', 'AZURE_LOCATION', 'VIVANT_LOGIN_CLIENT_SECRET'
+$variables = 'AZURE_ENV_NAME', 'AZURE_SUBSCRIPTION_ID', 'AZURE_TENANT_ID', 'AZURE_LOCATION', 'VIVANT_LOGIN_CLIENT_SECRET', 'VIVANT_APIM_KEY_MAIN'
 $previous = @{}
 foreach ($key in $variables) {
     $previous[$key] = [Environment]::GetEnvironmentVariable($key)
@@ -60,6 +60,10 @@ try {
     Save-TestParameters
     Assert-Rejected { & $validate } '*IPv4 network*'
     $sample.network = (Get-Content -LiteralPath (Join-Path $temp 'params/stg.example.json') -Raw | ConvertFrom-Json -AsHashtable).network
+    $sample.scheduledJobMinutes = 1
+    Save-TestParameters
+    Assert-Rejected { & $validate } 'Invalid deployment parameters*'
+    $sample.scheduledJobMinutes = 0
     $sample.phase = 'application'
     Save-TestParameters
     Assert-Rejected { & $validate } 'Invalid deployment parameters*'
@@ -74,6 +78,44 @@ try {
     $sample.phase = 'access'
     Save-TestParameters
     & $validate
+    $sample.scheduledJobMinutes = 7
+    Save-TestParameters
+    Assert-Rejected { & $validate } 'Invalid deployment parameters*'
+    $sample.scheduledJobMinutes = 5
+    $sample.gatewayOrigin = 'https://gateway.example.invalid'
+    Save-TestParameters
+    Assert-Rejected { & $validate } 'Supply VIVANT_APIM_KEY_MAIN*'
+    $env:VIVANT_APIM_KEY_MAIN = [guid]::NewGuid().ToString('N')
+    & $validate
+    foreach ($value in 'http://gateway.example.invalid', 'https://gateway.example.invalid/', 'https://gateway.example.invalid:443', 'https://gateway.example.invalid?url=x', 'https://xn--gateway.example.invalid') {
+        $sample.gatewayOrigin = $value
+        Save-TestParameters
+        Assert-Rejected { & $validate } 'Invalid deployment parameters*'
+    }
+    # Existing installations may have neither setting.
+    $sample.Remove('gatewayOrigin')
+    $sample.Remove('scheduledJobMinutes')
+    Save-TestParameters
+    & $validate
+    $sample.hayatoBinding = @{
+        employeeId = [guid]::NewGuid().ToString()
+        objectId = [guid]::NewGuid().ToString()
+        tenantId = $sample.tenantId
+        name = 'va-' + [guid]::NewGuid().ToString('N')
+        endpoint = 'https://project.example.invalid'
+        imageDigest = $sample.imageDigest
+        revision = 1
+        version = '1'
+    }
+    Save-TestParameters
+    Assert-Rejected { & $validate } 'Invalid deployment parameters*'
+    $sample.gatewayOrigin = 'https://gateway.example.invalid'
+    Save-TestParameters
+    & $validate
+    $sample.modelProfile = @{ text = @{ resource = 'example'; deployment = 'example' } }
+    Save-TestParameters
+    Assert-Rejected { & $validate } 'Invalid deployment parameters*'
+    $sample.modelProfile = @{}
     $sample.unexpected = 'invalid'
     Save-TestParameters
     Assert-Rejected { & $validate } 'Invalid deployment parameters*'

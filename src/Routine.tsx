@@ -2,6 +2,7 @@ import { CalendarClock, ChevronRight } from 'lucide-react'
 import type { Assignment, Dashboard, PresetId, PresetJob } from '../server/schema'
 import { boardApproved } from './overview'
 import { nextStep, tabs } from './journey'
+import { ScheduleSummary } from './WorkSchedule'
 import './Routine.css'
 
 const date = new Intl.DateTimeFormat('ja-JP', {
@@ -88,7 +89,7 @@ export function Routine({
   href?: string
   compact?: boolean
 }) {
-  if (!job.presetId) return null
+  if (!job.presetId) return href ? <ScheduleSummary job={job} href={href} compact={compact} /> : null
   const task = data.presets?.find((item) => item.id === job.presetId)
   const approved = boardApproved(job)
   const step = nextStep(job, data)
@@ -172,7 +173,7 @@ export function LegacySchedules({ data }: { data: Dashboard }) {
 
 const material = {
   advisory: '現行業務の実績、接続候補と5人の役員の意見',
-  prices: 'Azureの公開単価と前回との差分',
+  prices: 'Azureの公開単価の検証結果と前回との差分',
   catalog: 'Microsoftの公式モデル情報・廃止予定と前回との差分',
   daily: '日次点検用の稼働実績と品質の記録',
   weekly: '週次の比較対象となる業務の工程・担当・実績',
@@ -182,6 +183,9 @@ export function RoutineInput({ id }: { id: PresetId }) {
   return (
     <p>
       Vivantが{material[id]}を自動で用意します。
+      {id === 'prices' &&
+        '金額・適用日・課金IDはVivantが照合します。AIは検証結果を基に所見をまとめ、明細は反映後にここで確認できます。'}
+      {id === 'catalog' && 'モデルの版と廃止日はVivantが照合し、AIが変更点と注意事項をまとめます。'}
       {id === 'advisory'
         ? '経営向けの要約と実装担当者向けの準備手順を一つのHTMLにまとめます。接続先や権限は変更しません。'
         : id === 'blog'

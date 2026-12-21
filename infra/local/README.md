@@ -29,6 +29,19 @@ docker compose ps
 `app` と `postgres` がともに `healthy` になったら、ブラウザで[初期設定](http://127.0.0.1:4317/#setup)を開きます。[停止と再開](#停止と再開)の操作も各環境で共通です。
 
 <details>
+<summary>WSL 2でシェルを閉じると台帳に再接続中と表示される場合</summary>
+
+WSL内のDocker Engineを使う場合、最後のシェルを閉じるとWSLが自動終了してコンテナも停止することがあります。起動後、同じWSLのシェルで次のコマンドを実行し、端末を開いたままにします。
+
+```sh
+docker compose wait postgres
+```
+
+別の端末から同じ環境で `docker compose stop` を実行すると、DBが停止して待機も終わります。
+
+</details>
+
+<details>
 <summary>Pythonパッケージの取得時に追加のCA証明書が必要な場合</summary>
 
 組織のネットワークなどで `uv` が `UnknownIssuer` を報告する場合は、信頼済みのCA証明書一式（PEM形式）を指定できます。`/path/to/ca-bundle.pem` は実際のファイルに置き換えてください。秘密鍵は含めません。BuildKitは依存パッケージの取得時だけファイルをマウントします。
@@ -40,13 +53,46 @@ docker compose up --no-build -d --wait
 
 </details>
 
+<details>
+<summary>起動後のモデル接続に社内CA証明書が必要な場合</summary>
+
+`build_ca` の指定はビルド時だけ有効です。社内CAが必要な環境では、TLS証明書の検証を有効に保ち、アプリのNode.jsに信頼済みのCA証明書を追加します。秘密鍵を含まない公開証明書（PEM形式）だけを読み取り専用でマウントします。
+
+リポジトリ直下の `compose.override.yaml` に次の設定を記載します。通常の `docker compose up` で自動的に読み込まれ、Gitの管理対象からは除外されます。`source` はmacOSやWSLなど、Dockerを実行する環境で参照できるファイルの絶対パスに置き換えてください。
+
+```yaml
+services:
+  app:
+    environment:
+      NODE_EXTRA_CA_CERTS: /run/vivant/ca.crt
+    volumes:
+      - type: bind
+        source: /path/to/company-ca.crt
+        target: /run/vivant/ca.crt
+        read_only: true
+        bind:
+          create_host_path: false
+```
+
+PostgreSQLが起動中なら、次のコマンドでアプリだけに設定を反映してから、画面で「接続確認」を再実行します。
+
+```sh
+docker compose up -d --no-build --no-deps --wait app
+```
+
+</details>
+
 ## モデルを画面で設定する
 
 初回は承認済みの定例6件と専用スレッドを用意し、モデル台帳の更新業務が公式表を取得します。新規環境の利用許可は0件です。[初期設定](http://127.0.0.1:4317/#setup)で会話、定例実行、経営ボードのモデルの[エンドポイント・配備名・認証](../../docs/plugin-auth.md)を登録し、利用を許可します。企業の原則を登録して「自動運用を開始」を押すまで定例業務は待機します。
 
+社内ゲートウェイを使う場合は「API Management（APIM）」を選び、「ゲートウェイURL」に会社から案内されたベースURLを入力します。画面に出るPOST先のドメインとパスを確かめてから「購読キー（直接入力）」でキーを入力します。「接続確認」は任意です。試験用の入力で実際のAPIを呼び出すため、料金が発生する場合があります。
+
+直接入力ならサーバー設定は不要です。サーバーで購読キーを管理するときは[接続先とキーの環境変数](../../docs/connections.md#社内apimに切り替える)を設定し、「購読キー（サーバー設定名）」を選びます。
+
 ローカルコンテナのEntra IDには、アプリ用のサービスプリンシパルまたはフェデレーションを利用できます。アプリコンテナだけに起動時設定を渡します。たとえばリポジトリ外で権限を絞ったCompose用ファイルを用意し、`services.app.env_file` に資格情報ファイルを指定して `docker compose -f compose.yaml -f /path/to/override.yaml up -d --wait` で起動します。標準ComposeはホストのAzure資格情報を引き継ぎません。
 
-APIキーを画面から直接登録するときは、暗号文をPostgreSQL、暗号鍵をアプリ専用の `vivant-local_plugin_keys` ボリュームに保管します。バックアップは別々に管理してください。鍵を失うとキーの再入力が必要です。
+購読キーやAPIキーを画面から直接登録するときは、暗号文をPostgreSQL、暗号鍵をアプリ専用の `vivant-local_plugin_keys` ボリュームに保管します。バックアップは別々に管理してください。鍵を失うとキーの再入力が必要です。
 
 ## 既存のFoundryでハヤトと話す
 

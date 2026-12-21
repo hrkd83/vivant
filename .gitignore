@@ -13,6 +13,7 @@ worker/target/
 .DS_Store
 
 # Local configuration, credentials, databases and generated evidence
+/compose.override.yaml
 /.local/
 /.azure/
 params.local.json

@@ -24,7 +24,8 @@
   border: 1px solid var(--line);
 }
 .plugin-dialog .plugin-identity {
-  margin-top: 20px;
+  margin-top: 12px;
+  padding: 10px 12px;
 }
 .plugin-dialog .connection-state {
   flex-shrink: 0;
@@ -37,7 +38,11 @@
   font-size: 16px;
 }
 .plugin-dialog {
-  width: min(94vw, 600px);
+  width: min(94vw, 660px);
+  max-height: 94dvh;
+}
+.plugin-dialog p {
+  margin-block: 8px 12px;
 }
 .plugin-dialog .plugin-fields {
   display: grid;
@@ -45,8 +50,8 @@
   border: 0;
   padding: 0;
   min-width: 0;
-  margin: 0 0 14px;
-  gap: 14px;
+  margin: 0 0 10px;
+  gap: 10px;
 }
 .plugin-fields .plugin-inputs,
 .plugin-fields .plugin-choice {
@@ -78,6 +83,74 @@
 .plugin-dialog .plugin-fields select {
   margin-top: 5px;
   font-size: 13px;
+}
+.plugin-document-models {
+  margin: 12px 0;
+  font-size: 13px;
+}
+.plugin-document-models ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr));
+  gap: 6px;
+  margin-block: 7px;
+  padding: 0;
+  list-style: none;
+}
+.plugin-document-models li {
+  padding: 8px 10px;
+  border: 1px solid #30567a;
+  border-radius: 8px;
+  background: #0c1628;
+}
+.plugin-document-models li b {
+  color: #b7d8ff;
+}
+.plugin-document-models small {
+  display: block;
+}
+.plugin-endpoint code + code {
+  margin-top: 5px;
+  border-top: 1px solid var(--line);
+  padding-top: 5px;
+}
+.plugin-endpoint {
+  overflow-wrap: anywhere;
+  padding: 9px 12px;
+  border: 1px solid #2c4264;
+  border-radius: 8px;
+  background: #0c1628;
+}
+.plugin-endpoint code {
+  display: block;
+  padding: 0;
+  background: none;
+  color: #c0d8fa;
+  word-break: break-all;
+}
+.plugin-endpoint b {
+  color: #87dfd1;
+  margin-right: 3px;
+}
+.plugin-check {
+  display: grid;
+  gap: 10px;
+  margin-block: 10px;
+}
+.plugin-check > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.plugin-check > div > small {
+  flex: 1 1 200px;
+}
+.plugin-check .secondary {
+  flex-shrink: 0;
+  padding-inline: 12px;
+}
+.plugin-check .plugin-warning svg {
+  color: inherit;
 }
 .plugin-dialog .plugin-definition {
   display: grid;
@@ -114,8 +187,8 @@
 }
 .plugin-dialog footer {
   border-top: 1px solid var(--line);
-  padding-top: 16px;
-  margin-top: 18px;
+  padding-top: 12px;
+  margin-top: 12px;
   gap: 8px;
 }
 .plugin-dialog footer .link:first-of-type {
@@ -136,22 +209,9 @@
   margin-top: 4px;
 }
 @media (max-width: 780px) {
-  .plugin-dialog {
-    max-height: 94dvh;
-  }
   .plugin-dialog .plugin-identity {
     padding: 10px;
     margin-top: 10px;
-  }
-  .plugin-dialog .plugin-fields {
-    gap: 10px;
-  }
-  .plugin-dialog p {
-    margin-block: 8px 12px;
-  }
-  .plugin-dialog footer {
-    margin-top: 12px;
-    padding-top: 12px;
   }
   .plugin-dialog footer .primary:last-child:nth-child(4) {
     width: 100%;

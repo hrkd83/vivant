@@ -1,6 +1,7 @@
 import { missing, phase, type Assignment, type Dashboard } from '../server/schema.ts'
 import { isQualityRole } from '../server/headquarters.ts'
 import { isWebTool } from '../server/webTools.ts'
+import { pendingInterruption, scheduleAlert } from './scheduleInfo.ts'
 
 const labels = {
   review: '審議待ち',
@@ -121,12 +122,14 @@ function currentStep(job: Assignment, { state, events }: Dashboard) {
 const HOUR = 3_600_000
 const JST = 9 * HOUR
 
-export function assignmentView(job: Assignment, data: Dashboard) {
+export function assignmentView(job: Assignment, data: Dashboard, asOf = Date.now()) {
   const { active } = data.state
   const approved = boardApproved(job)
+  const issue = scheduleAlert(job.schedule, asOf)
   const pending = job.supersededBy ? [] : approved ? missing(job, data.endpoints) : reviewNeeds(job, data)
   let status: Status = 'draft'
   if (active?.action === 'run' && active.target === job.id) status = 'running'
+  else if (pendingInterruption(job)) status = 'blocked'
   else if (
     reviewing(job, active) ||
     job.candidate ||
@@ -136,10 +139,11 @@ export function assignmentView(job: Assignment, data: Dashboard) {
     legacyHold(job)
   )
     status = 'review'
-  else if (approved) status = pending.length ? 'blocked' : 'ready'
+  else if (approved) status = pending.length || issue ? 'blocked' : 'ready'
   else if (!pending.length) status = 'review'
   let label: string = status === 'draft' ? phase(job) : labels[status]
   if (job.supersededBy) label = '再編前・参照のみ'
+  else if (pendingInterruption(job)) label = '照合待ち'
   else if (active?.action === 'modelRenewal' && active.target === job.id) label = 'モデル移行審議中'
   else if (reviewing(job, active))
     label =
@@ -166,6 +170,7 @@ export function assignmentView(job: Assignment, data: Dashboard) {
     label = '承認済み · 企業情報待ち'
   else if (job.presetApproval && approved && status === 'blocked') label = '承認済み · 接続待ち'
   else if (job.approved && !approved) label = '要審議'
+  else if (status === 'blocked' && issue) label = issue
   else if (job.presetId && !approved && !job.boardQueue)
     label = !data.state.narrative
       ? '原則の登録待ち'
@@ -184,7 +189,9 @@ export function overview(data: Dashboard, now: Date) {
   const { assignments, active } = data.state
   // Historical results stay in today's output totals, but superseded teams no
   // longer count as work in progress or proposals awaiting review.
-  const jobs = assignments.filter((job) => !job.supersededBy).map((job) => assignmentView(job, data))
+  const jobs = assignments
+    .filter((job) => !job.supersededBy)
+    .map((job) => assignmentView(job, data, now.getTime()))
 
   const local = new Date(now.getTime() + JST)
   const hour = local.getUTCHours()

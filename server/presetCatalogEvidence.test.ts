@@ -4,7 +4,7 @@ import timers from 'node:timers/promises'
 import test from 'node:test'
 import { currentCatalog, publishCatalog } from './modelRegistry.ts'
 import { preparePreset } from './presetWork.ts'
-import type { Assignment } from './schema.ts'
+import type { Assignment, OfficialCatalog } from './schema.ts'
 
 const task: Assignment = {
   id: 'catalog',
@@ -70,14 +70,24 @@ test('公式3表から掲載107件・廃止日269件を再計数でき、前回�
     同日継続: 1,
     新規: 267,
     日付変更: 1,
+    前倒し: 0,
+    延期: 1,
     今回表になく履歴保持: 1,
     今回公式: 269,
     反映後台帳: 270,
     今回公式の年別: { 2028: 202, 2024: 67 },
     今回公式の出典別: { B: 202, C: 67 },
   })
-  assert.deepEqual(proof.廃止日変更_モデル版旧日新日, [['model-1', 'v1', '2027-01-01', '2028-01-01']])
-  assert.deepEqual(proof.今回未掲載の履歴_モデル版日付, [['removed', 'v0', '2024-02-02']])
+  assert.doesNotMatch(result.text, /\d{4}-\d{2}-\d{2}|January 1, 2024/)
+  assert.equal(proof.比較区分, '前回台帳との比較')
+  const feed = result.publication!.feed
+  assert.equal(feed.id, 'catalog')
+  assert.deepEqual(feed.data.models.find((m) => m.id === 'model-1')?.retirements, [
+    { version: 'v1', date: '2028-01-01' },
+  ])
+  assert.deepEqual(feed.data.models.find((m) => m.id === 'removed')?.retirements, [
+    { version: 'v0', date: '2024-02-02' },
+  ])
   function flatten(groups: Array<{ 件数: number; 先頭番号: number; 行: string[][] }>) {
     return groups.flatMap(({ 行, 件数, 先頭番号 }, i) => {
       assert.equal(件数, 行.length)
@@ -92,19 +102,73 @@ test('公式3表から掲載107件・廃止日269件を再計数でき、前回�
   assert.deepEqual(proof.掲載原表の区分と列見出し.A3.columns, ['Model', 'Version', 'canadacentral'])
   assert.equal(listings.length, 107)
   assert.equal(dates.length, 269)
+  const row = (model: string) => dates.find((r) => r[0] === model)!
   assert.deepEqual(
-    listings.find((row) => row[0] === 'model-106'),
-    ['model-106', 'A3.1', 'model-106', 'v1', 'canadacentral', '✅', ''],
+    listings.find((r) => r[0] === 'model-106'),
+    ['model-106', 'A3.1', row('model-106')[1], 'canadacentral', ''],
   )
-  assert.deepEqual(
-    dates.find((row) => row[0] === 'model-202'),
-    ['model-202', 'v1', '2024-01-01', 'C1.1', 'model-202', 'v1', 'January 1, 2024', '', '', ''],
-  )
-  assert.deepEqual(
-    dates.find((row) => row[0] === 'model-201'),
-    ['model-201', 'v1', '2028-01-01', 'B1.202', 'model-201', 'v1', '2028-01-01', '', '', ''],
-  )
-  assert.deepEqual(dates.find((row) => row[0] === 'model-1')?.slice(-3), ['model-1', 'v1', '2027-01-01'])
+  assert.equal(row('model-202')[4], 'C1.1')
+  assert.equal(row('model-201')[4], 'B1.202')
+  assert.equal(row('model-0')[2], '同日継続')
+  assert.equal(row('model-1')[2], '延期')
+  assert.equal(row('model-2')[2], '新規')
+  assert.deepEqual(proof.廃止日変更_モデル版方向, [['model-1', row('model-1')[1], '延期']])
+  assert.equal(proof.今回未掲載の履歴保持_モデル版[0][0], 'removed')
   assert.equal(listings[0].at(-1), 'model0')
   assert.equal(currentCatalog().asOf, '2025-01-01')
+})
+
+test('日付を含む版は同一版だけを比較し、初回・前倒し・新規・履歴保持を分ける', async (t) => {
+  const previous = currentCatalog()
+  t.after(() => publishCatalog(previous))
+  publishCatalog({ models: [], region: 'global', source: '', asOf: '' })
+  const record = {
+    id: 'sample',
+    provider: 'test',
+    purpose: 'test',
+    regions: ['eastus2'],
+    globalStandard: true,
+  }
+  const version = '2026-03-10'
+  const first = [
+    { version, date: '2028-02-29' },
+    { version: 'v1', date: '2026-06-01' },
+  ]
+  async function collect(retirements: typeof first) {
+    const catalog: OfficialCatalog = {
+      models: [{ ...record, retirements }],
+      region: 'global',
+      source: 'test',
+      asOf: '2026-12-20',
+    }
+    const packet = await preparePreset({ assignments: [], chat: [] }, task, t.signal, {
+      prices: async () => [],
+      catalog: async () => catalog,
+    })
+    const feed = packet.publication!.feed
+    assert.equal(feed.id, 'catalog')
+    assert.doesNotMatch(packet.text, /\d{4}-\d{2}-\d{2}/)
+    return { data: feed.data, proof: JSON.parse(packet.text) }
+  }
+  const initial = await collect(first)
+  assert.match(initial.proof.比較区分, /初回取得/)
+  assert.equal(initial.proof.掲載照合.初回, 1)
+  assert.equal(initial.proof.廃止日照合.初回, 2)
+  assert.equal(initial.proof.廃止日照合.新規, undefined)
+  publishCatalog(initial.data)
+  const next = [
+    { version, date: '2027-01-01' },
+    { version: 'v3', date: '2029-01-01' },
+  ]
+  const { data, proof } = await collect(next)
+  assert.equal(proof.廃止日照合.前倒し, 1)
+  assert.equal(proof.廃止日照合.新規, 1)
+  assert.equal(proof.廃止日照合.今回表になく履歴保持, 1)
+  assert.equal(proof.廃止日照合.反映後台帳, 3)
+  assert.equal(proof.廃止日変更_モデル版方向[0][2], '前倒し')
+  assert.notEqual(proof.廃止日変更_モデル版方向[0][1], proof.廃止日新規_モデル版[0][1])
+  assert.deepEqual(data.models[0].retirements, [next[0], first[1], next[1]])
+  await assert.rejects(collect([{ version, date: '2027-02-29' }]), /版と廃止日/)
+  await assert.rejects(collect([first[0], next[0]]), /複数の廃止日/)
+  assert.deepEqual(currentCatalog().models[0].retirements, first)
 })

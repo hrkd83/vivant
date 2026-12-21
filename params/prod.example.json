@@ -4,6 +4,8 @@
   "schemaVersion": 1,
   "configFile": "../infra/config/prod.json",
   "phase": "foundation",
+  "scheduledJobMinutes": 0,
+  "gatewayOrigin": "",
   "productName": "vivant",
   "environmentName": "prod",
   "subscriptionId": "00000000-0000-0000-0000-000000000000",

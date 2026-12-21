@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { pluginCredential, pluginRoute, type PluginOperation } from './pluginAuth.ts'
 import { definitions, versionedModel } from './modelCatalog.ts'
-import { serviceOperation } from './azureServices.ts'
+import { serviceOperation, validDocumentBundle } from './azureServices.ts'
 import { registeredModel, individualBindings, serviceRetired } from './modelRegistry.ts'
 import type { ModelGrant, ModelRoute } from './schema.ts'
 import type { PluginVault } from './pluginSecrets.ts'
@@ -54,15 +54,27 @@ export function protectKey(grant: ModelGrant, value: string) {
 }
 
 let active = new Map<string, ModelRoute>()
+// The server may have removed or changed its gateway after registration.
+// Keep affected grants editable without accepting a different destination.
+export function verifiedConnection(id: string, connection: ModelRoute) {
+  const op = pluginOperation(id)
+  if (!op) return
+  try {
+    const checked = pluginRoute(connection, op, id)
+    if (routeHash(id, checked) === routeHash(id, connection)) return checked
+  } catch {
+    return
+  }
+}
 export function setBindings(grants: ModelGrant[]) {
   const previous = active
   active = new Map()
-  for (const { id, connection, enabled, binding } of grants) {
-    if (!connection || !enabled || binding !== routeHash(id, connection)) continue
-    const op = pluginOperation(id)
-    if (!op) continue
-    const verified = pluginRoute(connection, op)
-    if (routeHash(id, verified) === binding) active.set(id, verified)
+  for (const grant of grants) {
+    const { id, connection, enabled, binding } = grant
+    if (!connection || !enabled || !validDocumentBundle(grant) || binding !== routeHash(id, connection))
+      continue
+    const verified = verifiedConnection(id, connection)
+    if (verified) active.set(id, verified)
   }
   individualBindings(active.keys())
   return () => {
@@ -82,18 +94,26 @@ const meters = new WeakMap<object, string>()
 export function billingModel(headers: object | string | undefined, fallback: string) {
   return (typeof headers === 'object' && headers && meters.get(headers)) || fallback
 }
+// A saved connection can be checked before it is enabled. Only read a
+// key sealed for that exact saved definition, never for an edited draft.
+export async function savedCredential(id: string, connection: ModelRoute, signal?: AbortSignal) {
+  const op = pluginOperation(id)
+  const c = verifiedConnection(id, connection)
+  if (!c || !op) throw Error('接続を再確認してください。')
+  let key: string | undefined
+  if (c.auth === 'key' && !c.keyEnv) {
+    const token = await keyRow?.(id)
+    if (!token || !vault) throw Error('保存したキーを確認できません。')
+    key = vault.open(token, routeHash(id, c))
+  }
+  return pluginCredential(c, op, signal, key)
+}
 export async function customCredential(id: string, signal?: AbortSignal) {
   const c = customRoute(id),
     op = pluginOperation(id)
   const denied = () => new Error('接続の利用許可と認証設定を確認してください。')
   if (!c || !op) throw denied()
-  let key: string | undefined
-  if (c.auth === 'key' && !c.keyEnv) {
-    const token = await keyRow?.(id)
-    if (!token || !vault) throw denied()
-    key = vault.open(token, routeHash(id, c))
-  }
-  const result = await pluginCredential(c, op, signal, key)
+  const result = await savedCredential(id, c, signal)
   if (connectionDigest(id) !== routeHash(id, c)) throw denied()
   meters.set(result.headers, id)
   return result

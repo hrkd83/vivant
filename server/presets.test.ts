@@ -415,10 +415,15 @@ test('単価点検では同じモデルの長短両方を数え、前回値と�
   )
   const sources = { prices: async () => rates, catalog: async () => catalog() }
   publishRates([], '')
-  const first = JSON.parse((await preparePreset(empty, target, t.signal, sources)).text)
+  const initial = await preparePreset(empty, target, t.signal, sources)
+  const first = JSON.parse(initial.text)
   assert.match(first.比較基準, /初回/)
-  assert.equal(first.前回比.新規.length, 8)
-  assert.equal(first.公式単価[0].明細[0][1], null)
+  assert.equal(first.前回比, null)
+  assert.ok(initial.priceReview?.initial)
+  assert.equal(initial.priceReview.rows.length, 8)
+  assert.ok(initial.priceReview.rows.every((r) => !r.previous && r.change === 'initial'))
+  assert.ok(!initial.text.includes(price.effective.slice(0, 10)))
+  assert.ok(!initial.text.includes(initial.priceReview.asOf.slice(0, 10)))
   publishRates(
     rates
       .slice(0, 7)
@@ -426,16 +431,21 @@ test('単価点検では同じモデルの長短両方を数え、前回値と�
       .map((r, i) => (i === 6 ? { ...r, yen: 100 } : r)),
     '2020-01-02',
   )
-  const later = JSON.parse((await preparePreset(empty, target, t.signal, sources)).text)
-  const group = later.公式単価[0]
-  assert.equal(group.課金項目数, 8)
-  assert.equal(group.短文用, 4)
-  assert.equal(group.長文用, 4)
-  assert.equal(group.明細[0][1][2], 100)
-  assert.equal(group.明細[0][2][2], 123)
-  assert.equal(later.前回比.価格変更.length, 1)
-  assert.equal(later.前回比.同額, 6)
-  assert.equal(later.前回比.新規.length, 1)
+  const packet = await preparePreset(empty, target, t.signal, sources)
+  const later = JSON.parse(packet.text)
+  assert.equal(later.検証済み明細.length, 8)
+  for (const context of ['ShCo', 'LoCo'])
+    assert.equal(later.検証済み明細.filter((r: string[]) => r[2].includes(context)).length, 4)
+  assert.deepEqual(later.前回比, { 前回件数: 7, 新規: 1, 同額: 6, 値上げ: 1, 値下げ: 0 })
+  assert.equal(later.検証済み明細[0][5], '値上げ')
+  assert.equal(later.検証済み明細[0][6], 23)
+  assert.doesNotMatch(packet.text, /"ShCo Inp"|[:,](?:123|100)[,}\]]|\d{4}-\d{2}-\d{2}/)
+  const line = packet.priceReview!.rows[0]
+  assert.equal(line.ref, later.検証済み明細[0][0])
+  assert.equal(line.previous?.yen, 100)
+  assert.equal(line.current.yen, 123)
+  assert.equal(line.current.meterId, rates[0].meterId)
+  assert.equal(line.current.effective, price.effective)
 })
 
 test('単位記号が同じ音声合成とトークンの料金を区別し、音声認識とLiveの時間単価を別に集計する', async (t) => {

@@ -1,19 +1,35 @@
 # Vivant 作業計画
 
-2026年12月18日更新　[稼働ロードマップ](ROADMAP.md) · [Azureでの試用手順](infra/README.md)
+2026年12月21日更新　[稼働ロードマップ](ROADMAP.md) · [Azureでの試用手順](infra/README.md)
 
 **次に進めるのは[目標2のAzure試用](ROADMAP.md#azure)。** 別PCでの手動実行は完了した。Azureで同じ業務を手動で再現し、その環境で[目標3の定時実行と復旧](ROADMAP.md#autonomy)を検証する。
 
+サービス提供前は現行仕様に統一し、旧仕様との互換性を保つための分岐や移行処理は追加しない。
+
+<a id="gateway"></a>
+
+## 追加の作業　ゲートウェイ接続と自律運用
+
+ローカル版はEntra Agent IDの発行を前提とせず、APIMの購読キーで稼働を確認する。AzureではFoundryへの配備後も購読キーを使い、個別のIDを管理できるようになってから認証を移行する。Vivantの台帳上のIDとEntra Agent IDの対応を確認できることが移行の条件となる。
+
+| ID | 状態 | 作業 | 完了と判断する条件 |
+| --- | --- | --- | --- |
+| 40 | 検証待ち | APIM購読キーでモデルを利用する | 接続先と認証を分けて登録し、初期設定、会話、画像生成、音声、審議、手動業務、定期実行と定例業務を対象環境で確認する。[模擬APIでの試験](server/modelGateway.test.ts)を追加した。 |
+| 41 | 一部完了 | [定期実行と復旧](ROADMAP.md#autonomy) | Azureで停止状態からの起動、連続2回の入力と成果、停止・再開、重複防止、工程再開と照合待ちを実測する。[台帳と中断の試験](server/recurring.test.ts)を追加した。 |
+| 42 | 一部完了 | [Foundry Hosted Agent](infra/hosted.md) と Entra Agent ID の管理 | [Azure試用](ROADMAP.md#azure)では本部12人を個別に配備し、社員台帳のIDと各エージェントの固有のプリンシパルIDを照合する。起動・停止、再配備と退役時の対応を確認する。[委託チーム](ROADMAP.md#release)も配備・照合を終えた人から移行対象とする。 |
+| 43 | 未着手 | 42の後にゲートウェイのEntra認証を整備する | API用Entraアプリに必要なモデル操作のアプリケーション権限を定義し、対象IDだけに割り当てる。APIMで本人委任とアプリ単独を区別し、ID別の利用枠、監査、権限外の拒否と失効を確認する。 |
+| 44 | 未着手 | 42・43の後にVivantを購読キーからEntra認証へ移行する | 実行するHosted Agent自身のIDで対象APIのトークンを取得・更新する。既存の業務・予定を保持し、権限を再確認して段階的に切り替える。ゲートウェイの記録で本人性を照合し、失効時にキーへ自動で戻らないことを確認後、不要な購読キーを撤去する。 |
+| 45 | 未着手 | [Azure Languageの重要語句抽出をTool Gatewayの標準APIに追加](#gateway-key-phrases) | Tool Gateway担当が既存リソースへの影響と追加費用を調査し、APIとポータルでの試用機能を整備する。両認証方式で日本語・英語の一括抽出を実環境で確認し、通常の監査ログに本文や抽出結果が残らないことを検証する。 |
+
 ## 未完了の作業
 
-当初の36件は **完了32件、検証待ち2件、一部完了1件、未着手1件**。完了は各項目に記載した範囲で判定し、過去の検証記録と現行の実装・テストを照合した。全件を同じ端末やAzureで再試験したという意味は含まない。
+当初の36件は **完了33件、検証待ち1件、一部完了1件、未着手1件**。完了は各項目に記載した範囲で判定し、過去の検証記録と現行の実装・テストを照合した。全件を同じ端末やAzureで再試験したという意味は含まない。
 
 | ID | 状態 | 残る作業 | 完了と判断する条件 |
 | --- | --- | --- | --- |
 | 20 | 検証待ち | [隔離レンダラー](docs/web-renderer.md)のLinux検証 | 対応環境で許可した動的ページを取得でき、接続制限と終了後の回収が働く。Macで確認した範囲と分けて記録する。 |
 | 29 | 未着手 | [OIDCと管理者専用の外部接続管理](ROADMAP.md#oidc-admin) | 管理者に限定した操作を画面とAPIの両方で確認し、権限変更後の結果と監査記録を残す。複数人に開放する前に行う。 |
-| 35 | 検証待ち | [公開企業サイトからの原則の仮入力](docs/polite-web.md#company-site) | 実際の公開ページと添付PDFから引用元をたどれ、人が確認した内容だけを登録できる。架空資料での検証は完了。 |
-| 36 | 一部完了 | [Document IntelligenceとLanguage](docs/connections.md#official-feeds)の実接続と費用 | 実サービスでOCR・重要語句抽出を確認する。ページ数・テキストレコード数と単価から概算を算出し、単価が得られない場合は未算出と表示する。 |
+| 36 | 一部完了 | [Document IntelligenceとLanguage](docs/connections.md#official-feeds)の実接続と費用 | 実サービスでRead・Layout・Invoiceの受付、企業調査でのRead・Layoutの解析結果、Languageの重要語句抽出を確認する。ページ数・テキストレコード数と単価から概算を算出し、単価が得られない場合は未算出と表示する。 |
 
 ## 作業別の記録
 
@@ -64,16 +80,55 @@
 | 32 | 完了 | 初期設定後の廃止対応と音声未設定時の動作を確認し、用途別にモデル選びを案内 | 審議・実行・音声・統合 | [初期設定](src/SetupWizard.tsx)で用途・推論強度・廃止間近の注意と再選定の設定を案内。日次の見直しと音声未設定時の表示を実装。 [試験](server/board.test.ts) |
 | 33 | 完了 | 共通モデルも廃止前に交代し、許可済みの候補が足りなければ準備内容を早めに示す | 接続・審議・画面・統合 | 共通6用途の後継候補を90日前から点検。候補不足の通知、候補の試行、切替前後の投票と再起動後の利用を模擬応答で試験する。 [試験](server/modelLifecycle.test.ts) |
 | 34 | 完了 | Decisionも他モデルと同じ台帳と許可、廃止の流れに統一 | 接続・業務実行・画面・統合 | [公式台帳への追加](server/officialCatalog.test.ts)、利用許可、選定役と分類器の独立した移行、旧版の候補除外を実装。 [試験](server/decisionMigration.test.ts) |
-| 35 | 検証待ち | 企業サイトから企業の原則を仮入力 | 公開サイト取得・探索・企業設定・統合 | [企業サイトの仮入力](docs/polite-web.md#company-site)をローカル版に反映。添付PDFを含む入力から引用付きの登録まで一時DBで確認。別途、Lunaで架空の3資料から5項目を検証 [試験](server/companyImport.test.ts) |
-| 36 | 一部完了 | Azure AIサービスも公式台帳で更新し初期設定から選択 | 台帳・接続・企業設定・検証 | [公式一覧](docs/connections.md#official-feeds)の取得をローカルで確認。Speechの固定追加を廃止。Document IntelligenceとLanguageを任意設定に追加。実リソースでのOCR・重要語句抽出は未検証。両サービスの従量料金の算出は未対応 [試験](server/azureServiceCatalog.test.ts) |
+| 35 | 完了 | [企業サイトから企業の原則を仮入力](docs/polite-web.md#company-site) | 公開サイト取得・探索・企業設定・統合 | 実サイト4社でトップURLからの[事業に応じた探索](server/companyProfile.test.ts)と分析を確認。サイトと手動資料は[経営ボードのモデルを共用](server/companyComparison.test.ts)。実サイトでは登録前まで、一時DBの[画面試験](scripts/check-company-site.mjs)では適用範囲と戦略の選択、未確定プレビュー、補足、登録、[引用の再照合](server/companyResearch.test.ts)まで確認した。 |
+| 36 | 一部完了 | Azure AIサービスも公式台帳で更新し初期設定から選択 | 台帳・接続・企業設定・検証 | [公式一覧](docs/connections.md#official-feeds)の取得をローカルで確認。Speechの固定追加を廃止。「運用モデル」でDocument IntelligenceとLanguageを個別に任意設定できる。Document Intelligenceの[3モデルの一括確認・登録・利用許可](docs/plugin-auth.md#check)、[企業調査での自動利用と手元のPDFの送信前確認](docs/polite-web.md#company-site)に対応。両サービスの実接続は未検証で従量料金の算出は未対応。[台帳の試験](server/azureServiceCatalog.test.ts)・[PDFの判定試験](server/documentAnalysis.test.ts) |
 
-### 37以降　公開とAzure試用の準備
+### 37〜39　公開とAzure試用の準備
 
 | ID | 状態 | 作業と完了条件 | 担当 | 実装・検証の記録 |
 | --- | --- | --- | --- | --- |
 | 37 | 完了 | 製品概要と検証状況を整理し、詳細な手順を分離 | 文書 | [README](README.md)と[ローカル版の手順](docs/local-guide.md)に、試用方法、実装済みの機能、未検証範囲を記載 |
 | 38 | 完了 | 公開前の機微情報チェックと監査基準タグ | 開発環境 | [Gitフックと監査タグ発行](docs/public-data.md)を導入。隔離したGitリポジトリで12件合格し、[GitHubの3つの保護規則](https://github.com/hrkd83/vivant/rules)を有効化。発行済みの範囲は[公式タグ](https://github.com/hrkd83/vivant/tags)で確認する。 |
 | 39 | 完了 | Azure構成、環境別入力、ローカルの保存場所を統一 | 基盤・本体 | [配備設定](infra/README.md)と[ローカル移行手順](docs/local-guide.md#migration)を統一。Bicep 7件、環境別の入力例3件、[入力検査](tests/deployment.test.ps1)と[保存先のテスト](server/localPaths.test.ts)を確認。Azureへの配備は目標2で管理する。 |
+
+<a id="gateway-key-phrases"></a>
+
+### 45　Tool Gateway担当への依頼文
+
+Vivantでの企業調査と利用料の確認はID 36で管理する。以下はゲートウェイ側のリポジトリで依頼する内容。
+
+```markdown
+Azure Languageの重要語句抽出（Key Phrase Extraction）をTool Gatewayの標準APIとして追加してください。
+
+## 最初に確認すること
+
+リポジトリで既存のPIIマスキングAPIとDocument Intelligence APIの実装を確認してください。
+PIIマスキングで利用中のAzure Languageリソースや接続構成を再利用できるか調べ、
+実装に入る前に、実装方針、既存のAzureリソースへの影響、追加費用の有無を説明してください。
+
+## 目的
+
+外部アプリケーションから、企業サイトやIR資料、PDFなどのテキストを分析して重要な語句を抽出します。
+
+## API仕様案
+
+- API名は `azure-language-v1` とし、`POST /tools/language/v1/key-phrases` で呼び出します。
+- Azure Languageの `KeyPhraseExtraction` を利用し、日本語・英語と複数ドキュメントの一括処理に対応してください。
+- Azure Language標準のリクエスト・レスポンス形式を維持し、`loggingOptOut` を有効にしてください。
+
+## 認証とセキュリティ
+
+- ゲートウェイ共通の認証・認可方式に従い、Microsoft EntraのBearer認証とAPIM購読キー（`api-key`）の両方に対応してください。
+- APIMからAzure Languageへの接続にはマネージドIDを利用してください。
+- 既存のWAF、監査、利用量計測の仕組みに従い、入力本文や抽出結果を通常の監査ログに記録しないでください。
+
+## 実装範囲
+
+- 既存の標準APIと同じ方法でAPI定義を管理し、ポリシー、配備スクリプト、必要なインフラ設定を整備してください。
+- ポータルから試せるようにし、API仕様書と利用手順を用意してください。
+- 自動テストを追加し、実環境で接続と抽出結果を検証してください。
+- 将来、固有表現抽出、言語検出、感情分析などを追加できる構成にしてください。
+```
 
 ## 運用の開始
 

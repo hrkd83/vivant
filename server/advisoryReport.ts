@@ -23,6 +23,7 @@ export const reportSchema = {
 }
 export const reportInstruction =
   '提案書のvalueは9項目のオブジェクト。見出しはVivantが付けるため各値には平文の本文のみ。題名は1行。要旨は結論から簡潔に。検討の提案と導入の承認を区別する。' +
+  '台帳の計測区分を事実とし、分析・接続案・意見は所見、結論はVivantによる集計と区別する。伏字の復元や転記をせず、確認できる業務番号・資料方式や計測範囲で説明する。名称の伏字だけで同じ業務・ツールと判断しない。' +
   '現状は台帳上の対象範囲と確認できた事実に限定する。未測定をゼロとせず、接続案と役員の意見を既成事実としない。重要な意見と判断理由は本文に要約し、別添や外部資料への参照は書かない。' +
   '見送りなら権限付与や接続は勧めず、人が根拠を集める手順と再評価条件を示す。対象なしのときも確認する担当・項目・比較方法・再検討の条件を具体的に記し、該当しない作業は理由を示す。' +
   '今回の社内審議・試行手順を、対象業務への導入条件と混同しない。将来の検証案は未承認と明示し、原資料が求める検証を優先する。合成データは補助試験用で、導入効果の実証には使わない。' +
@@ -75,15 +76,28 @@ export function parseSections(output: string) {
 export function advisoryOutput(output: string, material: string) {
   try {
     const record = JSON.parse(material)
+    const jobs = record?.台帳?.業務
+    const proposal = record?.接続案
     if (
+      !Array.isArray(jobs) ||
+      jobs.length !== record.台帳.対象件数 ||
+      !jobs.every((row, i) => row?.番号 === i + 1) ||
+      !record.分析?.trim() ||
+      !proposal?.plan?.trim() ||
+      typeof proposal.candidate !== 'boolean' ||
+      (proposal.candidate ? !jobs.some((row) => row.番号 === proposal.target) : proposal.target !== 0) ||
       !Array.isArray(record?.意見) ||
       record.意見.length !== Object.keys(boardNames).length ||
       !Object.keys(boardNames).every((role) =>
         record.意見.some(
-          (v: Opinion) => v.role === role && typeof v.support === 'boolean' && v.reason?.trim(),
+          (v: Opinion) =>
+            v.role === role &&
+            typeof v.support === 'boolean' &&
+            (proposal.candidate || !v.support) &&
+            v.reason?.trim(),
         ),
       ) ||
-      record.結論 !== advisoryDecision(record.接続案?.candidate === true, record.意見)
+      record.結論 !== advisoryDecision(proposal.candidate, record.意見)
     )
       return
     return parseSections(output)

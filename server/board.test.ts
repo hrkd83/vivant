@@ -1587,7 +1587,7 @@ test('手渡しの入力待ちで自動再設計の回数をリセットしな�
 
 // Model a pre-upgrade installation to retain coverage of the optional,
 // full re-approval path independently of the new product approval.
-function legacyDrafts(state: Session) {
+function pausePresetsForBoardReview(state: Session) {
   ensurePresetAssignments(state)
   for (const preset of state.assignments.filter((j) => j.presetId)) {
     preset.approved = false
@@ -1604,7 +1604,7 @@ test('経営ブログは役員の隔離試行・独立レビュー保留・形�
   await register()
   const seeded = await db.change('blog', (await db.read())!.seq, (prev) => {
     const state = structuredClone(prev!)
-    legacyDrafts(state)
+    pausePresetsForBoardReview(state)
     const job = state.assignments.find((j) => j.presetId === 'blog')!
     return { state, event: { actor: 'Vivant', action: 'preset', label: '登録', target: job.id } }
   })
@@ -1680,7 +1680,7 @@ test('経営ブログは役員の隔離試行・独立レビュー保留・形�
 test('単価の定例委託は試行・保留では原本を更新せず、審議後の通常実行で原本を保存し、日次改善後も削除・横断対象外を守る', async (t) => {
   const { currentRates, publishRates, pricedAt } = await import('./modelRegistry.ts')
   const { portfolioTargets } = await import('./portfolioOperations.ts')
-  const { register, send, db, mode } = await setup(t, false, { sol: true })
+  const { register, send, db, mode, requests } = await setup(t, false, { sol: true })
   const before = currentRates(),
     date = pricedAt()
   t.after(() => publishRates(before, date))
@@ -1690,7 +1690,7 @@ test('単価の定例委託は試行・保留では原本を更新せず、審�
   await register()
   const seeded = await db.change('preset', (await db.read())!.seq, (prev) => {
     const state = structuredClone(prev!)
-    legacyDrafts(state)
+    pausePresetsForBoardReview(state)
     const job = state.assignments.find((j) => j.presetId === 'prices')!
     job.steps[0].name = 'AIソラ'
     return { state, event: { actor: 'Vivant', action: 'preset', label: '登録', target: job.id } }
@@ -1743,6 +1743,13 @@ test('単価の定例委託は試行・保留では原本を更新せず、審�
   const result = await job()
   assert.equal(reads, 3)
   assert.equal(currentRates()[0].yen, entry.yen + 3)
+  const approved = result.results[0]
+  assert.deepEqual(approved.priceReview?.rows[0].current, currentRates()[0])
+  assert.equal(approved.priceReview?.rows[0].previous?.yen, entry.yen)
+  assert.match(approved.reviewDigest!, /^[0-9a-f]{64}$/)
+  const input = (await db.read())!.state.portfolioInputs![target]
+  assert.ok(!input.text.includes(entry.meterId))
+  assert.equal(JSON.parse(input.text).前回比.値上げ, 1)
   assert.deepEqual((await db.presets.read()).feeds[0].data, currentRates())
   assert.deepEqual(
     result.results[0].quality?.map((c) => c.role),
@@ -1759,6 +1766,21 @@ test('単価の定例委託は試行・保留では原本を更新せず、審�
   assert.notEqual(after.steps[0].instruction, result.steps[0].instruction)
   assert.equal(after.board?.stage, 'post')
   assert.equal(reads, 3)
+  const requestsWithPrices = requests.filter((body) => body.includes('検証済み明細'))
+  assert.ok(requestsWithPrices.length >= 16)
+  for (const body of requestsWithPrices) {
+    assert.ok(!body.includes(entry.meterId))
+    assert.ok(!body.includes(entry.effective))
+    assert.ok(!body.includes(String(entry.yen + 3)))
+    assert.ok(body.includes('伏字'))
+    assert.ok(body.includes('検証と所見の分担'))
+  }
+  const reviews = requestsWithPrices
+    .map((r) => JSON.parse(JSON.parse(r).input).品質確認)
+    .filter((r) => r?.照合番号 === approved.reviewDigest)
+  assert.equal(reviews.length, 2)
+  assert.deepEqual(reviews[0].今回の入力, input.text)
+  assert.deepEqual(reviews[1].今回の入力, input.text)
   await assert.rejects(send({ action: 'trashJob', target }), Invalid)
 })
 
@@ -1792,7 +1814,7 @@ test('接続改善は分析・設計と全役員の別セッションで検討�
   await register()
   const seeded = await db.change('add-advisory', (await db.read())!.seq, (prev) => {
     const state = structuredClone(prev!)
-    legacyDrafts(state)
+    pausePresetsForBoardReview(state)
     const job = state.assignments.find((j) => j.presetId === 'advisory')!
     return { state, event: { actor: 'Vivant', action: 'preset', label: '定例登録', target: job.id } }
   })

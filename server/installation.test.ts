@@ -188,6 +188,29 @@ test('初回は公式表から候補だけを取得、許可するまで全経�
     {
       action: 'narrative',
       version: 0,
+      research: {
+        url: 'https://company.demo.com/',
+        scope: '企業単体',
+        profile: [{ label: '事業形態', value: '法人', confidence: 'high', evidence: '確認済み' }],
+        strategy: [
+          {
+            name: '中期計画',
+            url: 'https://company.demo.com/plan.pdf',
+            quote: '製品開発に注力します。',
+            text: '製品開発に注力',
+            page: 3,
+          },
+        ],
+      },
+      sources: [
+        {
+          name: '中期計画',
+          url: 'https://company.demo.com/plan.pdf',
+          kind: 'pdf',
+          quotes: { values: '信頼を大切に' },
+          pages: { values: 2 },
+        },
+      ],
       fields: {
         mission: '点検',
         vision: '安全',
@@ -204,6 +227,12 @@ test('初回は公式表から候補だけを取得、許可するまで全経�
   const start = { action: 'setup', operation: 'start' } as const
   const select = { action: 'setup', operation: 'select', execution: sol, board: sol } as const
   assert.deepEqual(saved.state.setup, {})
+  const registered = (await db.read())!.state.narrative!
+  assert.equal(registered.research?.reviewedAt, registered.at)
+  assert.equal(registered.research?.scope, '企業単体')
+  assert.equal(registered.research?.strategy[0].page, 3)
+  assert.equal(registered.sources?.[0].pages?.values, 2)
+  assert.equal(setupOptions().researchModel, undefined)
   assert.ok(saved.state.assignments.every((j) => !authorized(j)))
   await assert.rejects(
     apply(
@@ -221,6 +250,8 @@ test('初回は公式表から候補だけを取得、許可するまで全経�
   )
   await assert.rejects(saveSetup(db, { ...select, board: text }, crypto.randomUUID(), saved.seq, false))
   result = await saveSetup(db, select, crypto.randomUUID(), saved.seq, false)
+  assert.equal(setupOptions().researchModel?.id, sol)
+  assert.equal(setupOptions().researchModel?.effort, 'high')
   assert.equal(presetReady(), false)
   assert.ok(result.state.assignments.every((j) => !authorized(j)))
   await assert.rejects(saveSetup(db, start, crypto.randomUUID(), result.seq, false))
@@ -247,6 +278,7 @@ test('初回は公式表から候補だけを取得、許可するまで全経�
   assert.equal(setupOptions().automatic, false)
   assert.equal((await executionCredential(presetModel()!, t.signal)).model, sol)
   await change(sol, 'disable')
+  assert.equal(setupOptions().researchModel, undefined)
   assert.equal(presetReady(), false)
   assert.throws(() => presetModel())
   assert.ok(result.state.assignments.every((j) => !authorized(j)))

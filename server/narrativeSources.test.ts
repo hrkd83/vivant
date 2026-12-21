@@ -5,7 +5,7 @@ import https from 'node:https'
 import { Readable } from 'node:stream'
 import test, { type TestContext } from 'node:test'
 import { crc32, deflateRawSync } from 'node:zlib'
-import { extractSource } from './narrativeSources.ts'
+import { companyPdfIssue, extractCompanyPdf, extractSource } from './narrativeSources.ts'
 
 const signal = new AbortController().signal
 function local(name: string, content: Buffer | string) {
@@ -50,8 +50,8 @@ function archive(files: Record<string, string>, inflate = 0) {
   return Buffer.concat([...entries, dir, end])
 }
 
-function pdf() {
-  const body = 'BT /F1 12 Tf 10 50 Td (Mission) Tj ET'
+function pdf(text = 'Mission') {
+  const body = 'BT /F1 12 Tf 10 50 Td (' + text + ') Tj ET'
   const objects = [
     '<< /Type /Catalog /Pages 2 0 R >>',
     '<< /Type /Pages /Count 1 /Kids [3 0 R] >>',
@@ -70,10 +70,87 @@ function pdf() {
   )
 }
 
+test('企業PDFは装飾文字由来の制御文字で資料全体を棄却せず、本文由来の改ページを無視する', async () => {
+  const text = await extractCompanyPdf(pdf('One\\001Two\\014Three'), signal)
+  assert.equal(text, 'One Two Three')
+  assert.doesNotMatch(text, /[\x00-\x08\x0b-\x1f\x7f]/)
+})
+
+test('企業PDFには資料アップロードと異なる容量上限を表示し、任意のエラー原文は伏せる', async () => {
+  const issue = async (data: Buffer) => {
+    try {
+      await extractCompanyPdf(data, signal)
+    } catch (error) {
+      return companyPdfIssue(error)
+    }
+    assert.fail('解析が失敗するはずの資料です。')
+  }
+  assert.match(await issue(Buffer.alloc(16 * 1024 * 1024 + 1)), /16 MiB/)
+  assert.match(await issue(Buffer.from('not a pdf')), /開けません/)
+  assert.match(await issue(Buffer.from('%PDF-1.4\nstream\nx\x9cbroken', 'latin1')), /圧縮データ/)
+  assert.doesNotMatch(companyPdfIssue(new Error('非公開情報')), /非公開情報/)
+})
+
 test('PDF text layer, UTF-8, CSV and Shift-JIS uploads are decoded locally', async () => {
   assert.equal((await local('mission.pdf', pdf())).text, 'Mission')
   assert.equal((await local('社史.MD', '沿革\r\n\r\n成り立ち')).text, '沿革\n\n成り立ち')
   assert.equal((await local('目標.csv', Buffer.from('82a02c82a2', 'hex'))).text, 'あ,い')
+})
+
+test('手動PDFの確認は原本を送信せず、補完が必要な場合だけReadまたはLayoutを提案する', async (t) => {
+  const scan = { name: 'message.pdf', bytes: pdf('') }
+  const annual = { name: '財務諸表.pdf', bytes: pdf('Q1') }
+  const read = t.mock.fn(async () => '画像から抽出')
+  const analyze = t.mock.fn(async (_: Buffer, __: AbortSignal, plan: { model: string; pages: string }) =>
+    plan.model === 'read' ? '画像から抽出' : 'Q1\n売上 | 10',
+  )
+  const preview = await extractSource(scan, t.signal, 'preview')
+  assert.equal(preview.text, '')
+  assert.deepEqual(preview.analysis, { model: 'read', pages: '1-10', status: 'pending' })
+  const grid = await extractSource(annual, t.signal, 'preview')
+  assert.equal(grid.text, 'Q1')
+  assert.deepEqual(grid.analysis, { model: 'layout', pages: '1', status: 'pending' })
+  assert.equal((await extractSource(annual, t.signal, read)).text, 'Q1')
+  assert.equal(read.mock.callCount(), 0)
+  const prose = { name: '財務諸表.pdf', bytes: pdf('Our mission.') }
+  assert.equal((await extractSource(prose, t.signal, { analyze })).text, 'Our mission.')
+  assert.equal(analyze.mock.callCount(), 0)
+  const scanned = await extractSource(scan, t.signal, { analyze })
+  assert.equal(scanned.text, '画像から抽出')
+  const result = await extractSource(annual, t.signal, { analyze })
+  assert.equal(result.text, 'Q1\n売上 | 10')
+  assert.deepEqual(result.analysis, { model: 'layout', pages: '1', status: 'used' })
+  assert.deepEqual(
+    analyze.mock.calls.map((c) => c.arguments[2]),
+    [
+      { model: 'read', pages: '1-10' },
+      { model: 'layout', pages: '1' },
+    ],
+  )
+})
+
+test('手動PDFの原本送信は形式・容量制限を維持し、解析失敗時は元の本文を残す', async (t) => {
+  const analyze = t.mock.fn(async () => {
+    throw Error('機密を含む応答')
+  })
+  const input = { name: 'doc.pdf', bytes: pdf('Q1') }
+  await assert.rejects(extractSource({ ...input, bytes: Buffer.from('bad') }, t.signal, { analyze }))
+  await assert.rejects(
+    extractSource({ ...input, bytes: Buffer.alloc(8 * 1024 * 1024 + 1) }, t.signal, { analyze }),
+    /8 MiB/,
+  )
+  assert.equal(
+    (await extractSource({ name: 'doc.txt', bytes: Buffer.from('本文') }, t.signal, { analyze })).text,
+    '本文',
+  )
+  assert.equal(analyze.mock.callCount(), 0)
+  const result = await extractSource(input, t.signal, { analyze })
+  assert.equal(result.text, 'Q1')
+  assert.equal(result.analysis?.status, 'failed')
+  assert.ok(!JSON.stringify(result).includes('機密'))
+  const blank = { ...input, bytes: pdf('') }
+  await assert.rejects(extractSource(blank, t.signal, { analyze }), /資料を読み取れません/)
+  await assert.rejects(extractSource(blank, t.signal, { analyze: async () => 'x'.repeat(40001) }), /40,000/)
 })
 
 test('HTML extraction drops non-visible markup, hidden CSS, comments, scripts and templates', async () => {
@@ -169,6 +246,28 @@ const page = { status: 200, headers: { 'content-type': 'text/html; charset=utf-8
 const redirect = (location: string) => ({ status: 302, headers: { location } })
 const address = '93.184.216.34'
 const remote = (url: string) => extractSource({ url }, signal)
+
+test('手動の公開URLは実際に取得したPDFだけを補完し、本文と出典URLを保持する', async (t) => {
+  const bytes = pdf('Q1')
+  network(
+    t,
+    [[address], [address]],
+    [page, { status: 200, headers: { 'content-type': 'application/pdf' }, body: bytes.toString() }],
+  )
+  const analyze = t.mock.fn(async (_: Buffer, __: AbortSignal, plan: { model: string; pages: string }) =>
+    plan.model === 'layout' ? 'Q1 Results' : 'Other',
+  )
+  const html = await extractSource({ url: 'https://example.org/letter.pdf' }, t.signal, { analyze })
+  assert.equal(html.text, '社是')
+  assert.equal(analyze.mock.callCount(), 0)
+  const url = 'https://example.org/financial-results'
+  const result = await extractSource({ url }, t.signal, { analyze })
+  assert.equal(result.text, 'Q1 Results')
+  assert.equal(result.url, url)
+  assert.equal(analyze.mock.callCount(), 1)
+  assert.deepEqual(analyze.mock.calls[0].arguments[0], bytes)
+  assert.deepEqual(analyze.mock.calls[0].arguments[2], { model: 'layout', pages: '1' })
+})
 
 test('public HTTPS pins DNS to a socket IP, validates TLS for the original domain, rechecks redirects', async (t) => {
   const { lookups, calls } = network(

@@ -1,5 +1,6 @@
 import { agentTurn, type AgentInference } from './agentModel.ts'
 import { blogEditing } from './blogPolicy.ts'
+import { reviewScope } from './reviewPolicy.ts'
 import type { createAgents } from './agentRuntime.ts'
 import type { AgentView } from './agentTypes.ts'
 import { aiTextId, presetModel } from './ai-config.ts'
@@ -26,6 +27,9 @@ type Workflow = {
   references?: { source: string; text: string }[]
   track?: (index: number) => (view: AgentView, agents: AgentView[], turn: number) => Promise<void>
   validateOutput?: (index: number, output: string) => void
+  resumeSteps?: Result['steps']
+  beforeStep?: (index: number) => Promise<void>
+  afterStep?: (outputs: Result['steps']) => Promise<void>
   infer?: AgentInference
   beforeRequest?: (step: number, payload: string, model: string, kind?: 'decision') => void
 }
@@ -69,6 +73,7 @@ export function context(job: Brief) {
     成果: job.outcome,
     情報源: job.sources.map(({ name, scope, route, operation }) => ({ name, scope, route, operation })),
     手順と条件: job.rules,
+    ...reviewScope(job.presetId),
     ...(job.presetId === 'blog' && { 編集時の照合: blogEditing }),
   }
 }
@@ -87,6 +92,9 @@ export async function executeWorkflow({
   references = [],
   track,
   validateOutput,
+  resumeSteps,
+  beforeStep,
+  afterStep,
   infer,
   beforeRequest,
 }: Workflow): Promise<Result['steps']> {
@@ -98,14 +106,29 @@ export async function executeWorkflow({
       throw Error('承認された実行モデルを確認してください。')
     assertExecutionPlan({ model: model.id, steps: sequence, factCheck: job.factCheck, executionPlan: plan })
   }
-  const outputs: Result['steps'] = []
+  const outputs: Result['steps'] = structuredClone(resumeSteps ?? [])
   const advance = workflowPath(plan)
   const routed = hasFlow(plan)
   const limit = plan ? visitLimit(plan) : 1
   let index = 0
   let transcript: string | undefined
+  // Replay only the deterministic routing decisions, including loop counters.
+  // Previous outputs are already committed and must never be generated again.
+  for (const saved of outputs) {
+    const step = sequence[index]
+    if (
+      !step ||
+      saved.role !== step.role ||
+      saved.instruction !== step.instruction ||
+      (routed ? saved.stepNumber !== index + 1 : saved.stepNumber !== undefined)
+    )
+      throw Error('確定した工程と実行計画が一致しません。')
+    transcript = saved.transcript ?? transcript
+    index = advance(index, saved.output)
+  }
   while (index < sequence.length) {
     runtime.signal.throwIfAborted()
+    await beforeStep?.(index)
     const { role, name, instruction } = sequence[index]
     const step = { role, ...(name && { name }), instruction }
     const choice = plan ? plan.steps[index] : job.presetId ? presetChoice : undefined
@@ -189,6 +212,7 @@ export async function executeWorkflow({
       ...(assets.length && { assets }),
     })
     index = following
+    await afterStep?.(outputs)
   }
   if (routed) await runtime.completePath()
   return outputs

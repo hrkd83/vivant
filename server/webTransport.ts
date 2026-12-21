@@ -215,7 +215,8 @@ async function fetchDocument(
   agent: string,
   previous?: CachedPage,
 ): Promise<Result> {
-  const signal = AbortSignal.any([parent, AbortSignal.timeout(12_000)])
+  const pdf = site.company && kind === 'document' && /\.pdf$/i.test(url.pathname)
+  const signal = AbortSignal.any([parent, AbortSignal.timeout(pdf ? 30_000 : 12_000)])
   const dispatcher = await pinnedAgent(url, signal)
   let response: Response | undefined
   try {

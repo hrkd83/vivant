@@ -1,3 +1,4 @@
+import { reviewRule } from './reviewPolicy.ts'
 import { createHash } from 'node:crypto'
 import type { AgentView, ResolveEmployee } from './agentTypes.ts'
 import { sameBinding } from './agentTypes.ts'
@@ -61,6 +62,8 @@ export async function checkDeliverable(args: {
   text: string
   references: { source: string; text: string }[]
   output: string
+  /** Bound to the audit digest only. Never sent to a model. */
+  officialSource?: import('./schema.ts').PriceReview | import('./schema.ts').OfficialCatalog
   outputs?: Result['steps']
   authors: AgentView[]
   signal: AbortSignal
@@ -83,7 +86,9 @@ export async function checkDeliverable(args: {
   const checks: QualityCheck[] = []
   const edition = job.presetId
     ? createHash('sha256')
-        .update(JSON.stringify([text, references, output]))
+        .update(
+          JSON.stringify([text, references, output, ...(args.officialSource ? [args.officialSource] : [])]),
+        )
         .digest('hex')
     : undefined
   const actors = authors.slice()
@@ -102,6 +107,22 @@ export async function checkDeliverable(args: {
       signal,
       model: choice ? executionLabel(choice) : model.name,
       instructions: [
+        reviewRule,
+        ...(job.presetId === 'prices'
+          ? [
+              '「単価変更の影響」と所見を照合する。全件同額で項目別の利用量が同じ場合の差額0円を算出不可としたり、実際の利用料と混同したり、比較できない項目まで差額ゼロとしたら revise。',
+            ]
+          : []),
+        ...(job.presetId === 'prices' || job.presetId === 'catalog'
+          ? [
+              '台帳への反映はVivantが担当する。所見が反映可否を判断したり、品質確認の保留を勧告したりしたら役割逸脱として revise。初回の比較不能や個別の原本値の非掲載だけでは根拠不足にしない。検証結果自体に必要な根拠が欠けた場合は insufficient。',
+            ]
+          : []),
+        ...(job.presetId
+          ? [
+              '業務の「検証と所見の分担」はVivantが指定する検査範囲。今回の入力のうち、その範囲にある検証結果を根拠に、所見や成果物の主張を照合する。原本を自分で確認したと述べない。',
+            ]
+          : []),
         ...(edition && fact
           ? [
               '事実照合記録は同じ資料・本文をAIシオリが検査したことの確認用。判定を根拠にせず、今回の入力から独自に検証する。両検査を満たすかの最終照合と反映はVivantが担当する。',
@@ -173,5 +194,5 @@ export async function checkDeliverable(args: {
       edition +
       '。事実照合の判定を同じ番号で独立レビュー担当に引き渡し済み。\n'
     : ''
-  return { checks, remedy, actors, summary: proof + qualitySummary(checks) }
+  return { edition, checks, remedy, actors, summary: proof + qualitySummary(checks) }
 }

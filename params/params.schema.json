@@ -18,6 +18,19 @@
       "description": "params を起点に選ぶ標準設定。配備環境の名前とは別に指定できます。"
     },
     "phase": { "enum": ["foundation", "application", "access"] },
+    "scheduledJobMinutes": {
+      "enum": [0, 1, 5, 10, 15, 30],
+      "default": 0,
+      "description": "Container Apps Job が予定を確認する間隔。0 で自動起動を解除します。"
+    },
+    "gatewayOrigin": {
+      "type": "string",
+      "maxLength": 261,
+      "pattern": "^(?:|https://(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z]{2,63})$",
+      "not": { "pattern": "[./]xn--|[.](?:local|localhost|internal|home[.]arpa|openai[.]azure[.]com|services[.]ai[.]azure[.]com|cognitiveservices[.]azure[.]com)$" },
+      "default": "",
+      "description": "許可する APIM の HTTPS オリジン。パスや購読キーは指定しません。"
+    },
     "productName": { "type": "string", "maxLength": 12, "pattern": "^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$" },
     "environmentName": { "type": "string", "pattern": "^[a-z][a-z0-9]{0,3}$" },
     "subscriptionId": { "$ref": "#/$defs/guid" },
@@ -73,6 +86,8 @@
       "if": { "properties": { "phase": { "const": "foundation" } } },
       "then": {
         "properties": {
+          "scheduledJobMinutes": { "const": 0 },
+          "gatewayOrigin": { "const": "" },
           "modelProfile": { "maxProperties": 0 },
           "hayatoBinding": { "maxProperties": 0 },
           "specialistBindings": { "maxItems": 0 }
@@ -88,18 +103,21 @@
       }
     },
     {
-      "if": { "properties": { "modelProfile": { "maxProperties": 0 } } },
+      "if": { "properties": { "hayatoBinding": { "maxProperties": 0 } } },
       "then": {
         "properties": {
-          "hayatoBinding": { "maxProperties": 0 },
+          "modelProfile": { "maxProperties": 0 },
           "specialistBindings": { "maxItems": 0 }
         }
       },
       "else": {
-        "properties": {
-          "modelProfile": { "required": ["text", "voice", "organization"] },
-          "hayatoBinding": { "minProperties": 1 }
-        }
+        "anyOf": [
+          { "properties": { "modelProfile": { "required": ["text", "voice", "organization"] } } },
+          {
+            "required": ["gatewayOrigin"],
+            "properties": { "gatewayOrigin": { "minLength": 1 }, "modelProfile": { "maxProperties": 0 } }
+          }
+        ]
       }
     }
   ],

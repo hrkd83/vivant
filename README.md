@@ -35,7 +35,7 @@ docker compose up --build -d --wait
 
 [初期設定](http://127.0.0.1:4317/#setup)を開きます。初回はMicrosoft Learnの公開情報からモデルとAzure AIサービスの候補を取得します。ここまではAIモデルの契約や認証情報を使いません。
 
-1. 会話・業務実行・審議に使う[モデルの接続を登録し、利用を許可](docs/plugin-auth.md)します。音声は任意です。標準のコンテナには、端末のAzure CLIのログイン情報は引き継がれません。
+1. 会話・業務実行・審議に使う[モデルの接続を登録し、利用を許可](docs/plugin-auth.md)します。音声は任意です。標準のコンテナには、端末のAzure CLIのログイン情報は引き継がれません。 APIMを使う場合は起動前に[接続先と購読キーの参照先](docs/plugin-auth.md)をサーバーに設定します。
 2. 「企業の原則」に、仕事で優先することや人に残す判断を登録します。**実際のモデルを使う相談・試行・審議には利用料がかかります。** 「自動運用を開始」を押すと、アプリの稼働中に[標準の定例業務6件](docs/board.md#routines)が実行条件に従って動きます。
 3. [連絡官](http://127.0.0.1:4317/#liaison)で「新しい会話」を開き、次のように依頼します。
 
@@ -74,7 +74,7 @@ docker compose up --build -d --wait
 
 push前に[変更内容に応じてローカルで検証](docs/local-guide.md#verify)します。`pnpm verify` でビルド、配備設定のテスト、サーバーテストをまとめて実行できます。GitHubで同じ検証が必要なときは[ActionsのVivant CI](https://github.com/hrkd83/vivant/actions/workflows/ci.yml)を手動で実行します。機微情報の検査は引き続き自動で実行されます。
 
-任意の委託業務の定時実行、外部システムの更新・自動配信、停止後の自動復旧は今後の開発項目です。[現行仕様](docs/platform.md) · [検証記録](WORKPLAN.md) · [技術設計](docs/architecture.md)
+承認済みの業務には[繰り返し実行](docs/local-guide.md#recurring)を設定できます。中断時は確定済みの工程を保持し、外部処理の結果が不明な回は照合を待ちます。Azureでの動作検証や外部への自動配信は今後の課題です。[現行仕様](docs/platform.md) · [検証記録](WORKPLAN.md) · [技術設計](docs/architecture.md)
 
 ## ライセンス
 

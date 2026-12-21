@@ -2,6 +2,7 @@ import { approvedView } from '../scripts/fixtures/board.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { overview } from '../src/overview.ts'
+import { scheduleLabel, scheduleTime } from '../src/scheduleInfo.ts'
 import type { Assignment, Dashboard, Result } from './schema.ts'
 
 const now = new Date('2026-12-17T14:59:59.999Z')
@@ -31,6 +32,47 @@ function snapshot(...assignments: Assignment[]): Dashboard {
     seq: 0,
   }
 }
+
+test('繰り返し実行は指定した現地時刻を使い、入力待ちと実行保留を作戦室の要対応に区別して表示する', () => {
+  const schedule: NonNullable<Assignment['schedule']> = {
+    frequency: 'weekly',
+    weekday: 0,
+    time: '09:00',
+    timeZone: 'Asia/Tokyo',
+    enabled: true,
+    nextAt: new Date(Date.UTC(2030, 0, 6)).toISOString(),
+    status: 'scheduled',
+    digest: 'weekly',
+  }
+  assert.equal(scheduleLabel(schedule), '毎週日曜 09:00（Asia/Tokyo）')
+  assert.match(scheduleTime(schedule.nextAt, schedule.timeZone), /日曜日.*9:00/)
+  const data = snapshot(
+    assignment('a', { schedule }),
+    assignment('b', { schedule: { ...schedule, status: 'waiting' } }),
+    assignment('c', { schedule: { ...schedule, enabled: false, status: 'held' } }),
+    assignment('d', { schedule: { ...schedule, enabled: false, status: 'paused' } }),
+  )
+  const result = overview(data, new Date(schedule.nextAt))
+  assert.deepEqual(
+    result.jobs.filter((job) => job.status === 'blocked').map((job) => job.label),
+    ['入力待ち', '実行保留'],
+  )
+  const later = overview(data, new Date(Date.parse(schedule.nextAt) + 60_000))
+  assert.equal(later.jobs[0].label, '開始遅延')
+  assert.equal(later.jobs[3].status, 'ready')
+  const job = data.state.assignments[0]
+  delete job.schedule
+  job.interruption = {
+    reference: 'example',
+    scheduledFor: schedule.nextAt,
+    stage: '音声合成',
+    completedSteps: 1,
+  }
+  const when = new Date(schedule.nextAt)
+  assert.equal(overview(data, when).jobs[0].label, '照合待ち')
+  job.interruption.acknowledgedAt = when.toISOString()
+  assert.equal(overview(data, when).jobs[0].status, 'ready')
+})
 
 test('未委託時は架空の業務・活動を表示しない', () => {
   assert.deepEqual(overview(snapshot(), now), {

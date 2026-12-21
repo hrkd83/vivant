@@ -82,6 +82,13 @@ type SingleReplicaScale = {
   maxReplicas: 1
 }
 param appScale SingleReplicaScale
+@export()
+type ScheduleInterval = 0 | 1 | 5 | 10 | 15 | 30
+param scheduledJobMinutes ScheduleInterval = 0
+@maxLength(261)
+param gatewayOrigin string = ''
+@secure()
+param gatewayKey string = ''
 param environmentId string
 param defaultDomain string
 param registryServer string
@@ -150,8 +157,8 @@ var singleHost = length(split(allowedIPv4, '.')) == 4 && parseCidr(ipv4Range).ne
 // checking its output against this installation, not an arbitrary project URL.
 var accountName = 'fd-${name}'
 var projectName = 'prj-${prefix}'
-// Never copy a local key-based route or a gateway URL into the Azure app.
-// The server independently validates the full profile before using its UAMI.
+// Only an explicitly approved Foundry profile can use the app UAMI.
+// Gateway access is configured separately using an APIM subscription.
 func fields(value object, allowed array) bool => empty(filter(items(value), entry => !contains(allowed, entry.key)))
 var emptyRoute = { resource: '', deployment: '' }
 var textRoute = modelProfile.?text ?? emptyRoute
@@ -208,7 +215,7 @@ var validBindings = !contains([
   ], false)))
 ], false)
 var bound = empty(modelProfile) && empty(hayatoBinding) && empty(specialistBindings) ? false
-  : validProfile && validBindings ? true
+  : (empty(modelProfile) ? !empty(gateway) : validProfile) && validBindings ? true
   : fail('本部の社員とEntra IDの対応、専用プロジェクト、モデル設定を確認してください。')
 var approvedAgents = bound ? bindings : []
 
@@ -230,6 +237,93 @@ resource invokeEmployee 'Microsoft.Authorization/roleAssignments@2022-04-01' = [
     roleDefinitionId: consumerRole
   }
 }]
+
+// The web app and one-shot scheduler must enforce exactly the same identities,
+// registered model endpoints and approvals. Only Easy Auth uses the login secret.
+var gatewayHost = skip(gatewayOrigin, 8)
+var gateway = empty(gatewayOrigin) ? ''
+  : startsWith(gatewayOrigin, 'https://') && contains(gatewayHost, '.') && only(gatewayHost, 'abcdefghijklmnopqrstuvwxyz0123456789-.') && !empty(gatewayKey)
+    ? gatewayOrigin
+    : fail('APIM の HTTPS オリジンと購読キーを確認してください。')
+var gatewaySecret = 'gateway-subscription'
+var gatewaySecrets = empty(gateway) ? [] : [
+  { name: gatewaySecret, value: gatewayKey }
+]
+var settings = [
+  { name: 'VIVANT_RUNTIME', value: 'azure' }
+  { name: 'PORT', value: string(port) }
+  { name: 'VIVANT_PG_HOST', value: pgHost }
+  { name: 'AZURE_CLIENT_ID', value: appClientId }
+  { name: 'VIVANT_OPERATOR_ID', value: operatorObjectId }
+  { name: 'VIVANT_HOST', value: publicHost }
+  { name: 'VIVANT_TENANT_ID', value: tenant().tenantId }
+  { name: 'VIVANT_AI_CONFIG', value: '' }
+  { name: 'VIVANT_MODEL_PROFILE', value: !empty(modelProfile) && bound ? string(modelProfile) : '' }
+  { name: 'VIVANT_HAYATO_BINDING', value: bound ? string(hayatoBinding) : '' }
+  { name: 'VIVANT_SPECIALIST_BINDINGS', value: bound && !empty(specialistBindings) ? string(specialistBindings) : '' }
+  { name: 'VIVANT_MODEL_GATEWAY_ORIGIN', value: gateway }
+]
+var runtimeEnv = concat(settings, empty(gateway) ? [] : [
+  { name: 'VIVANT_APIM_KEY_MAIN', secretRef: gatewaySecret }
+])
+
+var scheduled = scheduledJobMinutes != 0
+var timer = scheduled ? {
+  triggerType: 'Schedule'
+  scheduleTriggerConfig: {
+    cronExpression: '*/${scheduledJobMinutes} * * * *'
+    parallelism: 1
+    replicaCompletionCount: 1
+  }
+} : {
+  triggerType: 'Manual'
+  manualTriggerConfig: {
+    parallelism: 1
+    replicaCompletionCount: 1
+  }
+}
+
+// Keep declaring the Job when disabled. Removing it from an incremental
+// deployment would leave its previous cron expression and secrets active.
+resource scheduler 'Microsoft.App/jobs@2025-01-01' = {
+  name: 'j-${replace(prefix, '-', '')}-${suffix}'
+  location: resourceGroup().location
+  identity: {
+    type: 'UserAssigned'
+    userAssignedIdentities: {
+      '${appIdentityId}': {}
+    }
+  }
+  properties: {
+    environmentId: environmentId
+    workloadProfileName: 'Consumption'
+    configuration: {
+      ...timer
+      replicaTimeout: 86400
+      replicaRetryLimit: 0
+      registries: [
+        {
+          server: registryServer
+          identity: appIdentityId
+        }
+      ]
+      secrets: scheduled ? gatewaySecrets : []
+    }
+    template: {
+      containers: [
+        {
+          name: 'scheduler'
+          image: image
+          resources: appResources
+          command: ['node']
+          args: scheduled ? ['server/main.ts', '--scheduled'] : ['--version']
+          env: scheduled ? runtimeEnv : []
+        }
+      ]
+    }
+  }
+  dependsOn: [app]
+}
 
 resource app 'Microsoft.App/containerApps@2025-01-01' = {
   name: name
@@ -269,6 +363,7 @@ resource app 'Microsoft.App/containerApps@2025-01-01' = {
           name: secretName
           value: loginClientSecret
         }
+        ...gatewaySecrets
       ]
     }
     template: {
@@ -278,19 +373,7 @@ resource app 'Microsoft.App/containerApps@2025-01-01' = {
           name: 'vivant'
           image: image
           resources: appResources
-          env: [
-            { name: 'VIVANT_RUNTIME', value: 'azure' }
-            { name: 'PORT', value: string(port) }
-            { name: 'VIVANT_PG_HOST', value: pgHost }
-            { name: 'AZURE_CLIENT_ID', value: appClientId }
-            { name: 'VIVANT_OPERATOR_ID', value: operatorObjectId }
-            { name: 'VIVANT_HOST', value: publicHost }
-            { name: 'VIVANT_TENANT_ID', value: tenant().tenantId }
-            { name: 'VIVANT_AI_CONFIG', value: '' }
-            { name: 'VIVANT_MODEL_PROFILE', value: bound ? string(modelProfile) : '' }
-            { name: 'VIVANT_HAYATO_BINDING', value: bound ? string(hayatoBinding) : '' }
-            { name: 'VIVANT_SPECIALIST_BINDINGS', value: bound && !empty(specialistBindings) ? string(specialistBindings) : '' }
-          ]
+          env: runtimeEnv
           probes: [
             {
               type: 'Startup'

@@ -1,13 +1,14 @@
 import type { ServerResponse } from 'node:http'
-import { aiTextId, textTarget } from './ai-config.ts'
-import { bindingIdentity, endpoints } from './gateway.ts'
+import { companyResearchTarget, researchServices } from './ai-config.ts'
 import { limits } from './limits.ts'
 import { crawlCompany } from './companyCrawl.ts'
 import { documentReader, languageReader } from './companyServices.ts'
+import { documentPlan, mergeDocumentText } from './documentAnalysis.ts'
 import { extractCompanyPdf, isScannedPdf } from './narrativeSources.ts'
 import { organizeCompany } from './narrativeImport.ts'
+import { narrativeKeys, narrativeRules } from './narrative.ts'
 import { ReadIssue, target } from './webTransport.ts'
-import type { CompanyPage, CompanyProgress } from './schema.ts'
+import type { CompanyDocumentReport, CompanyPage, CompanyProgress, ResearchServices } from './schema.ts'
 
 const topics = [
   /企業理念|存在意義|ミッション|パーパス|philosophy|mission|purpose/i,
@@ -76,64 +77,118 @@ export function excerpts(pages: CompanyPage[], phrases: string[] = []): CompanyP
   })
 }
 
-type Request = { url: string; model: string; ocr?: boolean; language?: boolean }
-function modelTarget(model: string) {
-  if (!endpoints().some((e) => e.protocol === 'LLM' && e.id === model)) return
-  return JSON.stringify(model === aiTextId ? textTarget() : bindingIdentity(model))
+type Request = {
+  url: string
+  model: string
+  services?: ResearchServices
+  ocr?: boolean
+  documentAnalysis?: boolean
+  language?: boolean
 }
-function prepare(input: Request) {
+export function prepareCompanyImport(input: Request) {
   if (
     !input ||
     typeof input.url !== 'string' ||
     typeof input.model !== 'string' ||
-    Object.keys(input).some((k) => !['url', 'model', 'ocr', 'language'].includes(k)) ||
-    [input.ocr, input.language].some((value) => value !== undefined && typeof value !== 'boolean')
+    Object.keys(input).some(
+      (k) => !['url', 'model', 'services', 'ocr', 'documentAnalysis', 'language'].includes(k),
+    ) ||
+    (input.ocr && input.documentAnalysis) ||
+    [input.ocr, input.documentAnalysis, input.language].some(
+      (value) => value !== undefined && typeof value !== 'boolean',
+    )
   )
     throw Error()
   const url = target(input.url)
   if (url.search) throw Error()
-  const model = modelTarget(input.model)
-  if (!model) throw Error()
-  const read = input.ocr ? documentReader() : undefined
-  const language = input.language ? languageReader() : undefined
+  const model = companyResearchTarget()
+  if (!model || model.id !== input.model) throw Error()
+  const { services } = input
+  if (services !== undefined) {
+    const active = researchServices()
+    if (
+      !services ||
+      typeof services !== 'object' ||
+      Array.isArray(services) ||
+      Object.keys(services).some((key) => key !== 'documents' && key !== 'language') ||
+      [input.ocr, input.documentAnalysis, input.language].some((value) => value !== undefined) ||
+      services.documents !== active.documents ||
+      services.language !== active.language
+    )
+      throw Error()
+  }
+  // An older client consenting only to OCR must never upload a readable PDF.
+  const automatic = !!services?.documents || input.documentAnalysis === true
+  const read = input.ocr || automatic ? documentReader() : undefined
+  const language = services?.language || input.language ? languageReader() : undefined
   return async (signal: AbortSignal, progress: (event: CompanyProgress) => void) => {
-    let attempts = 0,
-      recognized = 0
+    const started = performance.now()
+    let attempts = 0
+    const processed = { read: 0, layout: 0 }
     const warnings: string[] = []
-    async function pdf(bytes: Buffer, lifetime: AbortSignal) {
+    async function pdf(bytes: Buffer, lifetime: AbortSignal, entry: CompanyDocumentReport) {
+      let local: string | undefined
+      let scanError: unknown
       try {
-        return await extractCompanyPdf(bytes, lifetime)
+        local = await extractCompanyPdf(bytes, lifetime)
       } catch (error) {
         lifetime.throwIfAborted()
-        if (!read || !isScannedPdf(error) || attempts >= limits.company.ocrDocuments) throw error
-        attempts++
-        const text = await read(bytes, lifetime)
-        recognized++
+        if (!read || !isScannedPdf(error)) throw error
+        scanError = error
+      }
+      if (!read || (!automatic && local)) return local!
+      const plan = documentPlan(local, automatic ? entry.name : '')
+      if (!plan) return local!
+      if (attempts >= limits.company.ocrDocuments) {
+        entry.analysis = { ...plan, status: 'limit' }
+        if (local) return local
+        throw scanError
+      }
+      attempts++
+      try {
+        const remote = await read(bytes, lifetime, plan)
+        lifetime.throwIfAborted()
+        const text = mergeDocumentText(local, remote, plan.model)
+        if (!text.trim()) throw Error()
+        processed[plan.model]++
+        entry.analysis = { ...plan, status: 'used' }
         return text
+      } catch {
+        lifetime.throwIfAborted()
+        entry.analysis = { ...plan, status: 'failed' }
+        if (local) return local
+        throw scanError
       }
     }
     const { pages, summary } = await crawlCompany(url.href, signal, progress, pdf)
+    summary.modelName = model.name + ' (high)'
     signal.throwIfAborted()
-    if (recognized) summary.ocr = recognized
-    if (attempts > recognized)
-      warnings.push('OCRで読み取れないPDFがありました。接続と資料を確認してください。')
+    if (processed.read) summary.ocr = processed.read
+    if (processed.layout) summary.layout = processed.layout
+    if (attempts > processed.read + processed.layout)
+      warnings.push(
+        'Azureで解析できなかったPDFがあります。ローカルで読めた本文は残しました。資料ごとの結果を確認してください。',
+      )
     if (summary.unreadablePdfs)
       warnings.push(
         '読み取れないPDFが' + summary.unreadablePdfs + '件あります。文字入りの資料を追加できます。',
       )
-    progress({ ...summary, stage: 'organize' })
-    let sources = excerpts(pages)
+    function report(stage: 'organize' | 'refine') {
+      const { discovered, read, pdfs, skipped, profile, plan } = summary
+      progress({ discovered, read, pdfs, skipped, profile, plan, stage })
+    }
+    report('organize')
+    let phrases: string[] = []
     if (language && pages.some((p) => p.text.length > 3000)) {
       try {
-        const samples = sources
+        const samples = excerpts(pages)
           .filter((s) => s.text.length > 1000)
           .sort((a, b) => b.text.length - a.text.length)
-        const phrases = await language(
+        phrases = await language(
           samples.map((s) => s.text),
           signal,
         )
         summary.language = true
-        if (phrases.length) sources = excerpts(pages, phrases)
       } catch {
         signal.throwIfAborted()
         warnings.push(
@@ -141,18 +196,47 @@ function prepare(input: Request) {
         )
       }
     }
-    if (warnings.length) summary.warnings = warnings
-    signal.throwIfAborted()
-    if (modelTarget(input.model) !== model)
-      throw new ReadIssue('整理先が変わりました。接続を確認して再度お試しください。')
-    try {
-      const result = await organizeCompany(input.model, sources, signal)
-      return { ...result, summary }
-    } catch {
+    function authorize() {
       signal.throwIfAborted()
-      throw new ReadIssue(
-        '根拠を引用できる候補が得られませんでした。モデル接続や、企業理念が掲載されたページ・資料を確認してください。',
+      const current = companyResearchTarget()
+      if (current?.id !== model?.id || current?.binding !== model?.binding)
+        throw new ReadIssue('整理先が変わりました。接続を確認して再度お試しください。')
+    }
+    summary.passes = 0
+    try {
+      const result = await organizeCompany(input.model, pages, signal, {
+        phrases,
+        authorize,
+        board: true,
+        onPass(pass) {
+          summary.passes = pass
+          if (pass > 1) report('refine')
+        },
+      })
+      const { fields, sources, strategy } = result
+      warnings.push(...result.warnings)
+      summary.strategy = strategy
+      for (const document of summary.documents ?? []) {
+        if (document.status !== 'read') continue
+        const ref = sources.find((s) => s.url === document.url)
+        const used: string[] = narrativeKeys
+          .filter((key) => ref?.quotes[key])
+          .map((key) => narrativeRules[key].title)
+        if (strategy.some((s) => s.url === document.url)) used.push('経営戦略')
+        if (used.length) document.used = used
+      }
+      return { fields, sources, summary }
+    } catch (error) {
+      signal.throwIfAborted()
+      warnings.push(
+        error instanceof ReadIssue
+          ? error.message
+          : '分析を完了できませんでした。利用許可と取得資料を確認してください。',
       )
+      return { fields: {}, sources: [], summary }
+    } finally {
+      if (warnings.length) summary.warnings = [...(summary.warnings ?? []), ...warnings]
+      summary.durationMs = Math.round(performance.now() - started)
     }
   }
 }
@@ -169,9 +253,12 @@ export async function streamCompany(input: Request, signal: AbortSignal, res: Se
   if (running) return fail(409, 'ほかの企業サイトを読み取り中です。終了後にもう一度お試しください。')
   let run
   try {
-    run = prepare(input)
+    run = prepareCompanyImport(input)
   } catch {
-    return fail(422, '公開HTTPSのURLと、選択したモデル・サービスの利用許可を確認してください。')
+    return fail(
+      422,
+      '公開HTTPSのURLと運用モデルの設定を確認してください。接続を変更した場合は画面を更新してください。',
+    )
   }
   const send = (data: object) => {
     if (!res.destroyed) res.write(JSON.stringify(data) + '\n')

@@ -1,4 +1,5 @@
 import { pluginVault } from './pluginSecrets.ts'
+import { checkModelConnection } from './modelConnectionCheck.ts'
 import { localPaths } from './localPaths.ts'
 import { registerKeyStore } from './pluginBindings.ts'
 import { createPresets } from './presets.ts'
@@ -10,7 +11,7 @@ import { createServer, type IncomingMessage } from 'node:http'
 import { readFile } from 'node:fs/promises'
 import { join, extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { openLedger, Conflict, type LedgerRecord } from './ledger.ts'
+import { openLedger, Conflict, RuntimeBusy, type LedgerRecord } from './ledger.ts'
 import { shareWebPacing } from './webTransport.ts'
 import { createOperations, initialResponse } from './operations.ts'
 import { boardScheduler } from './boardScheduler.ts'
@@ -18,12 +19,13 @@ import { lifecycleView, renewModel } from './modelLifecycle.ts'
 import { portfolioTargets, portfolioDueAt } from './portfolioOperations.ts'
 import { organizeMaterials } from './narrativeImport.ts'
 import { streamCompany } from './companyImport.ts'
+import { reviewCompany } from './companyResearch.ts'
 import { documentReader } from './companyServices.ts'
 import { extractSource } from './narrativeSources.ts'
 import { runtimeConfig } from './runtime.ts'
 import { hostedTarget } from './hostedHayato.ts'
 import { listenLocalFoundry } from './localFoundry.ts'
-import { initial, apply, check, recover, Invalid } from './platform.ts'
+import { initial, apply, check, recoverActive, Invalid } from './platform.ts'
 import { createSummarizer, handleMemory, InvalidMemory, liaisonScope, recallVoice } from './memory.ts'
 import { endpoints, sourceEndpoints } from './gateway.ts'
 import { callKnowledge, liveKnowledge, planningKnowledge } from './knowledge.ts'
@@ -52,6 +54,8 @@ import { createVoiceService, localOrigin } from './voice.ts'
 import type { Session, Command, Dashboard } from './schema.ts'
 
 const { azure, bind, dedicatedPg } = runtimeConfig()
+const scheduled = process.argv.includes('--scheduled')
+if (scheduled && (!azure || !dedicatedPg)) throw Error('定期ジョブにはAzure専用台帳が必要です。')
 initAIConfig()
 applyGrants([])
 const voice = createVoiceService({
@@ -110,6 +114,10 @@ const db = await openLedger<Session>({
   url: process.env.VIVANT_DATABASE_URL,
   dedicatedPg,
   hosted: hostedTarget(),
+}).catch((error) => {
+  // A live app (or an earlier scheduled invocation) already owns this clock.
+  if (scheduled && error instanceof RuntimeBusy) process.exit(0)
+  throw error
 })
 shareWebPacing(db.webPacing)
 registerKeyStore(await pluginVault(), db.readPluginKey)
@@ -140,15 +148,13 @@ const board = boardScheduler(db, operations, apply, async (state) => {
 })
 const saved = await db.read()
 if (!saved) await db.change('init', 0, initial)
-else if (saved.state.active || saved.state.concurrentChat)
-  await db.change('recover:' + (saved.state.active ?? saved.state.concurrentChat)!.id, saved.seq, (prev) =>
-    recover(prev!),
-  )
+else await recoverActive(db, saved)
 
 // Hosted mode only loads the employee binding. Health checks never allocate a sandbox.
-await db.hayato
-  .start()
-  .catch(() => console.error('AIハヤトを起動できません。実行環境と社員の登録を確認してください。'))
+if (!scheduled)
+  await db.hayato
+    .start()
+    .catch(() => console.error('AIハヤトを起動できません。実行環境と社員の登録を確認してください。'))
 
 async function bytes(req: IncomingMessage, limit: number) {
   const chunks: Buffer[] = []
@@ -202,6 +208,7 @@ async function dashboard(record: LedgerRecord<Session>): Promise<Dashboard> {
     state: {
       ...state,
       portfolioInputs: undefined,
+      scheduledWork: undefined,
       roleBindings: undefined,
       modelAttempts: undefined,
       modelReviews: undefined,
@@ -218,6 +225,7 @@ async function dashboard(record: LedgerRecord<Session>): Promise<Dashboard> {
     boardKnowledge: await db.boardKnowledge(),
   }
 }
+let checkingConnection = false
 const app = createServer(async (req, res) => {
   res.setHeader('Cache-Control', 'no-store')
   res.setHeader('Referrer-Policy', 'no-referrer')
@@ -248,6 +256,28 @@ const app = createServer(async (req, res) => {
     // using a retired workspace, even if the request version happens to match.
     if (req.headers['x-vivant-organization'] !== undefined)
       return json(404, { error: 'この接続先は廃止されました。作戦室を開き直してください。' })
+    if (req.method === 'POST' && path === '/api/model-connection/check') {
+      if (
+        !localOrigin(req.headers) ||
+        req.headers['x-vivant'] !== 'local' ||
+        req.headers['x-vivant-external'] !== 'confirmed' ||
+        req.headers['content-type']?.split(';')[0].trim() !== 'application/json'
+      )
+        return json(403, { ok: false, message: '接続定義の画面で送信先を確認してください。' })
+      if (checkingConnection) return json(409, { ok: false, message: 'ほかの接続を確認中です。' })
+      checkingConnection = true
+      const lifetime = new AbortController()
+      res.once('close', () => lifetime.abort())
+      try {
+        const input = await readBody(req, 8192)
+        const grants = (await db.read())?.state.modelGrants ?? []
+        const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(90_000)])
+        const result = await checkModelConnection(input, grants, signal)
+        return json(result.ok ? 200 : 422, result)
+      } finally {
+        checkingConnection = false
+      }
+    }
     if (!azure && req.method === 'GET' && (path === '/experiment/' || path === '/experiment')) {
       res.writeHead(410, { 'Content-Type': 'text/html; charset=utf-8' })
       return res.end(
@@ -256,13 +286,32 @@ const app = createServer(async (req, res) => {
     }
     if (
       req.method === 'POST' &&
-      ['/api/narrative/extract', '/api/narrative/organize', '/api/narrative/site'].includes(path)
+      [
+        '/api/narrative/extract',
+        '/api/narrative/organize',
+        '/api/narrative/site',
+        '/api/narrative/review',
+      ].includes(path)
     ) {
       if (!localOrigin(req.headers) || req.headers['x-vivant'] !== 'local')
         return json(403, { error: '企業の原則から操作してください。' })
       const format = req.headers['content-type']?.split(';')[0].trim()
       const lifetime = new AbortController()
       res.once('close', () => lifetime.abort())
+      if (path.endsWith('/review')) {
+        if (format !== 'application/json' || req.headers['x-vivant-external'] !== 'confirmed')
+          return json(403, { error: '更新を確認するサイトを確認してください。' })
+        const input = await readBody(req, 1024)
+        const value = (await db.read())?.state.narrative
+        if (!value?.research || input?.version !== value.version || input?.at !== value.at)
+          return json(409, { error: '最新版の原則を確認してください。' })
+        try {
+          return json(200, await reviewCompany(value, lifetime.signal))
+        } catch {
+          if (!res.destroyed) return json(422, { error: '出典を確認できませんでした。' })
+          return
+        }
+      }
       if (path.endsWith('/site')) {
         if (format !== 'application/json' || req.headers['x-vivant-external'] !== 'confirmed')
           return json(403, { error: '企業サイトと送信先を確認してください。' })
@@ -287,6 +336,14 @@ const app = createServer(async (req, res) => {
         }
         return
       }
+      const ocr = req.headers['x-vivant-ocr'] === 'confirmed'
+      const analysis = req.headers['x-vivant-document-analysis']
+      if (
+        (analysis !== undefined && (ocr || (analysis !== 'preview' && analysis !== 'confirmed'))) ||
+        (analysis === 'preview' && format !== 'application/octet-stream') ||
+        ((ocr || analysis === 'confirmed') && req.headers['x-vivant-external'] !== 'confirmed')
+      )
+        return json(403, { error: '文書解析への資料送信を確認してください。' })
       try {
         const source =
           format === 'application/octet-stream'
@@ -298,19 +355,18 @@ const app = createServer(async (req, res) => {
               ? { url: (await readBody(req, 8192)).url }
               : undefined
         check(source, '資料を確認してください。')
-        const ocr = req.headers['x-vivant-ocr'] === 'confirmed'
-        if (ocr && req.headers['x-vivant-external'] !== 'confirmed')
-          return json(403, { error: 'OCRへの資料送信を確認してください。' })
-        const result = await costScope({ phase: '企業情報' }, () =>
-          extractSource(source, lifetime.signal, ocr ? documentReader() : undefined),
-        )
+        const result = await costScope({ phase: '企業情報' }, () => {
+          const mode =
+            analysis === 'confirmed' ? { analyze: documentReader() } : ocr ? documentReader() : analysis
+          return extractSource(source, lifetime.signal, mode)
+        })
         if (!res.destroyed) return json(200, result)
       } catch {
         if (!res.destroyed)
           return json(422, {
             error:
-              req.headers['x-vivant-ocr'] === 'confirmed'
-                ? '本文を取得できませんでした。OCRの利用許可・接続と資料の形式を確認してください。'
+              ocr || analysis === 'confirmed'
+                ? '本文を取得できませんでした。文書解析の利用許可・接続と資料の形式を確認してください。'
                 : `本文を取得できませんでした。${limits.materials.fileMiB} MiB以内の文字入り資料、またはログイン不要の公開HTTPSページを指定してください。`,
           })
       }
@@ -494,6 +550,7 @@ const app = createServer(async (req, res) => {
           'refreshCatalog',
           'setConnectionTags',
           'setValueGroup',
+          'schedule',
           'forget',
           'intake',
           'newThread',
@@ -625,7 +682,8 @@ async function startJobs() {
   // Do not schedule anything until all protected designs exist.
   await installDefaults(db, priorPermissions)
   await presets.bind()
-  board.start()
+  if (scheduled) await board.check()
+  else board.start()
 }
 const foundryChannel = process.env.VIVANT_FOUNDRY_DIGEST
   ? listenLocalFoundry(process.env.VIVANT_FOUNDRY_DIGEST, () => {
@@ -635,6 +693,23 @@ const foundryChannel = process.env.VIVANT_FOUNDRY_DIGEST
 app.once('close', () => foundryChannel?.close())
 // Local credentials arrive over a private socket after the HTTP app starts.
 // Don't treat the gap as a changed binding and revoke an overdue job.
+if (scheduled) {
+  const stop = () => {
+    void board.close()
+    void operations.close()
+  }
+  process.once('SIGTERM', stop)
+  process.once('SIGINT', stop)
+  try {
+    await startJobs()
+  } finally {
+    await board.close()
+    await operations.close()
+    await flushCharges()
+    await db.close()
+  }
+  process.exit(0)
+}
 if (!foundryChannel) await startJobs()
 app.listen(port, bind, () =>
   console.log(azure ? 'Vivant Azure ready' : 'Vivant   http://127.0.0.1:' + port),

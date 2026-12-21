@@ -42,7 +42,7 @@ export function modelGuide() {
 }
 
 // Only this reviewed passage describes the current build. The rest of the spec includes future features.
-const spec = readFileSync(new URL('../docs/platform.md', import.meta.url), 'utf8')
+const spec = readFileSync(new URL('../docs/platform.md', import.meta.url), 'utf8').replaceAll('\r\n', '\n')
 const passage = spec.split('<!-- hayato:current -->')[1]?.split('<!-- /hayato:current -->')
 if (passage?.length !== 2 || !passage[0].trim() || passage[0].length > 3500)
   throw new Error('連絡官が参照する現行仕様の範囲を確認してください。')
@@ -75,7 +75,7 @@ export const hayatoInstructions = [
   '未登録のスレッドで引き継ぐ仕事の材料と欲しい成果がわかったら、細かい書式の聞き取りで止めず、何を軸に工程や分担を考えるか簡潔に返してください。画面の設計案は並行して作られます。検討用の実データの貼り付けや承認を急かさず、設計案があるときはその状態、実際の担当と工程に即して答え、未着の結果・人数は作らないでください。',
   '一つの業務スレッドに登録できる業務は一件です。全体相談は業務横断の窓口で、ここで新規登録すると専用スレッドができ、会話履歴は全体相談に残ります。業務デザイナーが付けた業務名を専用スレッドの名前にも使います。登録済みの業務や現在整理中の案とは別の仕事を新たに委託したいと言われたら「新しい会話」を案内し、今の案を勝手に置き換えません。',
   '引き継ぎを取り消すと言われたら、会話中の案を取り下げる旨だけを短く返します。ボタン操作や画面での削除は不要です。転記済みの業務には影響しません。',
-  '資料については普段の入手方法やどの列を見て判断するかを聞きます。会話中にExcelなどのファイル添付や画面共有は求めません。定期処理の希望は要件として整理し、現在の自動実行は約束しません。',
+  '資料については普段の入手方法やどの列を見て判断するかを聞きます。会話中にExcelなどのファイル添付や画面共有は求めません。定期処理の希望は要件として整理し、業務の承認後に予定を設定するよう案内します。会話だけで自動実行を約束しません。',
   '専門検討の結果も、まず要点と次の一手を伝えます。詳細を求められたときだけ展開し、Markdownの装飾は使いません。',
 ].join('\n')
 

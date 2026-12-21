@@ -5,6 +5,7 @@ import type {
   Session,
   OfficialCatalog,
   OfficialRate,
+  PriceReview,
   CostGroup,
   ExecutionChoice,
 } from './schema.ts'
@@ -12,9 +13,10 @@ import { authorized, portfolioInterval, reviewInterval } from './boardPolicy.ts'
 import { assignmentMigrationNotices } from './executionRouting.ts'
 import { modelKey } from './foundryCatalog.ts'
 import { currentRates, currentCatalog, mergeCatalog } from './modelRegistry.ts'
+import { reviewPrices } from './priceReview.ts'
 import { fetchOfficialRates } from './officialRates.ts'
 import { catalogEvidence, fetchOfficialCatalog } from './officialCatalog.ts'
-import { jobTitle } from './schema.ts'
+import { meetingFacts, meetingLabel, meetingScope } from './meetingReport.ts'
 import { japanDate, nextBusinessDay } from './businessDay.ts'
 import { writeBoardDraft } from './blogAuthor.ts'
 import { conveneAdvisory, type AdvisoryRecord } from './advisory.ts'
@@ -26,6 +28,7 @@ export type Publication = { feed: Feed; summary: string }
 export type Prepared = {
   text: string
   publication?: Publication
+  priceReview?: PriceReview
   author?: import('./schema.ts').Result['blogAuthor']
   advisory?: AdvisoryRecord
 }
@@ -58,106 +61,10 @@ export function feedDueAt(job: Assignment) {
 }
 
 function prices(rows: OfficialRate[], asOf: string): Prepared {
-  if (!rows.length) throw Error('公式単価が空です。')
-  const before = new Map(currentRates().map((r) => [r.meterId, r]))
-  const after = new Set(rows.map((r) => r.meterId))
-  if (after.size !== rows.length) throw Error('公式単価IDの重複があります。')
-  const missing = [...before.values()].filter((r) => !after.has(r.meterId))
-  // Disappearance of a meter is not evidence that its price is zero.
-  if (missing.length) throw Error('前回取得した課金項目に欠落があります。前回値を維持します。')
-  const added = rows.filter((r) => !before.has(r.meterId))
-  const changed = rows.filter((r) => {
-    const old = before.get(r.meterId)
-    if (!old) return false
-    if (
-      r.unit !== old.unit ||
-      r.model !== old.model ||
-      r.kind !== old.kind ||
-      Date.parse(r.effective) < Date.parse(old.effective)
-    )
-      throw Error('単価の対応や適用日に矛盾があります。')
-    return old.yen !== r.yen
-  })
-  const byModel = new Map<string, OfficialRate[]>()
-  for (const r of rows) {
-    const list = byModel.get(r.model) ?? []
-    list.push(r)
-    byModel.set(r.model, list)
-  }
-  const models = byModel.size
-  // A billing quantity such as 1M has no meaning without its dimension.
-  // Cross-check totals independently by meter type and by model.
-  const units = new Map<string, Map<string, number>>()
-  for (const row of rows) {
-    const unit =
-      row.model === 'speech:tts'
-        ? '1M（100万文字）'
-        : row.model === 'web-iq:search'
-          ? '1K（1,000件の検索取引）'
-          : row.unit === '1 Hour'
-            ? '1 Hour（1時間）'
-            : row.meter.endsWith(' Tokens')
-              ? row.unit === '1M'
-                ? '1M（100万トークン）'
-                : '1K（1,000トークン）'
-              : row.unit
-    const counts = units.get(unit) ?? new Map<string, number>()
-    counts.set(row.model, (counts.get(row.model) ?? 0) + 1)
-    units.set(unit, counts)
-  }
-  const breakdown = Array.from(units, ([単位, counts]) => ({
-    単位,
-    課金項目数: [...counts.values()].reduce((sum, count) => sum + count, 0),
-    モデル別件数: Object.fromEntries(counts),
-  }))
-  // Pair the source rows by immutable meter ID, never by the spelling of the
-  // SKU. Keep the independent review reproducible, including unchanged prices.
-  const detail = (r: OfficialRate) => [r.meter, r.unit, r.yen, r.region, r.effective.slice(0, 10)]
-  const evidence = Array.from(byModel, ([model, items], index) => ({
-    連番: index + 1,
-    モデル: model,
-    課金項目数: items.length,
-    短文用: items.filter((r) => / (?:ShortCo|ShCo) /.test(r.meter)).length,
-    長文用: items.filter((r) => / (?:LongCo|LoCo) /.test(r.meter)).length,
-    明細: items.map((r) => {
-      const prior = before.get(r.meterId)
-      return [r.meterId, prior ? detail(prior) : null, detail(r)]
-    }),
-  }))
-  const summary =
-    models +
-    'モデル・サービス、計' +
-    rows.length +
-    '件の公式単価（追加' +
-    added.length +
-    '件・価格変更' +
-    changed.length +
-    '件）'
+  const { priceReview, text, summary } = reviewPrices(rows, currentRates(), asOf)
   return {
-    text: JSON.stringify({
-      出典: 'Azure Retail Prices API https://prices.azure.com/api/retail/prices',
-      取得日時: asOf,
-      対象: 'JPY・従量課金・global または eastus2。税・契約割引を含まない概算用',
-      集計: summary,
-      モデル別の照合索引: evidence.map((r) => [r.連番, r.モデル, r.課金項目数]),
-      単位別内訳: breakdown,
-      課金項目の検算: breakdown.map((u) => u.課金項目数).join(' + ') + ' = ' + after.size,
-      比較基準: before.size
-        ? '前回反映した台帳と今回のAPI取得結果をmeterIdで照合'
-        : '初回取得。前回値がないため価格変動の比較はできない',
-      前回比: {
-        前回件数: before.size,
-        同額: before.size - changed.length,
-        新規: added.map((x) => [x.model, ...detail(x)]),
-        価格変更: changed.map((r) => [r.model, detail(before.get(r.meterId)!), detail(r)]),
-        欠落: 0,
-      },
-      明細順: ['meterId', '前回（新規ならnull）', '今回'],
-      前回と今回の項目順: ['課金項目', '単位', '円', '地域', '適用日'],
-      取込時の対応規則:
-        '公式APIの販売SKUと課金項目名を照合し、VivantのモデルIDに対応付けた。61 terraはgpt-6.1-terra、ShortCoとShCoは短文用、LongCoとLoCoは長文用、Stdとstdは同じ標準区分。Web Transactionsは検索サービス。長文用単価は短文用試算とは別に保存。',
-      公式単価: evidence,
-    }),
+    text,
+    priceReview,
     publication: { feed: { id: 'prices', asOf, data: rows }, summary },
   }
 }
@@ -165,13 +72,21 @@ function prices(rows: OfficialRate[], asOf: string): Prepared {
 function catalog(data: OfficialCatalog): Prepared {
   const prior = currentCatalog()
   const refs = catalogEvidence(data)
+  const validDay = (value: string) =>
+    /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+    Number.isFinite(Date.parse(value)) &&
+    new Date(value).toISOString().slice(0, 10) === value
+  if (!validDay(data.asOf)) throw Error('モデル台帳の取得日を確認できません。')
   function snapshot(c: OfficialCatalog) {
     const listed = new Map<string, string>()
     const dates = new Map<string, { id: string; version: string; date: string }>()
     for (const m of c.models) {
       const id = modelKey(m.id)
+      if (!id) throw Error('モデル台帳のモデル名を確認できません。')
       if (m.globalStandard) listed.set(id, m.id)
       for (const { version, date } of m.retirements ?? []) {
+        if (!version.trim() || !validDay(date))
+          throw Error('モデルの版と廃止日を確認できません。前回の情報を維持します。')
         const key = JSON.stringify([id, version])
         if (dates.has(key) && dates.get(key)!.date !== date)
           throw Error('同じモデル版に複数の廃止日があります。前回の情報を維持します。')
@@ -183,46 +98,60 @@ function catalog(data: OfficialCatalog): Prepared {
   const before = snapshot(prior),
     after = snapshot(data)
   if (!after.listed.size) throw Error('グローバル標準の一覧が空です。')
+  const initial = !before.listed.size && !before.dates.size
+  // Version labels can be dates. Compare the original version on the server
+  // and use a stable reference within the report for each model/version pair.
+  const versions = new Map<string, string>()
+  function versionRef(id: string, version: string) {
+    if (!version || version === '—') return '版指定なし'
+    const key = JSON.stringify([modelKey(id), version])
+    if (!versions.has(key)) versions.set(key, '版' + (versions.size + 1))
+    return versions.get(key)!
+  }
   const added = [...after.listed].filter(([k]) => !before.listed.has(k)).map(([, id]) => id)
   const removed = [...before.listed].filter(([k]) => !after.listed.has(k)).map(([, id]) => id)
   const absent = [...before.dates]
     .filter(([k]) => !after.dates.has(k))
-    .map(([, d]) => [d.id, d.version, d.date])
+    .map(([, d]) => [d.id, versionRef(d.id, d.version)])
   const changed: string[][] = [],
     fresh: string[][] = []
   const byYear: Record<string, number> = {},
     bySource: Record<string, number> = {}
   const dates = [...after.dates].map(([key, { id, version, date }]) => {
     const old = before.dates.get(key)
-    if (!old) fresh.push([id, version, date])
-    else if (old.date !== date) changed.push([id, version, old.date, date])
-    const [pos, raw, originalId, originalVersion] = refs?.retirement.get(JSON.stringify([id, version])) ?? [
-      '?',
-      '',
-      '',
-      '',
-    ]
+    const label = versionRef(id, version)
+    const change = !old
+      ? initial
+        ? '初回'
+        : '新規'
+      : old.date === date
+        ? '同日継続'
+        : date < old.date
+          ? '前倒し'
+          : '延期'
+    if (!old) fresh.push([id, label])
+    else if (old.date !== date) changed.push([id, label, change])
+    const ref = refs?.retirement.get(JSON.stringify([id, version]))
+    if (refs && (!ref || modelKey(ref[2]) !== modelKey(id) || (ref[3] || '—') !== version))
+      throw Error('廃止日の原表とモデル版の対応を確認できません。')
+    const pos = ref?.[0] ?? '?'
     const year = date.slice(0, 4)
     byYear[year] = (byYear[year] ?? 0) + 1
     bySource[pos[0]] = (bySource[pos[0]] ?? 0) + 1
+    return [id, label, change, date <= data.asOf ? '取得日までに到来' : '取得日より後', pos]
+  })
+  const global = [...after.listed].map(([key, id]) => {
+    const ref = refs?.availability.get(id)
+    if (refs && (!ref || modelKey(ref[1]) !== key || !ref[2] || ref[4] !== '✅'))
+      throw Error('グローバル標準の原表と掲載モデルの対応を確認できません。')
     return [
       id,
-      version,
-      date,
-      pos,
-      originalId,
-      originalVersion,
-      raw,
-      old?.id ?? '',
-      old?.version ?? '',
-      old?.date ?? '',
+      ref?.[0] ?? '?',
+      ref ? versionRef(id, ref[2]) : '代表版未確認',
+      ref?.[3] ?? '',
+      before.listed.get(key) ?? '',
     ]
   })
-  const global = [...after.listed].map(([key, id]) => [
-    id,
-    ...(refs?.availability.get(id) ?? ['?', '', '', '', '']),
-    before.listed.get(key) ?? '',
-  ])
   function blocks(rows: string[][]) {
     return Array.from({ length: Math.ceil(rows.length / 10) }, (_, i) => {
       const part = rows.slice(i * 10, i * 10 + 10)
@@ -247,22 +176,23 @@ function catalog(data: OfficialCatalog): Prepared {
       ? '・Foundry Tools 更新見送り'
       : ''
   const total = snapshot(merged).dates.size
+  if (total !== dates.length + absent.length)
+    throw Error('モデル台帳の廃止日と履歴の件数に矛盾があります。')
   const summary =
     'グローバル標準 ' +
     global.length +
-    '件（新規 ' +
-    added.length +
-    '件）・廃止日 ' +
+    (initial ? '件（初回）' : '件（新規 ' + added.length + '件）') +
+    '・廃止日 ' +
     dates.length +
     '件を確認' +
     serviceSummary
   return {
     text: JSON.stringify({
       集計: summary,
+      比較区分: initial ? '初回取得。前回比較はできない' : '前回台帳との比較',
       出典: Object.fromEntries(data.source.split('\n').map((url, i) => ['ABC'[i], url])),
       ...(services && {
         サービス出典: data.serviceSource,
-        サービス取得日: data.servicesAsOf,
         サービス一覧: {
           対象: 'Foundry Tools のサービス表と廃止予定表。提供中は公式一覧での掲載状況を指し、配備や利用許可を意味しない。',
           提供中: available,
@@ -281,61 +211,41 @@ function catalog(data: OfficialCatalog): Prepared {
       }),
       ...(data.servicesWarning && {
         サービス取得警告: data.servicesWarning,
-        サービス前回取得日: prior.servicesAsOf ?? null,
+        サービス一覧の扱い: prior.services ? '前回一覧を維持' : '前回一覧なし',
       }),
-      取得日: data.asOf,
-      前回公開台帳日: prior.asOf || null,
       対象: 'AのGlobal Standardで✅があるモデル。掲載終了と廃止は別。配備・利用許可は変更しない。廃止日はB予定表・C履歴で日付確定の基盤モデル全版（掲載外含む）。',
       照合方法:
-        'IDは空白とハイフンを除き小文字化。掲載はID、廃止日はIDと版で重複排除。両表とも10件ずつ分割。参照は資料記号・HTML表番号・見出しを除く行番号（各1始まり）。掲載は代表の✅セル、廃止日は該当行のRetirement date。版なしは—。',
+        'VivantがモデルIDの空白とハイフンを除き小文字化し、掲載はID、廃止日はIDと版で照合。実在する日付で、今回の表内に同じ版の廃止日が複数あれば一致することを確認済み。' +
+        '版番号は資料内の参照で、新旧順や実際の版名を表さない。原表位置は資料記号・HTML表番号・行番号。掲載は提供を確認した版と地域の一例を示す。',
       掲載照合: {
         前回: before.listed.size,
         継続: global.length - added.length,
-        新規: added.length,
+        [initial ? '初回' : '新規']: added.length,
         掲載終了: removed.length,
         今回: global.length,
       },
       廃止日照合: {
         前回台帳: before.dates.size,
         同日継続: dates.length - fresh.length - changed.length,
-        新規: fresh.length,
+        [initial ? '初回' : '新規']: fresh.length,
         日付変更: changed.length,
+        前倒し: changed.filter((row) => row[2] === '前倒し').length,
+        延期: changed.filter((row) => row[2] === '延期').length,
         今回表になく履歴保持: absent.length,
         今回公式: dates.length,
         反映後台帳: total,
         今回公式の年別: byYear,
         今回公式の出典別: bySource,
       },
-      新規掲載: added,
+      [initial ? '初回掲載' : '新規掲載']: added,
       掲載終了: removed,
-      廃止日新規_モデル版日付: fresh,
-      廃止日変更_モデル版旧日新日: changed,
-      今回未掲載の履歴_モデル版日付: absent,
-      原本抜粋の範囲:
-        '公式HTML表から対象セルの文字列を抽出し、今回候補と前回の保存値を行単位で併記。掲載はモデルごとに提供を示す1セルを抜粋。前回欄の空文字は該当なし。前回のみの行は掲載終了と今回未掲載の履歴を参照。',
+      [initial ? '廃止日初回_モデル版' : '廃止日新規_モデル版']: fresh,
+      廃止日変更_モデル版方向: changed,
+      今回未掲載の履歴保持_モデル版: absent,
       掲載原表の区分と列見出し: Object.fromEntries(refs?.tables ?? []),
-      掲載列: [
-        '今回ID',
-        '原表位置',
-        '原表Model',
-        '原表Version',
-        '原表の地域列',
-        '原表セル',
-        '前回台帳の掲載ID',
-      ],
+      掲載列: ['今回ID', '原表位置', '代表版参照', '代表地域', '前回台帳の掲載ID（空欄は掲載なし）'],
       掲載根拠: blocks(global),
-      廃止日列: [
-        '今回ID',
-        '版',
-        '日付',
-        '原表位置',
-        '原表Model',
-        '原表Version',
-        '原表Retirement date',
-        '前回台帳ID',
-        '前回版',
-        '前回廃止日',
-      ],
+      廃止日列: ['今回ID', '版参照', '比較区分', '取得日との関係', '原表位置'],
       廃止日根拠: blocks(dates),
     }),
     publication: { feed: { id: 'catalog', asOf: data.asOf, data: merged }, summary },
@@ -388,28 +298,49 @@ export async function preparePreset(
   const jobs = state.assignments.filter((j) =>
     eligible ? !j.presetId && eligible.has(j.id) : j.approved && !j.supersededBy,
   )
-  const amounts = new Map(((await costs?.()) ?? []).map((c) => [c.key, c]))
+  const facts = meetingFacts(jobs, (await costs?.()) ?? [])
+  // Compare role labels before any model call. Masked names neither prove
+  // nor disprove overlapping responsibilities.
+  const roleNumbers = new Map<string, number>()
+  if (eligible)
+    for (const j of jobs)
+      for (const { role } of j.steps)
+        if (!roleNumbers.has(role)) roleNumbers.set(role, roleNumbers.size + 1)
+  const now = Date.now()
+  function timing(at?: string) {
+    if (!at) return '記録なし'
+    const time = Date.parse(at)
+    if (!Number.isFinite(time)) return '未確認'
+    return time <= now ? '点検時刻に到達' : '点検時刻の前'
+  }
   // Only operating metrics. Never embed prior agendas or meeting transcripts recursively.
   return {
     text: JSON.stringify({
       出典: 'Vivant業務台帳',
-      取得日時: new Date().toISOString(),
+      計測範囲: meetingScope,
       範囲: eligible
         ? '横断改善が可能な通常業務のみ。定例業務は対象外'
         : '運用中の全業務。定例業務も日次改善の対象',
       対象件数: jobs.length,
-      業務: jobs.map((j) => ({
-        業務名: jobTitle(j),
-        職務: j.steps.map((s) => s.role),
-        実績: j.results.length,
-        失敗: j.failedRuns ?? 0,
-        直近の実績日時: j.results[0]?.at,
-        直近の品質保留: j.lastQualityHold?.at,
-        計測開始からの概算円: amounts.get(j.id)?.yen,
-        未算出件数: amounts.get(j.id)?.unpriced,
-        モデル移行候補: assignmentMigrationNotices(j, state.setup),
-        次の点検: j.nextReviewAt,
-      })),
+      対象区分: !jobs.length
+        ? '対象なし'
+        : eligible && jobs.length < 2
+          ? '業務間比較の対象不足'
+          : '対象あり',
+      ...(eligible && {
+        職務の照合: '職務番号の一致は名称の一致のみ。作業の重複、同一担当、業務統合の根拠は別途確認する。',
+      }),
+      業務: jobs.map((j, i) => {
+        const notices = assignmentMigrationNotices(j, state.setup)
+        return {
+          ...facts[i],
+          職務: j.steps.map((s) => meetingLabel(s.role)),
+          ...(eligible && { 職務番号: j.steps.map((s) => roleNumbers.get(s.role)) }),
+          モデル移行: notices.length ? '廃止予定の候補あり' : '候補の記録なし',
+          モデル移行候補: notices,
+          次の点検: timing(j.nextReviewAt),
+        }
+      }),
       注記: '対象なし・実績なしの場合はその事実を報告。実際の投票・配置替えはこの資料作成では行わない。',
     }),
   }

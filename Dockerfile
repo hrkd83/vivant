@@ -60,8 +60,8 @@ COPY --from=production-deps /app/node_modules/ ./node_modules/
 COPY --from=maf /app/.tools/maf/ ./.tools/maf/
 COPY --from=web /app/dist/ ./dist/
 COPY --from=web /app/server/ ./server/
-# This shared module is also imported by server/organization.ts at runtime.
-COPY --from=web /app/src/overview.ts ./src/
+# The server also imports this overview and its schedule labels at runtime.
+COPY --from=web /app/src/overview.ts /app/src/scheduleInfo.ts ./src/
 COPY package.json ./
 COPY docs/platform.md ./docs/
 COPY agents/runtime.py agents/liaison.py ./agents/
