@@ -2,6 +2,7 @@ import type { Command, Dashboard } from '../server/schema.ts'
 import { appCredentials, readTimeout } from './appRequest.ts'
 
 const names = {
+  refreshSetupRates: '公開単価の取得',
   chat: 'ハヤトの回答',
   design: '業務設計',
   approve: '経営ボードの試行前審議',

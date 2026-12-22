@@ -507,6 +507,9 @@ export type Session = {
   modelGrants?: ModelGrant[]
   catalogAttemptAt?: string
   catalogIssue?: string
+  /** Public meters for display only, until the first reviewed price update. */
+  setupRates?: { asOf: string; data: OfficialRate[] }
+  setupRatesIssue?: string
   /** Display-only category overrides. Omitted entries use the model or connector defaults. */
   connectionTags?: Record<string, string[]>
   /** Server only, most recent successful input per active assignment. */
@@ -611,6 +614,13 @@ export type PresetJob = {
   summary: string
 }
 export type CostTotal = {
+  /** Dashboard-only estimate for usage before the first reviewed price list. */
+  initialEstimate?: { calls: number; yen: number; assumedUncached: number }
+  unsupported?: number
+  awaitingRates?: number
+  documentReadPages?: number
+  documentLayoutPages?: number
+  missingDocumentPages?: number
   webSearchRequests?: number
   webSearchUnpriced?: number
   webSearchYen?: number
@@ -697,6 +707,7 @@ export type Command =
       deployment?: string
     }
   | { action: 'refreshCatalog' }
+  | { action: 'refreshSetupRates' }
   | { action: 'setup'; operation: 'select'; execution: string; board: string }
   | { action: 'setup'; operation: 'start' }
   | {

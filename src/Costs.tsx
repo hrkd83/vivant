@@ -18,6 +18,10 @@ const time = new Intl.DateTimeFormat('ja-JP', {
   timeStyle: 'short',
 })
 const count = (value: number) => value.toLocaleString('ja-JP', { maximumFractionDigits: 2 })
+function yen(value: number) {
+  if (value > 0 && value < 0.000001) return '0.000001円未満'
+  return value.toLocaleString('ja-JP', { maximumFractionDigits: value < 1 ? 6 : 2 }) + '円'
+}
 const tabs = ['業務別', '用途別', 'モデル別', '直近の履歴'] as const
 type Tab = (typeof tabs)[number]
 type Recent = CostSummary['recent'][number]
@@ -27,12 +31,30 @@ type Recent = CostSummary['recent'][number]
 function money(total?: CostTotal) {
   if (!total || (!total.calls && !total.unpriced)) return '記録なし'
   if (total.yen === 0 && total.unpriced) return '算出不可'
-  if (total.yen > 0 && total.yen < 0.000001) return '0.000001円未満'
-  return total.yen.toLocaleString('ja-JP', { maximumFractionDigits: total.yen < 1 ? 6 : 2 }) + '円'
+  return yen(total.yen)
 }
 
-function Unpriced({ total }: { total?: CostTotal }) {
-  return total?.unpriced ? <span className="cost-unknown">未算出 {count(total.unpriced)}件</span> : null
+function CostStatus({ total, detailed = false }: { total?: CostTotal; detailed?: boolean }) {
+  if (!total) return null
+  const { initialEstimate, unsupported = 0, awaitingRates = 0, missingDocumentPages = 0, unpriced } = total
+  if (!unpriced && !initialEstimate?.calls) return null
+  // Initial estimates are already in the displayed amount. The other
+  // statuses partition the unpriced count.
+  const remaining = unpriced - unsupported - awaitingRates - missingDocumentPages
+  return (
+    <span className="cost-status">
+      {!!initialEstimate?.calls && (
+        <span className="cost-estimate">
+          {detailed && 'うち'}初回単価で推定 {count(initialEstimate.calls)}件
+          {detailed && '（' + yen(initialEstimate.yen) + '）'}
+        </span>
+      )}
+      {awaitingRates > 0 && <span>初回単価待ち {count(awaitingRates)}件</span>}
+      {missingDocumentPages > 0 && <span>ページ数不明 {count(missingDocumentPages)}件</span>}
+      {unsupported > 0 && <span>単価未対応 {count(unsupported)}件</span>}
+      {remaining > 0 && <span>未算出 {count(remaining)}件</span>}
+    </span>
+  )
 }
 function Usage({ total }: { total: CostTotal }) {
   return (
@@ -53,7 +75,9 @@ function Usage({ total }: { total: CostTotal }) {
         </span>
       )}
       {!!total.seconds && <span>音声 {count(total.seconds)}秒</span>}
-      <Unpriced total={total} />
+      {!!total.documentReadPages && <span>Read {count(total.documentReadPages)}ページ</span>}
+      {!!total.documentLayoutPages && <span>Layout {count(total.documentLayoutPages)}ページ</span>}
+      <CostStatus total={total} detailed />
     </small>
   )
 }
@@ -130,6 +154,7 @@ function CostDetails({
   close: () => void
 }) {
   const [tab, setTab] = useState<Tab>(initial)
+  const estimate = total?.initialEstimate
   const history = costs.recent.filter((r) => !job || r.target === job.id)
   const groups = tab === '業務別' ? costs.byJob : tab === '用途別' ? costs.byPhase : costs.byModel
   return (
@@ -149,7 +174,7 @@ function CostDetails({
           <div>
             <small>今月の推定額</small>
             <strong>{money(costs.month)}</strong>
-            <Unpriced total={costs.month} />
+            <CostStatus total={costs.month} detailed />
           </div>
         )}
         <div>
@@ -160,9 +185,35 @@ function CostDetails({
       </div>
       <p className="cost-note">
         計測開始　{time.format(new Date(costs.since))}（日本時間）
-        <br />
-        公開単価による概算です。テキストは短文単価、通話は記録できた接続時間で計算します。
-        長文の割増、単価や利用量が不明な分、計測前の利用、基盤費用は含みません。
+        {!!estimate?.calls && (
+          <span>
+            対象の単価が初めて台帳に載る前の利用分は、初期設定か初回掲載時の単価が利用時点で有効な場合に限り、
+            推定額に含めています。画面上の参考額で、予算判定には使いません。
+            {estimate.assumedUncached > 0 &&
+              'このうち' +
+                count(estimate.assumedUncached) +
+                '件はキャッシュの記録がなく、入力全体に通常単価を適用しています。'}
+          </span>
+        )}
+        {!!total?.awaitingRates && <span>初回単価待ちの分は、単価を確認できるまで金額に含めません。</span>}
+        {!!(total?.documentReadPages || total?.documentLayoutPages) && (
+          <span>
+            Azure Document Intelligence は、Read と Layout それぞれの解析ページ数から概算します。 Read
+            には月100万ページまでの基本単価を使います。接続確認は集計対象外です。
+          </span>
+        )}
+        {!!total?.missingDocumentPages && (
+          <span>
+            Document Intelligence の旧履歴や解析失敗でページ数を確認できない分は、金額に含めません。
+          </span>
+        )}
+        {!!total?.unsupported && (
+          <span>Azure Language は単価未対応のため、呼び出し件数だけを表示します。</span>
+        )}
+        <span>
+          テキストは短文単価、通話は記録できた接続時間で計算した概算です。
+          長文の割増、単価や利用量が不明な分、計測前の利用、基盤費用は含みません。
+        </span>
       </p>
       {job ? (
         <h3>直近の実行・審議など</h3>
@@ -252,7 +303,7 @@ export function CostOverview({
             累計で最多　{phase.key} {money(phase)}
           </span>
         )}
-        <Unpriced total={compact && !job ? costs.month : total} />
+        <CostStatus total={compact && !job ? costs.month : total} />
         <span className="cost-more">
           {!compact && '内訳'}
           <ChevronRight />
@@ -284,7 +335,7 @@ export function JobCostLabel({ data, job }: { data: Dashboard; job: Assignment }
   const row = data.costs.byJob.find((r) => r.key === job.id)
   return (
     <span className="job-cost-label">
-      累計概算 {money(row)} <Unpriced total={row} />
+      累計概算 {money(row)} <CostStatus total={row} />
     </span>
   )
 }
@@ -301,7 +352,7 @@ export function ResultCost({ data, job, result }: { data: Dashboard; job: Assign
     <small className="result-cost">
       <Coins />
       この実行の概算　{row ? money(row) : '記録なし'}
-      {row && <Unpriced total={row} />}
+      {row && <CostStatus total={row} />}
       {row && <span>呼び出し {count(row.calls)}回</span>}
       {!row && (result.reference ? '（該当する明細がありません）' : '（費用の紐付けなし）')}
     </small>

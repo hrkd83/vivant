@@ -22,6 +22,12 @@ function meter(skuName: string, productName = 'Azure OpenAI GPT6', retailPrice =
 }
 const input = meter('6-luna ShortCo Inp Std Gl')
 const decision = meter('Decision 1.1 Gl', 'Microsoft Decision Models', 6.682)
+const documentRead = {
+  ...meter('S0', 'Azure Document Intelligence', 225),
+  serviceName: 'Foundry Tools',
+  meterName: 'S0 Read Pages',
+  unitOfMeasure: '1K',
+}
 const page = (Items: unknown[], NextPageLink: string | null = null) =>
   Response.json({ Items, NextPageLink, Count: Items.length })
 
@@ -65,6 +71,7 @@ test('公開料金に認証なしで問い合わせ、ページを跨いで最�
       'Azure OpenAI Media',
       'text-embedding-3-',
       'Azure Speech',
+      'Azure Document Intelligence',
       'Microsoft Web IQ',
       'Web Transactions',
     ])
@@ -114,6 +121,47 @@ test('公開料金に認証なしで問い合わせ、ページを跨いで最�
       effective: decision.effectiveStartDate,
     },
   ])
+})
+
+test('Document IntelligenceのReadとPre-builtは千ページ単価を分ける', async (t) => {
+  const prebuilt = {
+    ...documentRead,
+    meterName: 'S0 Pre-built Pages',
+    meterId: crypto.randomUUID(),
+    retailPrice: 1500,
+  }
+  t.mock.method(globalThis, 'fetch', async () => page([documentRead, prebuilt]))
+  assert.deepEqual(
+    await fetchOfficialRates(t.signal),
+    [prebuilt, documentRead].map((row) => ({
+      model: 'azure:document-read',
+      meterId: row.meterId,
+      meter: row.meterName,
+      kind: 'other',
+      unit: '1K',
+      region: 'eastus2',
+      effective: row.effectiveStartDate,
+      yen: row.retailPrice,
+    })),
+  )
+})
+
+test('Document Intelligenceのバッチ・旧製品・別SKU・上位料金帯を除外する', async (t) => {
+  const excluded = [
+    { meterName: 'S0 Batch Read Pages' },
+    { meterName: 'S0 Batch Pre-built Pages' },
+    { productName: 'Azure Form Recognizer' },
+    { serviceName: 'Foundry Models' },
+    { skuName: 'S1' },
+    { armRegionName: 'global' },
+    { unitOfMeasure: '1M' },
+    { tierMinimumUnits: 1000 },
+  ].map((data) => ({ ...documentRead, ...data, meterId: crypto.randomUUID() }))
+  t.mock.method(globalThis, 'fetch', async () => page([decision, ...excluded]))
+  assert.deepEqual(
+    (await fetchOfficialRates(t.signal)).map((r) => r.meterId),
+    [decision.meterId],
+  )
 })
 
 test('Web IQはGlobalのWeb Transactionsを検索千件単位で扱い、Bingや別のSKUと区別する', async (t) => {

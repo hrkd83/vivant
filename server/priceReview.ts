@@ -40,6 +40,7 @@ export function priceImpact({ initial, rows }: PriceReview): string {
 function unitLabel(r: OfficialRate) {
   if (r.model === 'speech:tts') return '1M（100万文字）'
   if (r.model === 'web-iq:search') return '1K（1,000件の検索取引）'
+  if (r.model === 'azure:document-read' && r.unit === '1K') return '1K（1,000ページ）'
   if (r.unit === '1 Hour') return '1 Hour（1時間）'
   if (r.meter.endsWith(' Tokens')) return r.unit === '1M' ? '1M（100万トークン）' : '1K（1,000トークン）'
   return r.unit

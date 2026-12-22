@@ -4,7 +4,14 @@ import { localPaths } from './localPaths.ts'
 import { registerKeyStore } from './pluginBindings.ts'
 import { createPresets } from './presets.ts'
 import { publishedBlog } from './blog.ts'
-import { installDefaults, discoveryDue, initialDiscovery, savePlugin, saveSetup } from './installation.ts'
+import {
+  installDefaults,
+  discoveryDue,
+  initialDiscovery,
+  retrySetupRates,
+  savePlugin,
+  saveSetup,
+} from './installation.ts'
 import { costScope, recordCharges, flushCharges } from './usage.ts'
 import { limits } from './limits.ts'
 import { createServer, type IncomingMessage } from 'node:http'
@@ -206,7 +213,7 @@ async function dashboard(record: LedgerRecord<Session>): Promise<Dashboard> {
     ...record,
     ...(await presets.dashboard(state, portfolioDueAt(state, targets))),
     blog: publishedBlog(state),
-    costs: await db.usage.summary(),
+    costs: await db.usage.summary(state),
     state: {
       ...state,
       portfolioInputs: undefined,
@@ -580,6 +587,7 @@ const app = createServer(async (req, res) => {
           'setup',
           'modelPlugin',
           'refreshCatalog',
+          'refreshSetupRates',
           'setConnectionTags',
           'setValueGroup',
           'schedule',
@@ -616,6 +624,10 @@ const app = createServer(async (req, res) => {
         }
         if (cmd.action === 'refreshCatalog')
           return discover(cmd.requestId, owner ?? new AbortController().signal, cmd.expectedSeq)
+        if (cmd.action === 'refreshSetupRates') {
+          check(confirmed, '公開単価の取得を確認してください。')
+          return retrySetupRates(db, cmd.requestId, cmd.expectedSeq, owner ?? new AbortController().signal)
+        }
         const data = await apply(
           db,
           cmd,
@@ -637,6 +649,7 @@ const app = createServer(async (req, res) => {
       if (
         [
           'refreshCatalog',
+          'refreshSetupRates',
           'chat',
           'design',
           'nameTeam',

@@ -79,8 +79,8 @@ function Catalog({ data, send, busy }: Props) {
       <div className="setup-notice" role="status" data-warning={!!issue}>
         {issue ? <CircleAlert aria-hidden /> : <LoaderCircle className="setup-spin" aria-hidden />}
         <div>
-          <b>{issue ? '台帳を取得できませんでした' : 'Microsoft Learn から取得しています'}</b>
-          <p>{issue || '提供モデルとバージョン別の廃止情報を照合します。取得が終わると次へ進めます。'}</p>
+          <b>{issue ? '台帳を取得できませんでした' : 'モデル台帳と公開単価を取得しています'}</b>
+          <p>{issue || '提供モデルとバージョン別の廃止情報を照合し、費用の概算に使う単価を確認します。'}</p>
           {issue && (
             <button
               className="secondary"
@@ -114,6 +114,37 @@ function Catalog({ data, send, busy }: Props) {
       </div>
       <Source catalog={catalog} />
     </>
+  )
+}
+
+function SetupRates({ data, busy, send }: Props) {
+  const count = data.state.setupRates?.data.length
+  return (
+    <div className="setup-notice" role="status" data-warning={!count}>
+      {count ? <CircleCheck aria-hidden /> : <CircleAlert aria-hidden />}
+      <div>
+        {count ? (
+          <>
+            <b>費用概算用の公開単価を取得しました</b>
+            <p>初回の単価更新が完了するまで、Azure の公開単価 {count} 件を使って利用費を見積もります。</p>
+          </>
+        ) : (
+          <>
+            <b>{data.state.setupRatesIssue || '費用概算用の公開単価が未取得です。'}</b>
+            <p>初期設定は続けられます。単価を取得するまで、企業調査や会話などの費用は未算出になります。</p>
+            <button
+              className="secondary"
+              type="button"
+              disabled={busy}
+              onClick={() => void send({ action: 'refreshSetupRates' }, true)}
+            >
+              <RefreshCw aria-hidden />
+              公開単価を再取得
+            </button>
+          </>
+        )}
+      </div>
+    </div>
   )
 }
 
@@ -571,6 +602,12 @@ export function SetupWizard(props: Props & { error?: string }) {
                 <Catalog {...props} busy={readOnly || busy} />
               </>
             )}
+            {!readOnly &&
+              !!data.officialCatalog?.models.length &&
+              !data.rates?.length &&
+              (current === 0 || current === 4 || !data.state.setupRates?.data.length) && (
+                <SetupRates {...props} />
+              )}
             {current === 1 && <Conversation data={data} configure={configure} />}
             {current === 2 && (
               <>

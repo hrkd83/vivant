@@ -1,5 +1,5 @@
 import { Conflict } from './conflict.ts'
-import { ModelError } from './model.ts'
+import { ModelError, piiRejection } from './model.ts'
 
 export type VoiceAdviceTiming = { startedAt: number; turn?: unknown }
 export type AdviceIssue = 'request' | 'model' | 'connection' | 'runtime' | 'response'
@@ -16,6 +16,7 @@ function category(error: unknown) {
   if (error instanceof Error && error.name === 'AbortError') return
   if (error === undefined) return 'unavailable'
   if (error instanceof ModelError) {
+    if (error.issue === piiRejection) return 'model-http-422'
     const http = /^モデルの接続先が HTTP ([45]\d{2}) を返しました。$/.exec(error.issue)
     if (http) return 'model-http-' + http[1]
     if (error.issue === 'モデルの応答が時間切れになりました。') return 'model-timeout'

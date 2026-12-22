@@ -5,6 +5,7 @@ import { openLedger } from './ledger.ts'
 import { currentRates, pricedAt, publishRates } from './modelRegistry.ts'
 import type { OfficialRate, Session } from './schema.ts'
 import {
+  captureDocument,
   captureDuration,
   captureSpeech,
   captureUsage,
@@ -19,7 +20,8 @@ const decision = 'microsoft-decision-1.1'
 const embedding = 'text-embedding-3-small'
 const image = 'gpt-image-2.5-flare'
 const live = 'gpt-live-1'
-const withoutSearch = { webSearchRequests: 0, webSearchUnpriced: 0, webSearchYen: 0 }
+const withoutPages = { documentReadPages: 0, documentLayoutPages: 0, missingDocumentPages: 0 }
+const withoutSearch = { ...withoutPages, webSearchRequests: 0, webSearchUnpriced: 0, webSearchYen: 0 }
 
 // Deliberately simple unit prices. These tests do not depend on a live price feed or a currency quote.
 function rate(
@@ -269,6 +271,7 @@ test('Web検索をモデル応答に紐付け、単価・件数が不明でも�
   run(2, 'unknown-model') // Keep the 3 yen search cost.
   const result = await usage.summary()
   assert.deepEqual(result.total, {
+    ...withoutPages,
     calls: 4,
     unpriced: 3,
     inputTokens: 4000,
@@ -314,4 +317,181 @@ test('単価を更新しても過去の原価を再計算せず、以前の未�
     old.recent[0],
   )
   assert.equal(result.recent.find((r) => r.reference === 'after')?.yen, 9)
+})
+
+test('初回単価を待つ間も利用量を保存し、画面だけにキャッシュ・通話・未対応サービスの内訳を反映する', async (t) => {
+  const usage = await setup(t)
+  publishRates([], '')
+  const state: Session = { assignments: [], chat: [] }
+  costScope({ target: 'job', phase: '業務実行', reference: 'first' }, () => {
+    captureUsage(luna, {
+      input_tokens: 1000,
+      output_tokens: 500,
+      input_tokens_details: { cached_tokens: 200, cache_write_tokens: 100 },
+    })
+    captureUsage('azure:language', undefined)
+  })
+  await captureDuration(live, 12.5, 'job', 'phone')
+  const raw = await usage.summary()
+  const waiting = await usage.summary(state)
+  assert.equal(waiting.total.awaitingRates, 2)
+  assert.equal(waiting.total.unsupported, 1)
+  assert.equal(waiting.total.unpriced, 3)
+  state.setupRates = { asOf: new Date().toISOString(), data: rates }
+  const view = await usage.summary(state)
+  for (const group of [view.total, view.month, view.byJob[0]]) {
+    assert.equal(group.unpriced, 1)
+    assert.equal(group.unsupported, 1)
+    assert.equal(group.yen, 14.92)
+    assert.deepEqual(group.initialEstimate, { calls: 2, yen: 14.92, assumedUncached: 0 })
+  }
+  for (const group of [
+    view.byPhase.find((g) => g.key === '業務実行'),
+    view.byReference?.[0],
+    view.recent.find((g) => g.reference === 'first'),
+  ]) {
+    assert.equal(group?.initialEstimate?.yen, 2.42)
+    assert.equal(group?.unpriced, 1)
+  }
+  assert.equal(view.byModel.find((g) => g.key === live)?.yen, 12.5)
+  assert.deepEqual(await usage.summary(), raw)
+  assert.equal((await usage.forReference('first')).unpriced, 2)
+  assert.equal((await usage.forJob('job'))?.yen, 0)
+})
+
+test('初回の合格単価だけで過去の利用を推定し、後日の価格や利用量の欠落を混ぜない', async (t) => {
+  const usage = await setup(t)
+  const at = '2025-04-02T10:00:00Z'
+  const write = (event: string, override: Partial<Parameters<typeof usage.write>[0]> = {}) =>
+    usage.write({
+      target: 'job',
+      phase: '業務実行',
+      reference: event,
+      event,
+      model: luna,
+      at,
+      input: 1000,
+      output: 1000,
+      characters: 0,
+      seconds: 0,
+      rateDate: '',
+      ...override,
+    })
+  await write('legacy')
+  await write('no-output', { output: 0 })
+  await write('no-usage', { input: 0 })
+  await write('too-early', { at: '2022-10-10T00:00:00Z' })
+  await write('after-first', { at: '2025-04-04T10:00:00Z' })
+  await write('missing-rate', { rateDate: '2025-04-02' })
+  await write('unknown-search', { webRequests: null })
+  await write('already-priced', { yen: 3, rateDate: '2025-04-02' })
+  await write('unsupported', { model: 'azure:language', rateDate: '2025-04-02' })
+  const first = {
+    at: '2025-04-03T00:00:00Z',
+    quality: [{ status: 'pass' }, { status: 'pass' }],
+    priceReview: { initial: true, asOf: at, rows: rates.map((current) => ({ current })) },
+  }
+  const state = { assignments: [{ presetId: 'prices', results: [first] }] } as unknown as Session
+  publishRates([rate(luna, 'input', 9999), rate(luna, 'output', 9999)], '2025-04-04')
+  const view = await usage.summary(state)
+  assert.equal(view.total.calls, 9)
+  assert.deepEqual(view.total.initialEstimate, { calls: 1, yen: 4, assumedUncached: 1 })
+  assert.equal(view.total.yen, 7)
+  assert.equal(view.total.unpriced, 7)
+  assert.equal(view.total.unsupported, 1)
+  assert.equal(view.total.webSearchUnpriced, 1)
+  assert.equal((await usage.summary()).total.yen, 3)
+  first.quality[0].status = 'revise'
+  assert.equal((await usage.summary(state)).total.initialEstimate, undefined)
+})
+
+test('初期設定中も欠落した出力や壊れたキャッシュ内訳を通常入力と見なさない', async (t) => {
+  const usage = await setup(t)
+  publishRates([], '')
+  captureUsage(luna, { input_tokens: 1000 })
+  captureUsage(luna, {
+    input_tokens: 1000,
+    output_tokens: 20,
+    input_tokens_details: { cached_tokens: 1100 },
+  })
+  captureUsage(luna, { input_tokens: 1000, output_tokens: 0 })
+  const view = await usage.summary({
+    assignments: [],
+    chat: [],
+    setupRates: { asOf: new Date().toISOString(), data: rates },
+  })
+  assert.equal(view.total.unpriced, 2)
+  assert.deepEqual(view.total.initialEstimate, { calls: 1, yen: 1, assumedUncached: 0 })
+})
+
+const documentId = 'azure:document-read'
+const readRate = rate(documentId, 'other', 250, 'S0 Read Pages', '1K')
+const layoutRate = rate(documentId, 'other', 1500, 'S0 Pre-built Pages', '1K')
+
+test('文書解析は実際のページ数をReadとLayoutの各単価で計算し、不明なページは推測しない', async (t) => {
+  const usage = await setup(t)
+  const state: Session = { assignments: [], chat: [] }
+  publishRates([layoutRate, readRate], '2025-03-01')
+  costScope({ target: 'platform', phase: '企業情報', reference: 'analysis' }, () => {
+    captureDocument('read', 3)
+    captureDocument('layout', 2)
+    captureDocument('read')
+    captureUsage(documentId, undefined) // Existing installation without a page count.
+  })
+  const view = await usage.summary(state)
+  for (const group of [
+    view.total,
+    view.month,
+    view.byPhase[0],
+    view.byModel[0],
+    view.byJob[0],
+    view.recent[0],
+  ]) {
+    assert.equal(group.calls, 4)
+    assert.equal(group.documentReadPages, 3)
+    assert.equal(group.documentLayoutPages, 2)
+    assert.equal(group.yen, 3.75)
+    assert.equal(group.missingDocumentPages, 2)
+    assert.equal(group.unpriced, 2)
+    assert.equal(group.unsupported, undefined)
+    assert.equal(group.awaitingRates, undefined)
+  }
+  publishRates([layoutRate, { ...readRate, effective: '2999-01-01' }], '2025-03-02')
+  await captureDocument('read', 1)
+  assert.equal((await usage.summary()).total.unpriced, 3)
+})
+
+test('初回の文書単価を取得する前の利用は画面だけで推定し、既存の単価台帳には依存しない', async (t) => {
+  const usage = await setup(t)
+  publishRates([], '')
+  await captureDocument('read', 2)
+  await captureDocument('layout')
+  const state: Session = { assignments: [], chat: [] }
+  const waiting = await usage.summary(state)
+  assert.equal(waiting.total.awaitingRates, 1)
+  assert.equal(waiting.total.missingDocumentPages, 1)
+  state.setupRates = { asOf: new Date().toISOString(), data: [layoutRate, readRate] }
+  assert.equal((await usage.summary(state)).total.initialEstimate?.yen, 0.5)
+  publishRates(rates, '2025-04-01')
+  await captureDocument('layout', 3)
+  const review = (data: OfficialRate[], initial: boolean) => ({
+    at: new Date(Date.now() + 5000).toISOString(),
+    quality: [{ status: 'pass' }, { status: 'pass' }],
+    priceReview: { initial, rows: data.map((current) => ({ current })) },
+  })
+  const reviewed = await usage.summary({
+    assignments: [
+      {
+        presetId: 'prices',
+        results: [
+          review([{ ...readRate, yen: 5000 }, layoutRate], false),
+          review([readRate, layoutRate], false),
+          review(rates, true),
+        ],
+      },
+    ],
+  } as unknown as Session)
+  assert.deepEqual(reviewed.total.initialEstimate, { calls: 2, yen: 5, assumedUncached: 0 })
+  assert.equal(reviewed.total.unpriced, 1)
+  assert.equal((await usage.summary()).total.yen, 0)
 })

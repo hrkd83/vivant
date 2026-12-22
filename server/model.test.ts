@@ -166,6 +166,55 @@ test('依頼元が中断したらすぐ通信を止め、再送しない', async
   assert.equal(request.mock.callCount(), 1)
 })
 
+test('HTTP 422の個人情報保護エラーだけを識別し、応答本文や識別子を表示せず再送しない', async (t) => {
+  const responses = [
+    Response.json(
+      { error: { code: 'PII_MASKING_DOCUMENT_REJECTED', message: '非公開' }, requestId: 'secret' },
+      { status: 422 },
+    ),
+    Response.json({ error: { code: 'secret' } }, { status: 422 }),
+    Response.json(
+      { error: { code: 'PII_MASKING_DOCUMENT_REJECTED' }, text: '非公開'.repeat(2000) },
+      { status: 422 },
+    ),
+    new Response('非公開', { status: 422, headers: { 'content-type': 'application/json' } }),
+  ]
+  const request = t.mock.method(globalThis, 'fetch', async () => responses.shift()!)
+  for (const known of [true, false, false, false]) {
+    await assert.rejects(
+      modelText('responses', 'https://example.invalid', 'm', undefined, 's', 'u'),
+      (e) => {
+        assert.ok(e instanceof ModelError)
+        assert.match(e.issue, /HTTP 422/)
+        assert.equal(e.issue.includes('個人情報保護'), known)
+        assert.doesNotMatch(e.issue + e.message, /非公開|secret|PII_MASKING/)
+        return true
+      },
+    )
+  }
+  assert.equal(request.mock.callCount(), 4)
+})
+
+test('HTTP 422の本文が届かない場合は短い期限で読み取りを止めて状態だけを伝える', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const request = t.mock.method(globalThis, 'fetch', async (_url: string, init: RequestInit) => {
+    const stream = new ReadableStream({
+      start(controller) {
+        init.signal!.addEventListener('abort', () => controller.error(new Error('非公開')))
+      },
+    })
+    return new Response(stream, { status: 422, headers: { 'content-type': 'application/json' } })
+  })
+  const pending = modelText('responses', 'https://example.invalid', 'm', undefined, 's', 'u')
+  await new Promise<void>((done) => setImmediate(done))
+  t.mock.timers.tick(1000)
+  await assert.rejects(
+    pending,
+    (e) => e instanceof ModelError && e.issue === 'モデルの接続先が HTTP 422 を返しました。',
+  )
+  assert.equal(request.mock.callCount(), 1)
+})
+
 test('HTTPエラーは期限を待たずに返し、再送やタイマーを残さない', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const request = t.mock.method(globalThis, 'fetch', async () => {

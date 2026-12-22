@@ -61,8 +61,8 @@ export function publishRates(rows: OfficialRate[], asOf: string) {
   rates = rows
   rateDate = asOf.slice(0, 10)
 }
-export function meterRate(model: string, kind: OfficialRate['kind'], time = Date.now()) {
-  const records = rates.filter(
+export function meterRate(model: string, kind: OfficialRate['kind'], time = Date.now(), source = rates) {
+  const records = source.filter(
     (r) =>
       r.model === model && r.kind === kind && Date.parse(r.effective) <= time && r.perMillion !== undefined,
   )
@@ -167,19 +167,20 @@ export function environmentView(configured: Map<string, string>) {
 }
 // Small isolated probes use the short-context meters from the last official refresh.
 // Unknown rates/usage never count as zero-cost inference.
-export function charge(model: string, raw: unknown): number | undefined {
+export function charge(model: string, raw: unknown, source = rates, at = Date.now()): number | undefined {
   const u = raw as {
     input_tokens: number
     output_tokens: number
     input_tokens_details?: { cached_tokens?: number; cache_write_tokens?: number }
   }
   if (!u || !Number.isSafeInteger(u.input_tokens) || u.input_tokens <= 0) return
-  const input = meterRate(model, 'input')
+  const price = (kind: OfficialRate['kind']) => meterRate(model, kind, at, source)
+  const input = price('input')
   if (input === undefined) return
   if (nativeDecision(model)) return (u.input_tokens * input) / 1e6
-  const output = meterRate(model, 'output'),
-    cr = meterRate(model, 'cacheRead'),
-    cw = meterRate(model, 'cacheWrite')
+  const output = price('output'),
+    cr = price('cacheRead'),
+    cw = price('cacheWrite')
   const read = u.input_tokens_details?.cached_tokens ?? 0,
     write = u.input_tokens_details?.cache_write_tokens ?? 0
   if (

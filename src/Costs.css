@@ -84,10 +84,21 @@
 .result-cost {
   color: #a1e5d9;
 }
-.cost-unknown {
+.cost-status {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  max-width: 100%;
   color: #ffd290;
   font-size: 12px;
   font-weight: 500;
+}
+.cost-estimate {
+  color: #a4d5ff;
+}
+.cost-note > span {
+  display: block;
+  margin-top: 6px;
 }
 .cost-dialog {
   width: min(94vw, 660px);
