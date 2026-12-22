@@ -15,6 +15,7 @@ import { modelKey } from './foundryCatalog.ts'
 import { currentRates, currentCatalog, mergeCatalog } from './modelRegistry.ts'
 import { reviewPrices } from './priceReview.ts'
 import { fetchOfficialRates } from './officialRates.ts'
+import type { MatchOptions, PriceInference } from './priceMatching.ts'
 import { catalogEvidence, fetchOfficialCatalog } from './officialCatalog.ts'
 import { meetingFacts, meetingLabel, meetingScope } from './meetingReport.ts'
 import { japanDate, nextBusinessDay } from './businessDay.ts'
@@ -60,8 +61,10 @@ export function feedDueAt(job: Assignment) {
     : (job.board ?? job.presetApproval)!.at
 }
 
-function prices(rows: OfficialRate[], asOf: string): Prepared {
+function prices(rows: OfficialRate[], asOf: string, matching: PriceReview['matching']): Prepared {
   const { priceReview, text, summary } = reviewPrices(rows, currentRates(), asOf)
+  if (matching && (matching.accepted || matching.reused || matching.pending.length))
+    priceReview.matching = matching
   return {
     text,
     priceReview,
@@ -252,14 +255,22 @@ function catalog(data: OfficialCatalog): Prepared {
   }
 }
 
+export function presetSources(catalog = currentCatalog()) {
+  return {
+    prices: (signal: AbortSignal, options?: MatchOptions) => fetchOfficialRates(signal, catalog, options),
+    catalog: fetchOfficialCatalog,
+  }
+}
+
 export async function preparePreset(
   state: Session,
   job: Assignment,
   signal: AbortSignal,
-  sources = { prices: fetchOfficialRates, catalog: fetchOfficialCatalog },
+  sources = presetSources(),
   costs?: () => Promise<CostGroup[]>,
   writer?: Pick<Parameters<typeof writeBoardDraft>[0], 'resolve' | 'update'> & {
     presetChoice?: ExecutionChoice
+    priceMatch?: PriceInference
   },
 ): Promise<Prepared> {
   signal.throwIfAborted()
@@ -281,12 +292,20 @@ export async function preparePreset(
     signal.throwIfAborted()
     return { text, author: { day, role, name, agent } }
   }
-  if (id === 'prices' || id === 'catalog') {
+  if (id === 'prices') {
+    const report = { accepted: 0, reused: 0, pending: [] }
+    const rows = await sources.prices(AbortSignal.any([signal, AbortSignal.timeout(120000)]), {
+      prior: currentRates(),
+      infer: writer?.priceMatch,
+      report,
+      owner: signal,
+    })
+    signal.throwIfAborted()
+    return prices(rows, new Date().toISOString(), report)
+  }
+  if (id === 'catalog') {
     const fetchSignal = AbortSignal.any([signal, AbortSignal.timeout(120000)])
-    const result =
-      id === 'prices'
-        ? prices(await sources.prices(fetchSignal), new Date().toISOString())
-        : catalog(await sources.catalog(fetchSignal))
+    const result = catalog(await sources.catalog(fetchSignal))
     fetchSignal.throwIfAborted()
     return result
   }

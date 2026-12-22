@@ -492,6 +492,9 @@ function ConnectionTable({
 export function Connections(props: Props & { section?: string; error?: string }) {
   const { data } = props
   const { registered, candidates, services, index } = registeredModels(data)
+  const unpriced = [...registered, ...services].filter(
+    (row) => row.facts?.plugin && !row.facts.rates.length && row.facts.service?.state !== 'retired',
+  )
   const [selected, select] = useState<string>()
   const plugin = data.modelPlugins?.find((p) => p.id === selected)
   const configure = (model: ModelPlugin) => select(model.id)
@@ -553,6 +556,12 @@ export function Connections(props: Props & { section?: string; error?: string })
             ))}
           </div>
         </div>
+        {index.priceUpdate?.status === 'done' && unpriced.length > 0 && (
+          <details className="note">
+            <summary>公開単価を照合できなかった登録モデル・Azure AI サービス　{unpriced.length}件</summary>
+            <p>{unpriced.map((row) => row.name).join('、')}</p>
+          </details>
+        )}
         {!!count && (
           <>
             <TagFilter label="登録済みのカテゴリ" groups={groups} active={active} select={setFilter} />

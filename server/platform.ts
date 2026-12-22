@@ -59,6 +59,7 @@ import { askLiaison } from './consultation.ts'
 import { textKnowledge } from './knowledge.ts'
 import {
   complete,
+  completeExecution,
   sourceEndpoints as endpoints,
   matchesOperation,
   matchesWebSource,
@@ -1641,6 +1642,10 @@ async function applyCommand(
       const sequence = await db.directory.steps(job!)
       // Pin the operator's choice without adding a synthetic plan to the signed job.
       const presetChoice = presetExecutionChoice(job)
+      // Only approved runs can consult the execution model. Setup and
+      // isolated trials must not trigger an additional inference request.
+      const priceChoice =
+        job?.presetId === 'prices' ? (job.executionPlan?.steps[0] ?? presetChoice) : undefined
       const packet = job?.presetId
         ? await preparePreset(
             current.state,
@@ -1650,6 +1655,11 @@ async function applyCommand(
             async () => (await db.usage.summary()).byJob,
             {
               presetChoice,
+              priceMatch:
+                priceChoice && !priceChoice.decision
+                  ? (system, input, schema, owner) =>
+                      completeExecution(priceChoice, system, input, { schema, signal: owner })
+                  : undefined,
               resolve: headquarters,
               update: (views, turn) => track(-1)(views.at(-1)!, views, turn),
             },

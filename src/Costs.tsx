@@ -36,11 +36,18 @@ function money(total?: CostTotal) {
 
 function CostStatus({ total, detailed = false }: { total?: CostTotal; detailed?: boolean }) {
   if (!total) return null
-  const { initialEstimate, unsupported = 0, awaitingRates = 0, missingDocumentPages = 0, unpriced } = total
+  const {
+    initialEstimate,
+    unsupported = 0,
+    awaitingRates = 0,
+    missingDocumentPages = 0,
+    missingLanguageRecords = 0,
+    unpriced,
+  } = total
   if (!unpriced && !initialEstimate?.calls) return null
   // Initial estimates are already in the displayed amount. The other
   // statuses partition the unpriced count.
-  const remaining = unpriced - unsupported - awaitingRates - missingDocumentPages
+  const remaining = unpriced - unsupported - awaitingRates - missingDocumentPages - missingLanguageRecords
   return (
     <span className="cost-status">
       {!!initialEstimate?.calls && (
@@ -51,6 +58,7 @@ function CostStatus({ total, detailed = false }: { total?: CostTotal; detailed?:
       )}
       {awaitingRates > 0 && <span>初回単価待ち {count(awaitingRates)}件</span>}
       {missingDocumentPages > 0 && <span>ページ数不明 {count(missingDocumentPages)}件</span>}
+      {missingLanguageRecords > 0 && <span>レコード数不明 {count(missingLanguageRecords)}件</span>}
       {unsupported > 0 && <span>単価未対応 {count(unsupported)}件</span>}
       {remaining > 0 && <span>未算出 {count(remaining)}件</span>}
     </span>
@@ -77,6 +85,7 @@ function Usage({ total }: { total: CostTotal }) {
       {!!total.seconds && <span>音声 {count(total.seconds)}秒</span>}
       {!!total.documentReadPages && <span>Read {count(total.documentReadPages)}ページ</span>}
       {!!total.documentLayoutPages && <span>Layout {count(total.documentLayoutPages)}ページ</span>}
+      {!!total.languageRecords && <span>Azure Language {count(total.languageRecords)}レコード</span>}
       <CostStatus total={total} detailed />
     </small>
   )
@@ -207,8 +216,14 @@ function CostDetails({
             Document Intelligence の旧履歴や解析失敗でページ数を確認できない分は、金額に含めません。
           </span>
         )}
-        {!!total?.unsupported && (
-          <span>Azure Language は単価未対応のため、呼び出し件数だけを表示します。</span>
+        {!!total?.languageRecords && (
+          <span>
+            Azure Language の重要語抽出は、解析できた文書ごとに1,000文字までを1レコードとして切り上げ、
+            月50万レコードまでの単価で概算します。
+          </span>
+        )}
+        {!!total?.missingLanguageRecords && (
+          <span>Azure Language の旧履歴や応答不明でレコード数を確認できない分は、金額に含めません。</span>
         )}
         <span>
           テキストは短文単価、通話は記録できた接続時間で計算した概算です。

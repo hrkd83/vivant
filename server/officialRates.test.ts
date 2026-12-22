@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { fetchOfficialRates } from './officialRates.ts'
+import { serviceMeter } from './serviceRates.ts'
+import { reviewPrices } from './priceReview.ts'
 import type { OfficialRate } from './schema.ts'
 
 function meter(skuName: string, productName = 'Azure OpenAI GPT6', retailPrice = 15.9095) {
@@ -47,6 +49,17 @@ test('世代追加時も公開SKUとメーターが一致する版の単価だ�
   )
 })
 
+test('同じ課金IDの表記変更だけを許し、版や課金区分の変更は反映しない', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => page([input]))
+  const rates = await fetchOfficialRates(t.signal)
+  const check = (name: string) =>
+    reviewPrices([{ ...rates[0], meter: name }], rates, new Date().toISOString())
+  assert.equal(check('GPT 6 Luna ShCo Inp Std Gl 1M Tokens').priceReview.rows[0].change, 'unchanged')
+  assert.throws(() => check('6-luna LongCo Inp Std Gl 1M Tokens'), /矛盾/)
+  assert.throws(() => check('6.1-luna ShortCo Inp Std Gl 1M Tokens'), /矛盾/)
+  assert.throws(() => check('6-luna ShortCo Inp Flex Gl 1M Tokens'), /矛盾/)
+})
+
 test('公開料金に認証なしで問い合わせ、ページを跨いで最新の適用済みJPY従量料金を採用する', async (t) => {
   const calls: string[] = []
   t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
@@ -64,16 +77,21 @@ test('公開料金に認証なしで問い合わせ、ページを跨いで最�
       'eastus2',
       'global',
       'Consumption',
-      'Azure OpenAI GPT6',
-      'Std Gl',
-      'std Gl',
+      'Azure OpenAI GPT',
       'Microsoft Decision Models',
       'Azure OpenAI Media',
-      'text-embedding-3-',
+      'Azure OpenAI',
       'Azure Speech',
       'Azure Document Intelligence',
       'Microsoft Web IQ',
-      'Web Transactions',
+      'Azure Translator',
+      'Azure Language',
+      'Azure Content Understanding',
+      'Azure Vision',
+      'Azure AI Search',
+      'Content Safety',
+      'Azure Custom Vision',
+      'Immersive Reader',
     ])
       assert.ok(filter.includes(name))
     if (calls.length === 1) {
@@ -123,7 +141,145 @@ test('公開料金に認証なしで問い合わせ、ページを跨いで最�
   ])
 })
 
-test('Document IntelligenceのReadとPre-builtは千ページ単価を分ける', async (t) => {
+test('台帳に掲載された新しい標準モデルは販売名の区切りや大文字が違っても版を保つ', async (t) => {
+  const next = meter('GPT 6.7-Astra ShCo Inp Std Gl')
+  const live = {
+    ...meter('GPT Live-2.5 Gl', 'Azure OpenAI Media'),
+    meterName: 'GPT Live-2.5 Gl Unit',
+    unitOfMeasure: '1 Hour',
+  }
+  t.mock.method(globalThis, 'fetch', async () =>
+    page([
+      next,
+      live,
+      meter('6.7-astra ShCo Opt Flex Gl'),
+      meter('6.8-astra ShCo Inp Std Gl'),
+      meter('6.9-astra ShCo Inp Std Gl'),
+      meter('6.70-astra ShCo Inp Std Gl'),
+    ]),
+  )
+  const entry = {
+    id: 'gpt-6.7-astra',
+    provider: 'OpenAI',
+    purpose: '',
+    regions: ['eastus2'],
+    globalStandard: true,
+  }
+  const rates = await fetchOfficialRates(t.signal, {
+    models: [
+      entry,
+      { ...entry, id: 'gpt-6.8-astra', globalStandard: false },
+      { ...entry, id: 'gpt-6.9-astra', provider: 'Other' },
+    ],
+  })
+  assert.deepEqual(
+    rates.map((r) => [r.model, r.kind]),
+    [
+      ['gpt-6.7-astra', 'input'],
+      ['gpt-live-2.5', 'other'],
+    ],
+  )
+})
+
+test('Azureサービスの製品・地域・課金単位を照合して明細と表示に同じ次元を使う', async (t) => {
+  const cases = [
+    ['Azure Language', 'Standard', 'Standard Text Records', '1K', 'azure:language', '1,000レコード'],
+    [
+      'Content Safety',
+      'Standard',
+      'Standard Text Records',
+      '1K',
+      'azure:catalog:content-safety',
+      '1,000レコード',
+    ],
+    ['Content Safety', 'Standard', 'Standard Images', '1K', 'azure:catalog:content-safety', '1,000画像'],
+    [
+      'Azure Translator',
+      'S1 Standard',
+      'S1 Standard Characters',
+      '1M',
+      'azure:catalog:translator',
+      '100万文字',
+    ],
+    [
+      'Azure Vision',
+      'Image Analysis Group 2',
+      'Image Analysis Group 2 Transactions',
+      '1K',
+      'azure:catalog:vision',
+      '1,000件',
+    ],
+    [
+      'Azure Content Understanding',
+      'Doc Content Extraction Basic',
+      'Doc Content Extraction Basic Pages',
+      '1K',
+      'azure:catalog:content-understanding',
+      '1,000ページ',
+    ],
+    [
+      'Azure AI Search',
+      'Agentic Retrieval Low Reasoning',
+      'Agentic Retrieval Low Reasoning Tokens',
+      '1K',
+      'azure:catalog:foundry-iq',
+      '1,000トークン',
+    ],
+    ['Azure AI Search', 'Basic', 'Basic Unit', '1 Hour', 'azure:catalog:foundry-iq', '1検索ユニット・時間'],
+    ['Azure Custom Vision', 'S0', 'S0 Image Storage', '1K', 'azure:catalog:custom-vision', '1,000画像・月'],
+    [
+      'Immersive Reader',
+      'Commercial',
+      'Commercial Characters',
+      '1M',
+      'azure:catalog:immersive-reader',
+      '100万文字',
+    ],
+  ]
+  const rows = cases.map(([product, sku, meterName, unitOfMeasure]) => ({
+    ...meter(sku, product),
+    meterName,
+    unitOfMeasure,
+    serviceName: product === 'Azure AI Search' ? 'Azure Cognitive Search' : 'Foundry Tools',
+    armRegionName: ['Azure Translator', 'Immersive Reader'].includes(product) ? 'Global' : 'eastus2',
+    tierMinimumUnits: product === 'Immersive Reader' ? 3 : 0,
+  }))
+  const invalid = rows.flatMap((row) =>
+    [
+      { tierMinimumUnits: 1 },
+      { skuName: 'Free' },
+      { armRegionName: row.armRegionName === 'Global' ? 'eastus2' : 'Global' },
+      { serviceName: 'Other' },
+      { unitOfMeasure: '1' },
+      { meterName: row.meterName + ' - Free' },
+    ].map((overrides) => ({ ...row, ...overrides, meterId: crypto.randomUUID() })),
+  )
+  const reader = rows.at(-1)!
+  t.mock.method(globalThis, 'fetch', async () =>
+    page([
+      ...rows,
+      ...invalid,
+      { ...reader, tierMinimumUnits: 0, retailPrice: 0 },
+      { ...reader, tierMinimumUnits: 0, retailPrice: 1, meterId: crypto.randomUUID() },
+    ]),
+  )
+  const rates = await fetchOfficialRates(t.signal)
+  assert.equal(rates.length, rows.length)
+  const review = reviewPrices(rates, [], new Date().toISOString()).priceReview
+  rows.forEach((row, i) => {
+    const match = review.rows.find((r) => r.current.meterId === row.meterId)!
+    assert.equal(match.current.model, cases[i][4])
+    assert.equal(
+      match.current.perMillion,
+      row.meterName.endsWith(' Tokens') ? row.retailPrice * 1000 : undefined,
+    )
+    assert.equal(match.unitLabel, row.unitOfMeasure + '（' + cases[i][5] + '）')
+    assert.equal(serviceMeter(match.current)?.quantity, cases[i][5])
+  })
+  assert.match(serviceMeter(rates.find((r) => r.meterId === reader.meterId)!)!.label, /300万文字超過分/)
+})
+
+test('Document IntelligenceのReadは別料金、LayoutとInvoiceは同じ千ページ単価を表示する', async (t) => {
   const prebuilt = {
     ...documentRead,
     meterName: 'S0 Pre-built Pages',
@@ -131,8 +287,10 @@ test('Document IntelligenceのReadとPre-builtは千ページ単価を分ける'
     retailPrice: 1500,
   }
   t.mock.method(globalThis, 'fetch', async () => page([documentRead, prebuilt]))
+  const rates = await fetchOfficialRates(t.signal)
+  assert.match(serviceMeter(rates[0])!.label, /Layout.*Invoice/)
   assert.deepEqual(
-    await fetchOfficialRates(t.signal),
+    rates,
     [prebuilt, documentRead].map((row) => ({
       model: 'azure:document-read',
       meterId: row.meterId,

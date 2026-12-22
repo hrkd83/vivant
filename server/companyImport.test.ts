@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { recordCharges } from './usage.ts'
 import { analyzedPages } from './documentCharge.ts'
+import { languageRecords } from './languageCharge.ts'
 import test, { type TestContext } from 'node:test'
 import { excerpts } from './companyImport.ts'
 import { languageReader, documentReader } from './companyServices.ts'
@@ -164,6 +165,64 @@ test('Languageは承認済みの接続で、抜粋にある語だけを利用す
   })
   assert.deepEqual(await languageReader()(Array(8).fill('再生技術'.repeat(810)), t.signal), ['再生技術'])
 })
+
+test('重要語は送信した抜粋のうち解析できた文書ごとに1,000文字で切り上げ、失敗分を含めない', async (t) => {
+  configure(t)
+  const measurements: unknown[] = []
+  recordCharges(async ({ model, languageRecords, characters }) => {
+    measurements.push([model, languageRecords, characters])
+  })
+  t.after(() => recordCharges())
+  const responses = [
+    Response.json({
+      kind: 'KeyPhraseExtractionResults',
+      results: {
+        documents: [
+          { id: '4', keyPhrases: ['企業'] },
+          { id: '2', keyPhrases: [] },
+          { id: '0', keyPhrases: [] },
+          { id: '1', keyPhrases: [] },
+        ],
+        errors: [{ id: '3', error: { code: 'InvalidDocument' } }],
+      },
+    }),
+    Response.json({
+      results: { documents: [], errors: [{ id: '0', error: { code: 'InvalidDocument' } }] },
+    }),
+    new Response('invalid', { headers: { 'content-type': 'application/json' } }),
+    new Response(null, { status: 400 }),
+  ]
+  t.mock.method(globalThis, 'fetch', async () => responses.shift())
+  const read = languageReader()
+  const samples = ['一', 'あ'.repeat(1001), '🍎'.repeat(1000), '失敗', '企業'.repeat(2500), '送らない']
+  assert.deepEqual(await read(samples, t.signal), ['企業'])
+  for (let i = 0; i < 3; i++) await assert.rejects(read(['例'], t.signal))
+  assert.deepEqual(measurements, [
+    ['azure:language', 7, 0],
+    ['azure:language', undefined, 0],
+    ['azure:language', undefined, 0],
+  ])
+})
+
+test('重要語の応答で文書IDの重複や欠落、形式の異常があればレコード数を推測しない', () => {
+  const docs = [
+    { id: '0', text: '企業理念' },
+    { id: '1', text: '会社概要' },
+  ]
+  const a = { id: '0', keyPhrases: [] }
+  const b = { id: '1', keyPhrases: [] }
+  assert.equal(languageRecords(docs, { results: { documents: [a, b] } }), 2)
+  for (const results of [
+    { documents: [a] },
+    { documents: [a, a] },
+    { documents: [a, { ...b, id: '2' }] },
+    { documents: [a, { ...b, keyPhrases: [1] }] },
+    { documents: [a, { ...b, error: {} }] },
+    { documents: [a], errors: [{ id: '0', error: {} }] },
+  ])
+    assert.equal(languageRecords(docs, { results }), undefined)
+})
+
 test('PDFの構文エラーはOCRに転送せず空の文字層だけを任意送信する', async (t) => {
   const read = t.mock.fn(async () => '代表メッセージ')
   await assert.rejects(extractSource({ name: 'test.pdf', bytes: Buffer.from('bad') }, t.signal, read))

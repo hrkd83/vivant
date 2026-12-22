@@ -2,11 +2,13 @@ import assert from 'node:assert/strict'
 import { setImmediate } from 'node:timers/promises'
 import test, { type TestContext } from 'node:test'
 import { openLedger } from './ledger.ts'
+import { languageCharge } from './languageCharge.ts'
 import { currentRates, pricedAt, publishRates } from './modelRegistry.ts'
 import type { OfficialRate, Session } from './schema.ts'
 import {
   captureDocument,
   captureDuration,
+  captureLanguage,
   captureSpeech,
   captureUsage,
   commandPhase,
@@ -20,8 +22,14 @@ const decision = 'microsoft-decision-1.1'
 const embedding = 'text-embedding-3-small'
 const image = 'gpt-image-2.5-flare'
 const live = 'gpt-live-1'
-const withoutPages = { documentReadPages: 0, documentLayoutPages: 0, missingDocumentPages: 0 }
-const withoutSearch = { ...withoutPages, webSearchRequests: 0, webSearchUnpriced: 0, webSearchYen: 0 }
+const withoutAnalysis = {
+  documentReadPages: 0,
+  documentLayoutPages: 0,
+  missingDocumentPages: 0,
+  languageRecords: 0,
+  missingLanguageRecords: 0,
+}
+const withoutSearch = { ...withoutAnalysis, webSearchRequests: 0, webSearchUnpriced: 0, webSearchYen: 0 }
 
 // Deliberately simple unit prices. These tests do not depend on a live price feed or a currency quote.
 function rate(
@@ -271,7 +279,7 @@ test('Web検索をモデル応答に紐付け、単価・件数が不明でも�
   run(2, 'unknown-model') // Keep the 3 yen search cost.
   const result = await usage.summary()
   assert.deepEqual(result.total, {
-    ...withoutPages,
+    ...withoutAnalysis,
     calls: 4,
     unpriced: 3,
     inputTokens: 4000,
@@ -319,7 +327,7 @@ test('単価を更新しても過去の原価を再計算せず、以前の未�
   assert.equal(result.recent.find((r) => r.reference === 'after')?.yen, 9)
 })
 
-test('初回単価を待つ間も利用量を保存し、画面だけにキャッシュ・通話・未対応サービスの内訳を反映する', async (t) => {
+test('初回単価を待つ間も利用量を保存し、画面だけにキャッシュ・通話の概算を反映して旧履歴は区別する', async (t) => {
   const usage = await setup(t)
   publishRates([], '')
   const state: Session = { assignments: [], chat: [] }
@@ -335,13 +343,13 @@ test('初回単価を待つ間も利用量を保存し、画面だけにキャ�
   const raw = await usage.summary()
   const waiting = await usage.summary(state)
   assert.equal(waiting.total.awaitingRates, 2)
-  assert.equal(waiting.total.unsupported, 1)
+  assert.equal(waiting.total.missingLanguageRecords, 1)
   assert.equal(waiting.total.unpriced, 3)
   state.setupRates = { asOf: new Date().toISOString(), data: rates }
   const view = await usage.summary(state)
   for (const group of [view.total, view.month, view.byJob[0]]) {
     assert.equal(group.unpriced, 1)
-    assert.equal(group.unsupported, 1)
+    assert.equal(group.missingLanguageRecords, 1)
     assert.equal(group.yen, 14.92)
     assert.deepEqual(group.initialEstimate, { calls: 2, yen: 14.92, assumedUncached: 0 })
   }
@@ -385,7 +393,7 @@ test('初回の合格単価だけで過去の利用を推定し、後日の価�
   await write('missing-rate', { rateDate: '2025-04-02' })
   await write('unknown-search', { webRequests: null })
   await write('already-priced', { yen: 3, rateDate: '2025-04-02' })
-  await write('unsupported', { model: 'azure:language', rateDate: '2025-04-02' })
+  await write('legacy-language', { model: 'azure:language', rateDate: '2025-04-02' })
   const first = {
     at: '2025-04-03T00:00:00Z',
     quality: [{ status: 'pass' }, { status: 'pass' }],
@@ -398,7 +406,7 @@ test('初回の合格単価だけで過去の利用を推定し、後日の価�
   assert.deepEqual(view.total.initialEstimate, { calls: 1, yen: 4, assumedUncached: 1 })
   assert.equal(view.total.yen, 7)
   assert.equal(view.total.unpriced, 7)
-  assert.equal(view.total.unsupported, 1)
+  assert.equal(view.total.missingLanguageRecords, 1)
   assert.equal(view.total.webSearchUnpriced, 1)
   assert.equal((await usage.summary()).total.yen, 3)
   first.quality[0].status = 'revise'
@@ -427,6 +435,83 @@ test('初期設定中も欠落した出力や壊れたキャッシュ内訳を�
 const documentId = 'azure:document-read'
 const readRate = rate(documentId, 'other', 250, 'S0 Read Pages', '1K')
 const layoutRate = rate(documentId, 'other', 1500, 'S0 Pre-built Pages', '1K')
+const languageRate = rate('azure:language', 'other', 150, 'Standard Text Records', '1K')
+
+test('重要語は有効なLanguage標準レコード単価だけを適用し、同名のContent Safetyや要約の単価を混ぜない', () => {
+  const at = Date.now()
+  for (const override of [
+    { model: 'azure:catalog:content-safety' },
+    { meter: 'Standard Summarization Text Records' },
+    { region: 'global' },
+    { unit: '1M' },
+    { effective: '2999-01-01' },
+    { yen: 0 },
+    { yen: NaN },
+  ])
+    assert.equal(languageCharge(3, [{ ...languageRate, ...override }], at), undefined)
+  for (const n of [undefined, null, -1, 0, 1.5, 16, Infinity])
+    assert.equal(languageCharge(n, [languageRate], at), undefined)
+  assert.equal(languageCharge(15, [languageRate], at), 2.25)
+})
+
+test('重要語のレコード数は音声合成の文字数と分け、旧履歴や応答不明は推測しない', async (t) => {
+  const usage = await setup(t)
+  publishRates([...rates, languageRate], '2025-04-01')
+  costScope({ phase: '企業情報', target: 'platform', reference: 'analysis' }, () => {
+    captureLanguage(5)
+    captureLanguage()
+    captureUsage('azure:language', undefined)
+  })
+  captureSpeech('speech:tts', 1000)
+  const view = await usage.summary({ assignments: [], chat: [] })
+  assert.equal(view.total.yen, 2.5)
+  assert.equal(view.total.languageRecords, 5)
+  assert.equal(view.total.missingLanguageRecords, 2)
+  for (const group of [
+    view.byModel.find((g) => g.key === 'azure:language')!,
+    await usage.forReference('analysis'),
+  ]) {
+    assert.equal(group.calls, 3)
+    assert.equal(group.languageRecords, 5)
+    assert.equal(group.yen, 0.75)
+    assert.equal(group.unpriced, 2)
+    assert.equal(group.missingLanguageRecords, 2)
+    assert.equal(group.awaitingRates, undefined)
+  }
+})
+
+test('重要語の単価取得前は最初に標準レコードが合格した単価で画面だけを補完する', async (t) => {
+  const usage = await setup(t)
+  await captureLanguage(4)
+  await captureLanguage()
+  const state: Session = { assignments: [], chat: [] }
+  const waiting = await usage.summary(state)
+  assert.equal(waiting.total.awaitingRates, 1)
+  assert.equal(waiting.total.missingLanguageRecords, 1)
+  state.setupRates = { asOf: new Date().toISOString(), data: [languageRate] }
+  assert.equal((await usage.summary(state)).total.initialEstimate?.yen, 0.6)
+  const review = (current: OfficialRate) => ({
+    at: new Date(Date.now() + 5000).toISOString(),
+    quality: [{ status: 'pass' }, { status: 'pass' }],
+    priceReview: { rows: [{ current }] },
+  })
+  const view = await usage.summary({
+    assignments: [
+      {
+        presetId: 'prices',
+        results: [
+          review({ ...languageRate, yen: 999 }),
+          review(languageRate),
+          review({ ...languageRate, meter: 'Standard QA Text Records' }),
+        ],
+      },
+    ],
+  } as unknown as Session)
+  assert.deepEqual(view.total.initialEstimate, { calls: 1, yen: 0.6, assumedUncached: 0 })
+  assert.equal(view.total.unpriced, 1)
+  assert.equal(view.total.missingLanguageRecords, 1)
+  assert.equal((await usage.summary()).total.yen, 0)
+})
 
 test('文書解析は実際のページ数をReadとLayoutの各単価で計算し、不明なページは推測しない', async (t) => {
   const usage = await setup(t)
