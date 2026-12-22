@@ -1,4 +1,5 @@
 import { gatewayTransport } from './gatewayTransport.ts'
+import { boundedJson } from './voice.ts'
 import { billingModel } from './pluginBindings.ts'
 import { captureUsage } from './usage.ts'
 import { limits } from './limits.ts'
@@ -23,7 +24,7 @@ export type ReasoningOptions = {
   maxOutputTokens: number
   signal?: AbortSignal
 }
-// Preserve only a transport category or a numeric status. Never forward
+// Preserve only a known category or a numeric status. Never forward
 // provider bodies, credential errors, hosts, or low-level error strings.
 export class ModelError extends Error {
   readonly issue: string
@@ -33,6 +34,20 @@ export class ModelError extends Error {
   }
 }
 const invalid = () => new ModelError('モデル応答の形式または長さを確認してください。')
+export const piiRejection = '接続先の個人情報保護処理でリクエストが拒否されました（HTTP 422）。'
+
+// This is already a failed request. A stalled diagnostic body must not
+// keep a seat waiting for the full reasoning deadline.
+async function rejectedByMasking(body: ReadableStream<Uint8Array>, deadline: AbortController) {
+  const timer = setTimeout(() => deadline.abort(), 1000)
+  timer.unref()
+  try {
+    const error = await boundedJson(body, 4096).catch(() => null)
+    return error?.error?.code === 'PII_MASKING_DOCUMENT_REJECTED'
+  } finally {
+    clearTimeout(timer)
+  }
+}
 function blocks(list: unknown, kind = 'text') {
   if (!Array.isArray(list)) return ''
   return list
@@ -220,7 +235,13 @@ async function sendModel(
     }
     const result = await fetch(url, request)
     if (!result.ok || !result.body) {
-      await result.body?.cancel()
+      if (
+        result.status === 422 &&
+        result.body &&
+        /^application\/json\b/i.test(result.headers.get('content-type') ?? '')
+      ) {
+        if (await rejectedByMasking(result.body, deadline)) throw new ModelError(piiRejection)
+      } else await result.body?.cancel()
       if (result.status >= 400 && result.status <= 599)
         throw new ModelError('モデルの接続先が HTTP ' + result.status + ' を返しました。')
       throw invalid()

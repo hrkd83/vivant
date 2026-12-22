@@ -7,6 +7,7 @@ import {
   initAIConfig,
   organizationAccess,
   setRoleBindings,
+  setSetup,
   setupOptions,
   voiceConfigured,
 } from './ai-config.ts'
@@ -32,6 +33,8 @@ import { approvedFixture, fixtureNarrative } from '../scripts/fixtures/board.ts'
 import { openLedger } from './ledger.ts'
 import { apply, initial } from './platform.ts'
 import { boardScheduler } from './boardScheduler.ts'
+import { consultBoard } from './boardAgent.ts'
+import { ensurePresetAssignments, presetSeats } from './presetAssignments.ts'
 import { createOperations } from './operations.ts'
 import { transcribeJapanese, wavDuration } from './speech.ts'
 import { createVoiceService } from './voice.ts'
@@ -607,6 +610,113 @@ test('ローカルとAzureでハヤト・業務実行・経営ボードの審議
     assert.equal(await consultModel('sol', '指示', '審議', options), '結果')
   }
   assert.deepEqual(sent, [textId, textId, board, textId, textId, board])
+})
+
+test('APIMで定例の分析・方針提案・5席の投票を通し、所管と対応区分を業務の値に戻す', async (t) => {
+  const { grants, request } = fixture(t)
+  const selected = grants.filter((g) => [textId, board, liveId].includes(g.id))
+  const setup = {
+    execution: textId,
+    board,
+    completedAt: new Date().toISOString(),
+    bindings: Object.fromEntries(selected.map((g) => [g.id, g.binding!])),
+  }
+  setSetup(setup)
+  applyGrants(selected)
+  t.after(() => setSetup(undefined))
+  const db = await openLedger<Session>({ dir: 'memory://' })
+  t.after(() => db.close())
+  const roster = await presetSeats(db.headquarters)
+  const seeded = await db.change('start', 0, () => {
+    const entry = initial()
+    const state = { ...entry.state, setup, modelGrants: selected, narrative: fixtureNarrative }
+    ensurePresetAssignments(state, roster)
+    return { ...entry, state, teamChanges: state.assignments }
+  })
+  const calls: string[] = []
+  request.mock.mockImplementation(async (url, init) => {
+    assert.equal(url, endpoint + paths[board])
+    const body = JSON.parse(String(init?.body))
+    const task = JSON.parse(body.input)
+    const { schema, name, strict } = body.text.format
+    const fields = schema.properties
+    assert.equal(body.model, board)
+    assert.equal(body.reasoning.effort, 'high')
+    assert.equal(name, 'vivant_agent')
+    assert.equal(strict, true)
+    assert.equal(schema.additionalProperties, false)
+    assert.deepEqual(schema.required, Object.keys(fields))
+    assert.ok(body.instructions.includes(JSON.stringify(schema)))
+    calls.push(task.担当)
+    function answer(value: object) {
+      return Response.json({
+        output: [
+          {
+            type: 'message',
+            role: 'assistant',
+            content: [{ type: 'output_text', text: JSON.stringify(value) }],
+          },
+        ],
+      })
+    }
+    if (fields.summary) return answer({ summary: '点検完了' })
+    // APIM rejects protected text inside an immutable schema constraint.
+    if (fields.role?.type === 'string' || fields.remedy?.type === 'string')
+      return Response.json({ error: { code: 'PII_MASKING_DOCUMENT_REJECTED' } }, { status: 422 })
+    const numbers = { type: 'integer', enum: [1, 2, 3, 4, 5] }
+    if (fields.role) {
+      assert.deepEqual(fields.role, numbers)
+      assert.deepEqual(fields.action.enum, ['keep', 'adopt', 'revise', 'retire'])
+      assert.match(body.instructions, /5 = CRO/)
+      return answer({ role: 5, action: 'keep', principle: '', why: '安全面を継続確認' })
+    }
+    assert.deepEqual(fields.remedy, numbers)
+    assert.match(body.instructions, /1 = none/)
+    return answer({ approve: true, reason: '担当範囲を確認', directive: '', risk: '', remedy: 1 })
+  })
+  const job = seeded.state.assignments.find((j) => j.presetId === 'daily')!
+  const result = await apply(
+    db,
+    { action: 'reviewBoard', target: job.id },
+    crypto.randomUUID(),
+    seeded.seq,
+    true,
+  )
+  const saved = result.state.assignments.find((j) => j.id === job.id)!
+  assert.equal(saved.reviewError, undefined)
+  assert.equal(saved.board?.policyProposal?.role, 'CRO')
+  assert.equal(saved.board?.status, 'approved')
+  assert.equal(saved.board?.votes.length, 5)
+  assert.ok(saved.board?.votes.every((v) => v.remedy === 'none'))
+  assert.deepEqual(calls.slice(0, 2), ['分析担当', 'CEO'])
+  assert.deepEqual(calls.slice(2).sort(), ['CAIO', 'CEO', 'CFO', 'CRO', 'CTO'])
+})
+
+test('APIMの審議は依頼ごとの選択肢に限定し、未知の番号や文字列、欠落を票にしない', async (t) => {
+  const { request } = fixture(t)
+  const schema = {
+    type: 'object',
+    properties: { remedy: { type: 'string', enum: ['none', 'redesign', 'input', 'measurement'] } },
+    required: ['remedy'],
+    additionalProperties: false,
+  }
+  let text = ''
+  request.mock.mockImplementation(async (_url, init) => {
+    const body = JSON.parse(String(init?.body))
+    assert.deepEqual(body.text.format.schema.properties.remedy.enum, [1, 2, 3, 4])
+    return Response.json({
+      output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] }],
+    })
+  })
+  const ask = () => consultBoard('審議', '分析', t.signal, schema)
+  for (const value of [0, 5, 1.5, '1', 'none', null, undefined]) {
+    text = JSON.stringify({ remedy: value })
+    await assert.rejects(ask(), ModelError)
+  }
+  text = '{"remedy":3}'
+  assert.deepEqual(JSON.parse(await ask()), { remedy: 'input' })
+  assert.equal(request.mock.callCount(), 8)
+  assert.equal(schema.properties.remedy.type, 'string')
 })
 
 test('定期業務で情報源を読み直し、購読キーはモデルへの送信だけに使う', async (t) => {

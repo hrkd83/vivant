@@ -16,6 +16,7 @@ import {
   type AdvisorModel,
 } from './ai-config.ts'
 import { efforts, modelText, type DesignSchemaName, type Format, type ReasoningOptions } from './model.ts'
+import { boardChoices } from './boardChoices.ts'
 
 export type Protocol = 'LLM' | 'API' | 'MCP' | 'A2A' | 'VOICE' | 'WEB'
 const formats: Format[] = ['responses', 'messages', 'interactions', 'chat']
@@ -416,19 +417,30 @@ export async function consultModel(
   schemaName?: DesignSchemaName | 'vivant_agent',
 ): Promise<string> {
   const reasoning = validateConsultation(system, user, options)
-  const { url, model: deployment, headers } = await advisorCredential(model, reasoning.signal)
-  return modelText(
+  const credential = await advisorCredential(model, reasoning.signal)
+  const { url, model: deployment, headers } = credential
+  const choices =
+    model === 'sol' &&
+    schemaName === 'vivant_agent' &&
+    schema &&
+    'gateway' in credential &&
+    credential.gateway
+      ? boardChoices(system, schema)
+      : undefined
+  if (choices) validatePrompt(choices.instructions, user)
+  const answer = await modelText(
     'responses',
     url,
     deployment,
     headers,
-    system,
+    choices?.instructions ?? system,
     user,
     false,
     reasoning,
-    schema,
+    choices?.schema ?? schema,
     schemaName,
   )
+  return choices ? choices.decode(answer) : answer
 }
 
 // The local APIM route accepts ordinary Responses but rejected a schema

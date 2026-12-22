@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { ModelError } from './model.ts'
+import { ModelError, piiRejection } from './model.ts'
 import { logVoiceAdviceFailure, voiceAdviceIssue } from './voiceDiagnostics.ts'
 
 test('通話相談の診断には分類、発話番号、所要時間だけを記録する', (t) => {
@@ -8,6 +8,7 @@ test('通話相談の診断には分類、発話番号、所要時間だけを�
   t.mock.method(performance, 'now', () => 150.6)
   const cases = [
     [new ModelError('モデルの接続先が HTTP 422 を返しました。'), 'model-http-422', 'request'],
+    [new ModelError(piiRejection), 'model-http-422', 'request'],
     [new ModelError('モデルの接続先が HTTP 503 を返しました。'), 'model-http-503', 'model'],
     [new ModelError('モデルの応答が時間切れになりました。'), 'model-timeout', 'connection'],
     [new ModelError('モデルとの通信を完了できませんでした。'), 'model-transport', 'connection'],
