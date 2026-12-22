@@ -258,7 +258,11 @@ export async function matchPrices(
     const ids = listed
       .filter(
         (m) =>
-          familyOf(m.id) === family && (source.region === 'global' || m.regions.includes(source.region)),
+          familyOf(m.id) === family &&
+          (source.region === 'global' ||
+            (m.offerings?.length
+              ? m.offerings.some((o) => o.type === 'Global Standard' && o.regions.includes(source.region))
+              : m.regions.includes(source.region))),
       )
       .map((m) => m.id)
     if (!ids.length) continue

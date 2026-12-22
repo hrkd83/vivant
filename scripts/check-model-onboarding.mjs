@@ -33,6 +33,17 @@ if (process.argv[2] === 'server' && process.send) {
     : globalThis.fetch
   globalThis.fetch = async (url, init) => {
     const href = String(url)
+    // Initial estimates are requested with the catalog, before any model
+    // is enabled. Keep this GET offline even in the public Learn scenario.
+    if (
+      href.startsWith('https://prices.azure.com/api/retail/prices?') &&
+      init?.method === 'GET' &&
+      init.redirect === 'error' &&
+      init.credentials === 'omit'
+    ) {
+      process.send('fixture:prices')
+      return new Response(null, { status: 503 })
+    }
     if (setup && !allowed.has(href)) return fetchPage(url, init)
     if (
       !allowed.has(href) ||
@@ -121,9 +132,9 @@ async function check() {
     const exit = once(server, 'exit')
     const timeout = setTimeout(() => server.kill('SIGKILL'), 10000)
     server.kill('SIGTERM')
-    const [code] = await exit
+    const [code, signal] = await exit
     clearTimeout(timeout)
-    assert.equal(code, 0)
+    assert.equal(code, 0, 'テスト用サーバーが正常終了しませんでした ' + (signal ?? code))
   }
   const plugin = (d) => d.modelPlugins.find((p) => p.id === id)
   const checkPermission = (d, expected) => {
@@ -148,14 +159,19 @@ async function check() {
     browser = await chromium.launch(
       process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' },
     )
-    const page = await browser.newPage({ viewport: { width: 1370, height: 960 }, serviceWorkers: 'block' })
-    page.setDefaultTimeout(8000)
-    page.on('pageerror', (e) => errors.push(e.message))
-    await page.route('**/*', (route) => {
-      if (new URL(route.request().url()).origin === origin) return route.continue()
-      errors.push('ブラウザから外部への通信を拒否')
-      return route.abort()
-    })
+    let page
+    const newPage = async () => {
+      page = await browser.newPage({ viewport: { width: 1370, height: 960 }, serviceWorkers: 'block' })
+      page.setDefaultTimeout(8000)
+      page.on('pageerror', (e) => errors.push(e.message))
+      await page.route('**/*', (route) => {
+        if (new URL(route.request().url()).origin === origin) return route.continue()
+        errors.push('ブラウザから外部への通信を拒否')
+        return route.abort()
+      })
+      return page
+    }
+    await newPage()
     const button = (name) => page.getByRole('button', { name, exact: true })
     const go = () => page.goto(origin + '/#connections')
     const step = async (label, expected) => {
@@ -203,10 +219,12 @@ async function check() {
       assert.ok(!collected.modelPlugins.some((p) => p.service === 'older-service'))
     }
     checkPermission(collected, 'candidate')
-    assert.deepEqual(new Set(reads), allowed)
+    assert.deepEqual(new Set(reads), new Set([...allowed, 'fixture:prices']))
+    assert.equal(reads.filter((item) => item === 'fixture:prices').length, 1)
+    assert.ok(collected.state.setupRatesIssue)
     if (setup) {
       const { checkSetup } = await import('./fixtures/setup-wizard.mjs')
-      await checkSetup({ page, origin, state, start, stop, capture, reads, collected, noSecret })
+      await checkSetup({ page, newPage, origin, state, start, stop, capture, reads, collected, noSecret })
       // The cockpit always opens a chat. A microphone connection is optional
       // and neither this navigation nor preparing a draft should start one.
       const voiceEnabled = process.argv.includes('--with-voice')
@@ -289,6 +307,7 @@ async function check() {
     const route = {
       endpoint: 'https://vivant-fictitious-resource.services.ai.azure.com',
       deployment: 'team-docs',
+      api: 'text',
     }
     await modal.getByLabel('接続先URL').fill(route.endpoint + '/openai/v1/')
     await modal.getByLabel('配備名').fill(route.deployment)

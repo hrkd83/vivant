@@ -124,6 +124,8 @@ test('再起動時にDBの前回単価と廃止予定を復元し、起動ごと
     retirement: '2030-06-01',
     retirements: [{ version: '1', date: '2030-06-01' }],
   })
+  const offerings = [{ type: 'Data Zone Standard', version: '2', regions: ['japaneast'] }]
+  data.models.push({ ...record, id: 'zonal', globalStandard: undefined, offerings })
   await db.presets.seed({ id: 'catalog', asOf: data.asOf, data })
   await db.presets.seed({ id: 'prices', asOf: data.asOf, data: [price] })
   const before = await db.presets.read()
@@ -136,6 +138,8 @@ test('再起動時にDBの前回単価と廃止予定を復元し、起動ごと
     assert.equal(meterRate(model, 'input'), 123)
     assert.equal(pricedAt(), data.asOf)
     assert.equal(registeredModel(model)?.version, '1')
+    assert.deepEqual(registeredModel('zonal')?.offerings, offerings)
+    assert.equal(registeredModel('zonal')?.globalStandard, undefined)
     assert.equal(retirement(model), '2030-06-01')
     assert.equal(view.availability.find((r) => r.model === model)?.available, false)
     assert.deepEqual(await db.presets.read(), before)
@@ -204,7 +208,7 @@ test('試行用の単価・カタログを作成しても公開中の定義や�
   assert.deepEqual(await db.presets.read(), saved)
 })
 
-test('試行中の単価欠落、重複、単位の食い違い、旧版への後退、空のGlobal Standard一覧を拒否', async (t) => {
+test('試行中の単価欠落、重複、単位の食い違い、旧版への後退、提供の掲載がない一覧を拒否', async (t) => {
   restore(t)
   publishRates([price], '2020-01-01')
   const signal = new AbortController().signal

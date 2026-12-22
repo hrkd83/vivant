@@ -17,19 +17,21 @@ const openAISection = 'availability-for-azure-openai-in-foundry-models'
 const globalSections = new Set([openAISection, 'availability-for-other-foundry-models-sold-by-azure'])
 type Node = DefaultTreeAdapterMap['node']
 type Model = OfficialCatalog['models'][number]
+type AvailabilityRef = [position: string, id: string, version: string, region: string, mark: string]
+export const offeringKey = (type: string, version: string, region: string) =>
+  JSON.stringify([type, version, region])
 // Row references belong to this fetch only. Do not mix them into the merged
 // historical registry where a row from an old edition could look current.
 type Evidence = {
   tables: Map<string, { heading: string; section: string; subsection: string; columns: string[] }>
-  availability: Map<string, [string, string, string, string, string]>
+  availability: Map<string, Map<string, AvailabilityRef>>
   retirement: Map<string, [string, string, string, string]>
 }
 const evidence = new WeakMap<OfficialCatalog, Evidence>()
 export const catalogEvidence = (data: OfficialCatalog) => evidence.get(data)
 type RecordEntry = {
   model: Model
-  regions: Set<string>
-  versions: Set<string>
+  offerings: Map<string, { type: string; version: string; regions: Set<string> }>
   listed: Set<string>
   dates: Map<string, Set<string>>
 }
@@ -38,7 +40,7 @@ function invalid(): never {
   throw new ReadIssue('Microsoft Learn のモデル一覧の形式を確認できません。前回の情報を保持します。')
 }
 
-function* tables(root: Node) {
+function* tables(root: Node, availability = false) {
   let number = 0
   let section = '',
     subsection = '',
@@ -62,13 +64,19 @@ function* tables(root: Node) {
         group &&
         'attrs' in group &&
         group.attrs.some((a) => a.name === 'class' && a.value === 'tabGroup') &&
-        section === 'global-standard' &&
-        globalSections.has(subsection)
+        availability
       ) {
         const tabs = [...elements(group, ['a'])].filter((a) =>
           a.attrs.some((x) => x.name === 'role' && x.value === 'tab'),
         )
-        if (tabs.length !== [...elements(group, ['table'])].length) invalid()
+        const panels = [...elements(group, ['section'])]
+        if (tabs.length !== panels.length) invalid()
+        for (const panel of panels) {
+          const count = [...elements(panel, ['table'])].length
+          // Learn explicitly marks some Data Zone tabs as unavailable. An
+          // empty or truncated panel is not evidence of non-availability.
+          if (count !== 1 && (count || content(panel).trim() !== 'Not available')) invalid()
+        }
       }
       const [header, ...rows] = Array.from(elements(node, ['tr']), (row) =>
         Array.from(elements(row, ['td', 'th']), (cell) => content(cell).trim()),
@@ -108,22 +116,11 @@ function assemble(availability: Node, schedule: Node, retired: Node): OfficialCa
         id,
         provider: provider || (info?.kind === 'decision' ? 'Microsoft' : '提供元未確認'),
         purpose: info?.kind === 'decision' ? '意思決定・分類' : info?.purpose || '用途未確認',
-        ...(info && {
-          interfaces: [
-            {
-              text: 'Responses API',
-              decision: 'Decision API',
-              voice: 'Live WebRTC',
-              image: 'Images API',
-              embedding: 'Embeddings API',
-            }[info.kind],
-          ],
-        }),
+        // These region tables make no claim about which APIs a deployment exposes.
         regions: [],
         documented: true,
       },
-      regions: new Set(),
-      versions: new Set(),
+      offerings: new Map(),
       listed: new Set(),
       dates: new Map(),
     }
@@ -170,42 +167,70 @@ function assemble(availability: Node, schedule: Node, retired: Node): OfficialCa
     if (!azureOpenAI || !hasDate) invalid()
   }
 
-  // Never infer Global Standard from regional deployments, Flex, Data Zone
-  // or from the presence of a model in a retirement table.
-  const confirmed = new Set<string>()
-  for (const { number, section, heading, subsection, header, rows } of tables(availability)) {
-    if (section !== 'global-standard' || !globalSections.has(subsection)) continue
-    if (!header || header[0] !== 'Model' || header[1] !== 'Version' || header.length < 3 || !rows.length)
+  // Learn repeats the same provider heading under multiple deployment types.
+  // A tab describes a region group, not a separate deployment type. Flex has
+  // its own subheading within Global Standard and is a distinct offering.
+  const confirmedGlobal = new Set<string>()
+  let hasGlobal = false
+  for (const { number, section, heading, subsection, subheading, header, rows } of tables(
+    availability,
+    true,
+  )) {
+    const provider = subsection.replace(/-\d+$/, '')
+    const flex = provider.startsWith('flex-processing-')
+    if (!globalSections.has(provider) && !flex && header?.[0] !== 'Model') continue
+    const type = flex ? subheading : heading
+    if (
+      !type ||
+      type.length > 120 ||
+      !header ||
+      header[0] !== 'Model' ||
+      header[1] !== 'Version' ||
+      header.length < 3 ||
+      !rows.length
+    )
       invalid()
-    refs.tables.set('A' + number, { heading, section, subsection, columns: header })
+    if (section === 'global-standard') hasGlobal = true
+    const global = section === 'global-standard' && globalSections.has(provider)
+    refs.tables.set('A' + number, { heading: type, section, subsection, columns: header })
     const regions = header.slice(2)
     if (regions.some((region) => !/^[a-z][a-z0-9]+$/.test(region))) invalid()
     for (const [rowIndex, [id, version, ...cells]] of rows.entries()) {
       if (!version || cells.length !== regions.length || cells.some((c) => !['', '-', '✅'].includes(c)))
         invalid()
-      const item = entry(id, subsection === openAISection ? 'OpenAI' : '')
+      const item = entry(id, provider === openAISection ? 'OpenAI' : '')
+      const key = JSON.stringify([type, version])
       cells.forEach((value, i) => {
         if (value !== '✅') return
-        confirmed.add(subsection)
-        item.versions.add(version)
-        item.regions.add(regions[i])
-        if (!refs.availability.has(item.model.id))
-          refs.availability.set(item.model.id, [
-            'A' + number + '.' + (rowIndex + 1),
-            id,
-            version,
-            regions[i],
-            value,
-          ])
+        if (global) {
+          confirmedGlobal.add(provider)
+          item.model.globalStandard = true
+        }
+        const offering = item.offerings.get(key) ?? { type, version, regions: new Set<string>() }
+        offering.regions.add(regions[i])
+        item.offerings.set(key, offering)
+        const proof = refs.availability.get(item.model.id) ?? new Map<string, AvailabilityRef>()
+        proof.set(offeringKey(type, version, regions[i]), [
+          'A' + number + '.' + (rowIndex + 1),
+          id,
+          version,
+          regions[i],
+          value,
+        ])
+        refs.availability.set(item.model.id, proof)
       })
     }
   }
-  if (confirmed.size !== globalSections.size) invalid()
+  if (!refs.availability.size || (hasGlobal && confirmedGlobal.size !== globalSections.size)) invalid()
 
-  const models = Array.from(records.values(), ({ model, versions, regions, listed, dates }) => {
-    if (versions.size) {
-      model.globalStandard = true
-      model.regions = [...regions].sort()
+  const models = Array.from(records.values(), ({ model, offerings, listed, dates }) => {
+    const versions = new Set<string>()
+    if (offerings.size) {
+      model.offerings = Array.from(offerings.values(), ({ type, version, regions }) => {
+        versions.add(version)
+        return { type, version, regions: [...regions].sort() }
+      })
+      model.regions = [...new Set(model.offerings.flatMap((o) => o.regions))].sort()
     }
     if (dates.size) {
       model.retirements = Array.from(dates, ([version, dates]) =>

@@ -6,6 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises'
 
 export async function checkSetup({
   page,
+  newPage,
   origin,
   state,
   start,
@@ -114,8 +115,10 @@ export async function checkSetup({
   if (voice) assert.equal((await connect(live)).organization.voice, true)
   await button('次へ').click()
   await heading('業務に使うモデルとサービス')
-  const jobs = page.getByRole('combobox', { name: '定例業務の実行モデル' })
-  const votes = page.getByRole('combobox', { name: '経営ボードの審議・企業調査モデル' })
+  const executionField = () => page.getByRole('combobox', { name: '定例業務の実行モデル' })
+  const boardField = () => page.getByRole('combobox', { name: '経営ボードの審議・企業調査モデル' })
+  const jobs = executionField()
+  const votes = boardField()
   const save = button('保存して次へ')
   assert.equal(await jobs.inputValue(), '')
   assert.equal(await votes.inputValue(), '')
@@ -141,7 +144,12 @@ export async function checkSetup({
         .filter(Boolean)
         .sort(),
     ),
-    ['gpt-6.1-sol', 'gpt-6.2-sol'],
+    await jobs.locator('option').evaluateAll((items) =>
+      items
+        .map((el) => el.value)
+        .filter(Boolean)
+        .sort(),
+    ),
   )
   await jobs.selectOption(board)
   await votes.selectOption(board)
@@ -153,9 +161,19 @@ export async function checkSetup({
   assert.ok(await save.isDisabled())
   const routes = await connect(board)
   assert.ok(routes.setupOptions.execution.includes(execution))
-  assert.deepEqual(routes.setupOptions.board, [board])
+  assert.deepEqual([...routes.setupOptions.board].sort(), [luna, execution, board].sort())
   assert.deepEqual(routes.state.setup, {})
   await capture('setup-roles')
+  await button('AIハヤト（完了）').click()
+  const other = page.getByRole('combobox', { name: 'AIハヤトの会話に使うモデル' })
+  for (const text of [execution, luna]) {
+    await other.selectOption(text)
+    const next = await command('会話モデルを変更', { action: 'setup', operation: 'conversation', text })
+    assert.equal(next.setupOptions.text, text)
+    assert.equal(next.state.setup.conversation.model, text)
+    assert.equal(next.organization.model, 'vivant-text')
+  }
+  await button('次へ').click()
   const selected = await command('保存して次へ', { action: 'setup', operation: 'select', execution, board })
   assert.partialDeepStrictEqual(selected.state.setup, { execution, board })
   await rejectEarlyStart(selected)
@@ -205,9 +223,12 @@ export async function checkSetup({
   await heading('自動運用の開始前に')
   // Restart the server after all prerequisites have been met. Explicit
   // operator consent is still required and setup must resume on the last step.
-  await page.goto('about:blank')
+  // Release speculative browser sockets as well as any pending polling
+  // requests, then verify that a fresh browser resumes from the ledger.
+  await page.context().close()
   await stop()
   const ready = await start(false)
+  page = await newPage()
   waiting(ready)
   await rejectEarlyStart(ready, false)
   assert.deepEqual(ready.state.setup, selected.state.setup)
@@ -239,10 +260,10 @@ export async function checkSetup({
   })
   await button('初期設定の手順を見る').click()
   await button('運用モデル').click()
-  await jobs.selectOption(luna)
-  await votes.selectOption('gpt-6.2-sol')
+  await executionField().selectOption(luna)
+  await boardField().selectOption('gpt-6.2-sol')
   assert.match(await page.locator('.setup-purpose').last().innerText(), /廃止予定/)
-  assert.equal(await save.count(), 0)
+  assert.equal(await button('保存して次へ').count(), 0)
   await button('最終確認').click()
   assert.ok(await button('自動運用を開始').isDisabled())
   const preview = await page.getByRole('region', { name: '自動運用の開始前に' }).innerText()
@@ -253,7 +274,8 @@ export async function checkSetup({
   await page.goto(origin + '/')
   await heading('作戦室')
   const timeout = AbortSignal.timeout(15000)
-  while (!reads.includes('fixture:prices')) await sleep(100, undefined, { signal: timeout })
+  while (!reads.slice(initialReads.length).includes('fixture:prices'))
+    await sleep(100, undefined, { signal: timeout })
   const running = await state()
   assert.deepEqual(running.state.setup, started.state.setup)
   assert.ok(running.state.assignments.some((j) => j.presetId === 'prices' && j.presetAttemptAt))

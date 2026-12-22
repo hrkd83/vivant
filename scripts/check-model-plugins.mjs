@@ -27,11 +27,14 @@ try {
     state: { assignments: [], chat: [] },
     catalogIssue: '初回の台帳取得に失敗しました。',
     modelPlugins: [],
+    modelConnectionDefaults: { directKey: true },
   }
   const plugin = {
     id: 'test-text',
     name: '試験用モデル',
     kind: 'text',
+    suggestedApi: 'text',
+    operation: 'text',
     purpose: '要約',
     deployments: ['test-a', 'test-b'],
     configurable: true,
@@ -54,6 +57,16 @@ try {
       return route.abort()
     }
     if (url.pathname === '/api/state') return route.fulfill({ json: data })
+    if (url.pathname === '/api/model-connection/check') {
+      const { target, connection } = req.postDataJSON()
+      const item = data.modelPlugins.find((p) => p.id === target)
+      assert.equal(target, 'vendor/new-image-v1')
+      assert.equal(connection, undefined)
+      const ok = !!item.check
+      item.check = { ok, at: '2026-12-20T00:00:00Z' }
+      data.seq++
+      return route.fulfill({ json: { ok, message: ok ? '確認しました。' : '配備が見つかりません。' } })
+    }
     if (url.pathname === '/api/command') {
       const { action, target, operation, deployment, connection, apiKey } = req.postDataJSON()
       commands.push([action, target, operation, deployment])
@@ -94,7 +107,11 @@ try {
             id,
             purpose,
             provider: '試験',
-            regions: [],
+            regions: id === 'test-wait' ? ['westus'] : [],
+            offerings:
+              id === 'test-wait'
+                ? [{ type: 'Data Zone Standard', version: '2026-12', regions: ['westus'] }]
+                : undefined,
           })),
         }
         data.officialCatalog.models.push({
@@ -105,7 +122,19 @@ try {
           retirement: '2025-12-18',
         })
       } else if (action === 'modelPlugin') {
-        const item = data.modelPlugins.find((m) => m.id === target)
+        let item = data.modelPlugins.find((m) => m.id === target)
+        if (!item && target === 'vendor/new-image-v1' && operation === 'register') {
+          item = {
+            id: target,
+            name: target,
+            kind: 'other',
+            purpose: '用途未確認',
+            deployments: [],
+            configurable: true,
+            apim: true,
+          }
+          data.modelPlugins.push(item)
+        }
         if (operation === 'enable' && fail) {
           fail = false
           return route.fulfill({ status: 422, json: { error: '配備を再確認してください。' } })
@@ -123,6 +152,11 @@ try {
           item.connection = connection
           item.managed = !connection
           item.deployment = connection?.deployment ?? deployment
+          item.check = undefined
+          if (connection?.api) {
+            item.operation = connection.api
+            item.kind = connection.api
+          }
         }
       }
       data.seq++
@@ -148,6 +182,16 @@ try {
   assert.equal(await page.getByRole('table').count(), 0)
   await button('再取得').click()
   await button('試験用モデル を登録').waitFor()
+  const candidates = page.getByRole('region', { name: 'Foundry の追加候補' })
+  assert.doesNotMatch(await candidates.textContent(), /登録可能|登録不可/)
+  const coverage = candidates.getByLabel('提供形態・廃止情報・単価')
+  await coverage.selectOption('Data Zone Standard')
+  assert.equal(await candidates.getByRole('rowheader').count(), 1)
+  await button('test-wait のモデル情報と単価').click()
+  await modal.locator('summary').click()
+  assert.match(await modal.innerText(), /Data Zone Standard.*2026-12.*westus/s)
+  await page.keyboard.press('Escape')
+  await coverage.selectOption('')
   await page.getByRole('rowheader', { name: '社内ゲートウェイ音声' }).waitFor()
   await checkWidth()
   await capture('candidates')
@@ -209,7 +253,16 @@ try {
     assert.equal(await button('接続定義を登録').isDisabled(), true)
   }
   const url = 'https://example.services.ai.azure.com'
-  await endpoint.fill(url)
+  const api = modal.getByLabel('API方式')
+  await endpoint.fill(url + '/openai/v1/embeddings')
+  assert.match(await api.locator('option:checked').textContent(), /Embeddings API/)
+  await api.selectOption('text')
+  assert.equal(await button('接続定義を登録').isDisabled(), true)
+  assert.equal(await button('接続確認').isDisabled(), true)
+  assert.match(await modal.innerText(), /URLと選択したAPI方式が異なります/)
+  await api.selectOption('')
+  await endpoint.fill(url + '/openai/v1/responses')
+  assert.match(await api.locator('option:checked').textContent(), /Responses API/)
   assert.equal(await auth.inputValue(), 'entra')
   await capture('manual')
   await page.setViewportSize({ width: 390, height: 844 })
@@ -219,7 +272,7 @@ try {
   assert.equal(await button('利用を許可して有効化').count(), 1)
   assert.match(await modal.innerText(), /test-wait/)
   assert.match(await modal.innerText(), /example.services.ai.azure.com/)
-  assert.deepEqual(settings[0], { endpoint: url, deployment: 'team-docs', auth: 'entra' })
+  assert.deepEqual(settings[0], { endpoint: url, deployment: 'team-docs', auth: 'entra', api: 'text' })
   await capture('manual-mobile')
   await button('編集').click()
   assert.equal(await endpoint.inputValue(), url)
@@ -234,6 +287,7 @@ try {
   assert.deepEqual(settings[1], {
     endpoint: url,
     deployment: 'team-docs',
+    api: 'text',
     auth: 'key',
     keyEnv: 'VIVANT_MODEL_KEY_TEAM',
   })
@@ -249,7 +303,7 @@ try {
   await direct.fill('synthetic-test-value')
   await button('変更を保存').click()
   await button('編集').waitFor()
-  assert.deepEqual(settings[2], { endpoint: url, deployment: 'team-docs', auth: 'key' })
+  assert.deepEqual(settings[2], { endpoint: url, deployment: 'team-docs', auth: 'key', api: 'text' })
   assert.doesNotMatch(await modal.innerText(), /synthetic-test-value|VIVANT_MODEL_KEY_TEAM/)
   await button('編集').click()
   assert.equal(await direct.inputValue(), '')
@@ -327,6 +381,50 @@ try {
   await page.setViewportSize({ width: 1270, height: 900 })
   await checkWidth()
   await capture('services')
+  await button('モデルIDで追加').click()
+  const modelId = modal.getByLabel('モデルID')
+  await modelId.fill('https://bad.example.com')
+  assert.equal(await button('接続設定へ').isDisabled(), true)
+  await modelId.fill('vendor/new-image-v1')
+  await button('接続設定へ').click()
+  assert.match(await api.locator('option:checked').textContent(), /自動判別.*未判明/s)
+  const path = modal.getByLabel('接続経路')
+  await path.selectOption('apim')
+  await modal
+    .getByLabel('ゲートウェイURL')
+    .fill('https://gateway.example.org/team/models/openai-live/v1/sessions')
+  assert.match(await api.locator('option:checked').textContent(), /Live API/)
+  await name.fill('team-live')
+  assert.equal(await name.inputValue(), 'team-live')
+  await path.selectOption('azure')
+  await endpoint.fill(url)
+  await name.fill('team-media')
+  assert.equal(await button('接続確認').isDisabled(), true)
+  await button('接続定義を登録').click()
+  await button('編集').waitFor()
+  assert.equal(await button('利用を許可して有効化').count(), 0)
+  assert.deepEqual(settings[6], { endpoint: url, deployment: 'team-media', auth: 'entra' })
+  await button('編集').click()
+  await modal.getByLabel('API方式').selectOption('image')
+  assert.match(await modal.innerText(), /images\/generations/)
+  await button('変更を保存').click()
+  await button('利用を許可して有効化').waitFor()
+  assert.deepEqual(settings[7], { ...settings[6], api: 'image' })
+  await button('接続確認').click()
+  await modal.getByText('接続確認失敗').waitFor()
+  await button('接続確認').click()
+  await modal.getByText('接続確認成功').waitFor()
+  await page.keyboard.press('Escape')
+  await page.reload()
+  assert.match(
+    await registered.getByRole('row').filter({ hasText: 'vendor/new-image-v1' }).innerText(),
+    /Images API.*無効.*接続確認成功/s,
+  )
+  await button('モデルIDで追加').click()
+  await modelId.fill('vendor/new-image-v1')
+  await button('接続設定へ').click()
+  await button('編集').waitFor()
+  await page.keyboard.press('Escape')
   assert.equal(commands.filter(([action]) => action === 'refreshCatalog').length, 2)
   assert.deepEqual(
     commands
@@ -346,6 +444,8 @@ try {
       ['azure:document-read', 'register', undefined],
       ['azure:document-read', 'enable', undefined],
       ['azure:language', 'register', undefined],
+      ['vendor/new-image-v1', 'register', undefined],
+      ['vendor/new-image-v1', 'update', undefined],
     ],
   )
   assert.deepEqual(issues, [])

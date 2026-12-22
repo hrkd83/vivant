@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import dns from 'node:dns/promises'
 import timers from 'node:timers/promises'
 import test, { type TestContext } from 'node:test'
-import { fetchOfficialCatalog } from './officialCatalog.ts'
+import { catalogEvidence, fetchOfficialCatalog, offeringKey } from './officialCatalog.ts'
 
 function table(head: string[], ...rows: string[][]) {
   return (
@@ -32,10 +32,10 @@ const availability =
   table(format, ['flex', '1', '✅', '-']) +
   other +
   table(format, ['Microsoft-Decision-1.1', '1', '✅', '-']) +
-  '<h2 id="standardregional">Regional</h2>' +
-  open +
+  '<h2 id="standardregional">Standard/Regional</h2>' +
+  open.replace('models"', 'models-2"') +
   table(format, ['regional', 'v1', '-', '✅']) +
-  '<h2 id="global-provisioned-managed">Provisioned</h2>' +
+  '<h2 id="global-provisioned-managed">Global Provisioned Managed</h2>' +
   other +
   table(format, ['provisioned', '1', '✅', '-'])
 const schedule =
@@ -106,13 +106,67 @@ test('explicit Global Standard availability across regions is independent of dep
   assert.ok(data.models.every((m) => m.deployed === undefined))
   for (const id of ['missing', 'flex', 'regional', 'provisioned', 'old-1'])
     assert.equal(model(id)?.globalStandard, undefined)
+  assert.deepEqual(model('gpt-6-luna')?.offerings, [
+    { type: 'Global Standard', version: 'v2', regions: ['francecentral', 'japaneast'] },
+  ])
+  assert.equal(model('missing')?.offerings, undefined)
+  assert.equal(model('old-1')?.offerings, undefined)
+  assert.equal(model('flex')?.offerings?.[0].type, 'Flex')
+  assert.equal(model('regional')?.provider, 'OpenAI')
+  assert.deepEqual(model('regional')?.offerings, [
+    { type: 'Standard/Regional', version: 'v1', regions: ['japaneast'] },
+  ])
+  assert.equal(model('provisioned')?.offerings?.[0].type, 'Global Provisioned Managed')
+})
+test('複数の提供形態ごとに地域と版を保持し、別形態の旧版で一括廃止しない', async (t) => {
+  const zonal =
+    '<h2 id="data-zone-standard">Data Zone Standard</h2>' +
+    open.replace('models"', 'models-1"') +
+    table(format, ['gpt-6-luna', 'v3', '✅', '-'], ['zonal', '1', '-', '✅']) +
+    '<h2 id="data-zone-provisioned-managed">Data Zone Provisioned Managed</h2>' +
+    other.replace('azure"', 'azure-1"') +
+    table(format, ['zonal', '1', '✅', '-'])
+  stub(t, [availability + zonal, schedule, retired])
+  const data = await fetchOfficialCatalog(t.signal)
+  const model = data.models.find((m) => m.id === 'gpt-6-luna')!
+  assert.deepEqual(model.regions, ['eastus2', 'francecentral', 'japaneast'])
+  assert.equal(model.version, undefined)
+  assert.equal(model.retirement, undefined)
+  assert.deepEqual(model.offerings?.[1], {
+    type: 'Data Zone Standard',
+    version: 'v3',
+    regions: ['eastus2'],
+  })
+  const proof = catalogEvidence(data)!.availability.get(model.id)!
+  assert.deepEqual(proof.get(offeringKey('Data Zone Standard', 'v3', 'eastus2')), [
+    'A7.1',
+    'gpt-6-luna',
+    'v3',
+    'eastus2',
+    '✅',
+  ])
+  const z = data.models.find((m) => m.id === 'zonal')!
+  assert.equal(z.globalStandard, undefined)
+  assert.equal(z.version, '1')
+  assert.deepEqual(z.offerings, [
+    { type: 'Data Zone Standard', version: '1', regions: ['japaneast'] },
+    { type: 'Data Zone Provisioned Managed', version: '1', regions: ['eastus2'] },
+  ])
+})
+test('Global Standard の掲載がない場合も提供表の原本からモデルを取得できる', async (t) => {
+  stub(t, [availability.slice(availability.indexOf('<h2 id="standardregional">')), schedule, retired])
+  const data = await fetchOfficialCatalog(t.signal)
+  assert.deepEqual(
+    data.models.filter((m) => m.offerings).map((m) => m.id),
+    ['provisioned', 'regional'],
+  )
 })
 test('Global Standard の新しい判定モデルも同じ台帳に収集し、接続や許可は作らない', async (t) => {
   stub(t, [availability.replace('Microsoft-Decision-1.1', 'Microsoft-Decision-9.9'), schedule, retired])
   const data = await fetchOfficialCatalog(t.signal)
   const next = data.models.find((m) => m.id === 'Microsoft-Decision-9.9')!
   assert.equal(next.globalStandard, true)
-  assert.deepEqual(next.interfaces, ['Decision API'])
+  assert.equal(next.interfaces, undefined)
   for (const key of ['deployment', 'connection', 'enabled', 'endpoint']) assert.ok(!(key in next))
 })
 test('lifecycle uses base-model dates, exact versions and historical retirements', async (t) => {
@@ -142,6 +196,11 @@ test('missing sections and malformed tables cannot replace the prior catalog', a
     [availability, schedule, retired.replace('v1', 'v2')],
     [availability.replace(other, ''), schedule, retired],
     [availability.replace('✅', '?'), schedule, retired],
+    [
+      availability.replace('provisioned</td><td>1</td><td>✅', 'provisioned</td><td>1</td><td>?'),
+      schedule,
+      retired,
+    ],
     [availability, '<html></html>', retired],
     [availability, schedule, '<meta name="robots" content="noindex">' + retired],
     [availability, schedule, ''],
@@ -150,6 +209,25 @@ test('missing sections and malformed tables cannot replace the prior catalog', a
     await assert.rejects(fetchOfficialCatalog(new AbortController().signal), /Microsoft Learn/)
     t.mock.restoreAll()
   }
+})
+test('提供対象外と明記された地域タブと欠落した地域タブを区別する', async (t) => {
+  const tabs =
+    availability +
+    '<h2 id="data-zone-batch">Data Zone Batch</h2>' +
+    open +
+    '<div class="tabGroup"><a role="tab">one</a><a role="tab">two</a>' +
+    '<section>' +
+    table(format, ['batch', 'v2', '-', '✅']) +
+    '</section>' +
+    '<section><p>Not available</p></section></div>'
+  stub(t, [tabs, schedule, retired])
+  const data = await fetchOfficialCatalog(t.signal)
+  assert.deepEqual(data.models.find((m) => m.id === 'batch')?.offerings, [
+    { type: 'Data Zone Batch', version: 'v2', regions: ['japaneast'] },
+  ])
+  t.mock.restoreAll()
+  stub(t, [tabs.replace('Not available', ''), schedule, retired])
+  await assert.rejects(fetchOfficialCatalog(t.signal), /Microsoft Learn/)
 })
 test('cancellation stops before any request', async (t) => {
   const fetch = t.mock.method(globalThis, 'fetch')

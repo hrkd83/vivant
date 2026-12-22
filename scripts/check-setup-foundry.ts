@@ -18,6 +18,7 @@ import { authorized } from '../server/boardPolicy.ts'
 import { initialDiscovery, installDefaults, savePlugin, saveSetup } from '../server/installation.ts'
 import { openLedger } from '../server/ledger.ts'
 import { currentCatalog, currentRates } from '../server/modelRegistry.ts'
+import { isListedModel } from '../server/foundryCatalog.ts'
 import { apply, initial } from '../server/platform.ts'
 import { createPresets } from '../server/presets.ts'
 import type { Session } from '../server/schema.ts'
@@ -65,7 +66,7 @@ try {
   assert.equal(discovery.state.catalogIssue, undefined, discovery.state.catalogIssue)
   assert.ok(discovery.state.assignments.find((j) => j.presetId === 'catalog')?.presetBootstrapAt)
   assert.deepEqual(discovery.state.modelGrants, [])
-  assert.ok(currentCatalog().models.some((m) => m.globalStandard))
+  assert.ok(currentCatalog().models.some(isListedModel))
   console.log('候補収集', discovery.events[0].label)
 
   for (const target of [luna, sol]) {
@@ -173,14 +174,11 @@ try {
       const feed = feeds.find((f) => f.id === kind)
       assert.equal(row?.status, 'done')
       assert.ok(feed && feed.id === kind)
-      const count =
-        feed.id === 'prices' ? feed.data.length : feed.data.models.filter((m) => m.globalStandard).length
+      const count = feed.id === 'prices' ? feed.data.length : feed.data.models.filter(isListedModel).length
       assert.ok(count > 0)
       assert.equal(
         count,
-        kind === 'prices'
-          ? currentRates().length
-          : currentCatalog().models.filter((m) => m.globalStandard).length,
+        kind === 'prices' ? currentRates().length : currentCatalog().models.filter(isListedModel).length,
       )
       console.log(
         '納品と台帳反映',

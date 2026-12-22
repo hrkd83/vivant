@@ -84,6 +84,15 @@ test('分類を組織台帳に保存し、接続ごとの既定値に戻す。�
   assert.equal(sent.mock.callCount(), 0)
 })
 
+test('台帳外の無効な接続にも表示用タグを付けられる', () => {
+  const id = 'vendor/experimental-model'
+  const state = { ...initial().state, modelGrants: [{ id, enabled: false }] }
+  const key = 'model:' + modelKey(id)
+  const next = change(state, tags(key, ['検証用']), [])
+  assert.deepEqual(next.state.connectionTags, { [key]: ['検証用'] })
+  assert.equal(next.state.modelGrants?.[0].enabled, false)
+})
+
 test('未登録の外部接続、誤ったキーと不正なタグ入力は拒否する', () => {
   const state = initial().state
   for (const key of [

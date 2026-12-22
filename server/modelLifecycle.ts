@@ -12,7 +12,8 @@ import {
 import { authorized, seats } from './boardPolicy.ts'
 import { classifierId, routerId } from './decisionModels.ts'
 import { businessDay } from './businessDay.ts'
-import { definitions, versionedModel } from './modelCatalog.ts'
+import { pluginOperation } from './pluginBindings.ts'
+import { isModelApi } from './modelApi.ts'
 import { planModels, retirement } from './modelRegistry.ts'
 import { modelBallot, probeModel } from './modelTrial.ts'
 import {
@@ -39,8 +40,8 @@ const uses: Record<ModelRole, string> = {
   astra: '専門検討',
 }
 const needs: Record<string, string> = {
-  board: '高い推論強度と構造化出力に対応する審議用モデル（Sol系）',
-  astra: '深い推論と構造化出力に対応する専門検討用モデル（Astra系）',
+  board: '高い推論強度と構造化出力に対応する審議用モデル',
+  astra: '深い推論と構造化出力に対応する専門検討用モデル',
   text: '日本語の対話と構造化出力に対応する低遅延のResponses APIモデル',
   voice: 'WebRTCとハヤトの音声に対応するリアルタイム音声モデル',
   execution: '構造化出力と中程度の推論に対応するResponses APIモデル',
@@ -63,9 +64,7 @@ type Finding = ModelNotice & { alternatives: Change[]; missing: Set<string> }
 function fits(kind: string, plugin: ModelPlugin) {
   switch (kind) {
     case 'board':
-      return plugin.kind === 'text' && plugin.id.endsWith('-sol')
     case 'astra':
-      return plugin.kind === 'text' && plugin.id.endsWith('-astra')
     case 'execution':
       return plugin.kind === 'text'
     case 'decision':
@@ -163,7 +162,9 @@ function retirementInfo(state: Session, now: number) {
     const plan = job.executionPlan
     const choices = [...(plan?.steps ?? []), ...Object.values(plan?.quality ?? {})]
     for (const model of planModels(plan, defaultId)) {
-      const kind = (versionedModel(model) ?? definitions.find((d) => d.id === model))?.kind ?? model
+      const grant = state.modelGrants?.find((g) => g.id === model)
+      const api = pluginOperation(model, grant?.connection)
+      const kind = isModelApi(api) ? api : model
       const selecting = plan && routerId(plan.router) === model
       const classifying = choices.some((c) => c.decision && classifierId(c, plan?.router) === model)
       if (selecting || classifying) {

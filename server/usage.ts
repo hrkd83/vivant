@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { charge, currentRates, pricedAt } from './modelRegistry.ts'
 import { assetCharge } from './assetCharge.ts'
+import { pluginOperation } from './pluginBindings.ts'
 import { documentCharge, type DocumentModel } from './documentCharge.ts'
 import { languageCharge } from './languageCharge.ts'
 import { serviceOperations } from './azureServices.ts'
@@ -131,7 +132,8 @@ export function captureUsage(model: string, raw: unknown, webRequests?: number |
   const input = whole(u?.input_tokens ?? u?.prompt_tokens)
   const output = whole(u?.output_tokens ?? u?.completion_tokens)
   let yen: number | undefined
-  if (model.startsWith('text-embedding-') || model.startsWith('gpt-image-')) yen = assetCharge(model, raw)
+  const api = pluginOperation(model)
+  if (api === 'embedding' || api === 'image') yen = assetCharge(model, raw)
   else if (u) yen = charge(model, u)
   const metering: Metering = { input, output }
   if (!pricedAt()) metering.initialTokens = initialTokens(model, u)

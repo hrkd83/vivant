@@ -1,6 +1,7 @@
 import { gatewayBase, gatewayPaths, supportsGateway } from './modelGateway.ts'
 import { serviceOperations } from './azureServices.ts'
-import type { ModelRoute } from './schema.ts'
+import { isModelApi, modelApis } from './modelApi.ts'
+import type { ModelApi, ModelRoute } from './schema.ts'
 
 export type PluginRoute = ModelRoute
 export type PluginOperation =
@@ -26,6 +27,21 @@ export const deploymentName = /^[a-z0-9][a-z0-9._-]{0,63}$/i
 export const keyReference = /^VIVANT_MODEL_KEY_[A-Z0-9_]{1,64}$/
 export const gatewayKeyReference = /^VIVANT_APIM_KEY_[A-Z0-9_]{1,64}$/
 export const fixedGatewayDeployment = { voice: 'gpt-live-1', decision: 'decision-1.1' } as const
+
+// Only split published paths that this transport can reconstruct exactly.
+// Never take an arbitrary action URL or authentication parameter from a paste.
+export function modelEndpoint(raw: string, gateway: boolean): { endpoint: string; api?: ModelApi } {
+  const endpoint = raw.trim()
+  for (const api of modelApis) {
+    const path = gateway ? gatewayPaths[api] : paths[api]
+    if (!path || !endpoint.endsWith(path)) continue
+    const base = endpoint.slice(0, -path.length)
+    if (!base || base.endsWith('/')) continue
+    const normalized = gateway ? gatewayBase(base) : normalizedEndpoint(base, false)
+    if (normalized && requestURL(base, api, gateway) === normalized + path) return { endpoint: base, api }
+  }
+  return { endpoint }
+}
 export const cognitive = (op: PluginOperation): op is keyof typeof serviceOperations =>
   Object.hasOwn(serviceOperations, op)
 
@@ -85,16 +101,18 @@ export function isGatewayRoute(route?: ModelRoute) {
 
 export function pluginRoute(
   route: PluginRoute,
-  operation: PluginOperation,
+  operation: PluginOperation | undefined,
   gateway?: string,
   id?: string,
 ): PluginRoute {
   if (
     !route ||
     typeof route !== 'object' ||
-    typeof operation !== 'string' ||
-    !Object.hasOwn(paths, operation) ||
-    Object.keys(route).some((k) => !['endpoint', 'deployment', 'auth', 'keyEnv', 'gateway'].includes(k))
+    (operation !== undefined && (typeof operation !== 'string' || !Object.hasOwn(paths, operation))) ||
+    (route.api !== undefined && (!isModelApi(route.api) || route.api !== operation)) ||
+    Object.keys(route).some(
+      (k) => !['endpoint', 'deployment', 'auth', 'keyEnv', 'gateway', 'api'].includes(k),
+    )
   )
     throw Error('モデル接続の設定項目を確認してください。')
   const { endpoint, deployment, auth = 'entra', keyEnv } = route
@@ -102,19 +120,19 @@ export function pluginRoute(
   // A custom destination must be explicitly selected. Legacy definitions
   // without a route type could only have used the configured origin.
   const viaGateway = route.gateway === true || (!!gateway && gatewayBase(endpoint) === gateway)
-  const normalized = viaGateway ? gatewayBase(endpoint) : normalizedEndpoint(endpoint, cognitive(operation))
-  if (!normalized || (viaGateway && !supportsGateway(operation, id)))
+  const service = operation !== undefined && cognitive(operation) ? serviceOperations[operation] : undefined
+  const normalized = viaGateway ? gatewayBase(endpoint) : normalizedEndpoint(endpoint, !!service)
+  if (!normalized || (viaGateway && operation && !supportsGateway(operation, id)))
     throw Error('接続経路とURLを確認してください。')
   if (viaGateway && keyEnv !== undefined && normalized !== gateway)
     throw Error('このURLではサーバー設定の購読キーを使用できません。')
   if (
     typeof deployment !== 'string' ||
     (viaGateway &&
+      !route.api &&
       (operation === 'voice' || operation === 'decision') &&
       deployment !== fixedGatewayDeployment[operation]) ||
-    (cognitive(operation)
-      ? deployment !== '' && deployment !== serviceOperations[operation].id
-      : !deploymentName.test(deployment))
+    (service ? deployment !== '' && deployment !== service.id : !deploymentName.test(deployment))
   )
     throw Error('配備名を確認してください。')
   const reference = viaGateway ? gatewayKeyReference : keyReference
@@ -127,7 +145,8 @@ export function pluginRoute(
   return {
     endpoint: normalized,
     ...(viaGateway && { gateway: true as const }),
-    deployment: cognitive(operation) ? serviceOperations[operation].id : deployment,
+    deployment: service?.id ?? deployment,
+    ...(route.api && { api: route.api }),
     auth,
     ...(keyEnv && { keyEnv }),
   }

@@ -49,11 +49,13 @@ export function ConnectionCheck({
   draft,
   disabled,
   onChecking,
+  refresh,
 }: {
   target: string
   draft?: () => Draft
   disabled: boolean
   onChecking: (checking: boolean) => void
+  refresh?: () => Promise<void>
 }) {
   const documents = target === serviceOperations.read.id
   const active = useRef<AbortController | null>(null)
@@ -92,6 +94,7 @@ export function ConnectionCheck({
       const reply = await response.json()
       if (typeof reply?.ok !== 'boolean' || typeof reply.message !== 'string') throw new Error()
       if (!controller.signal.aborted) setResult({ ok: response.ok && reply.ok, message: reply.message })
+      if (!draft && !controller.signal.aborted) await refresh?.()
     } catch {
       if (!controller.signal.aborted)
         setResult({ ok: false, message: '確認結果を取得できませんでした。通信状態を確認してください。' })

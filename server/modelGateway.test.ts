@@ -565,9 +565,10 @@ test('許可されたAPIMを有効にしたモデルだけで初期設定・業�
   const { grants, request } = fixture(t)
   assert.ok(organizationAccess().model && organizationAccess().voice)
   assert.ok(setupOptions().execution.includes(textId))
-  assert.deepEqual(setupOptions().board, [board])
+  assert.deepEqual(new Set(setupOptions().board), new Set([textId, board]))
   for (const plugin of plugins({}, grants)) {
-    assert.equal(plugin.gateway, Object.hasOwn(paths, plugin.id) ? endpoint : undefined)
+    const gateway = Object.hasOwn(paths, plugin.id) || plugin.id === 'gpt-live-2'
+    assert.equal(plugin.gateway, gateway ? endpoint : undefined)
     assert.ok(!JSON.stringify(plugin).includes(key))
   }
   for (const [id, path] of Object.entries(paths)) {

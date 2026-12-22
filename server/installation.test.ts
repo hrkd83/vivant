@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { fixtureNarrative } from '../scripts/fixtures/board.ts'
 import {
   applyGrants,
   boardRoute,
@@ -180,6 +181,135 @@ test('公開単価に失敗しても台帳は利用でき、未完了の初期�
   )
 })
 
+function individualRoute(deployment: string) {
+  const endpoint = 'https://example-test.openai.azure.com'
+  return { endpoint, deployment, auth: 'key' as const }
+}
+
+test('台帳外のテキスト接続を明示選択して運用を開始し、利用許可が切れても別の配備に切り替えない', async (t) => {
+  t.mock.property(process, 'env', { VIVANT_AI_CONFIG: '', VIVANT_MODEL_KEY_TEST: 'offline-test-key' })
+  t.mock.method(globalThis, 'fetch', async () => assert.fail('外部通信は不要です'))
+  initAIConfig()
+  t.after(() => initAIConfig())
+  const db = await openLedger<Session>({ dir: 'memory://' })
+  t.after(db.close)
+  await createPresets(db.presets).init()
+  await db.change('init', 0, initial)
+  await installDefaults(db)
+  let result = await initialDiscovery(db, feeds)('discover', t.signal)
+  const custom = 'Example/Writer'
+  const alternate = 'Example/Editor'
+  const image = 'Example/Image'
+  async function register(
+    target: string,
+    deployment: string,
+    operation: 'register' | 'update' = 'register',
+  ) {
+    result = await savePlugin(
+      db,
+      {
+        action: 'modelPlugin',
+        target,
+        operation,
+        connection: {
+          api: target === image ? 'image' : 'text',
+          ...individualRoute(deployment),
+          keyEnv: 'VIVANT_MODEL_KEY_TEST',
+        },
+      },
+      crypto.randomUUID(),
+      result.seq,
+    )
+  }
+  async function permit(target: string, operation: 'enable' | 'disable') {
+    result = await savePlugin(
+      db,
+      { action: 'modelPlugin', target, operation },
+      crypto.randomUUID(),
+      result.seq,
+    )
+  }
+  async function choose(text: string) {
+    result = await saveSetup(
+      db,
+      { action: 'setup', operation: 'conversation', text },
+      crypto.randomUUID(),
+      result.seq,
+      false,
+    )
+  }
+  async function select() {
+    result = await saveSetup(
+      db,
+      {
+        action: 'setup',
+        operation: 'select',
+        execution: custom,
+        board: custom,
+      },
+      crypto.randomUUID(),
+      result.seq,
+      false,
+    )
+  }
+  await register(custom, 'writer')
+  await assert.rejects(choose(custom))
+  await permit(custom, 'enable')
+  await register(image, 'image')
+  await permit(image, 'enable')
+  await assert.rejects(choose(image))
+  assert.equal(textEndpoint(), undefined)
+  assert.equal(organizationAccess().model, undefined)
+  await choose(custom)
+  assert.equal(setupOptions().text, custom)
+  assert.equal((await aiCredential('text')).model, 'writer')
+  assert.ok(result.state.assignments.every((job) => job.model === 'vivant-text'))
+  await select()
+  await choose(custom)
+  assert.equal(result.state.setup?.execution, custom)
+  await permit(custom, 'disable')
+  assert.equal(result.state.setup?.conversation?.model, custom)
+  assert.equal(result.state.setup?.execution, undefined)
+  await register(custom, 'writer-next', 'update')
+  await permit(custom, 'enable')
+  assert.equal(textEndpoint(), undefined)
+  await assert.rejects(aiCredential('text'))
+  await choose(custom)
+  assert.equal((await aiCredential('text')).model, 'writer-next')
+  await select()
+  await register(alternate, 'editor')
+  await permit(alternate, 'enable')
+  assert.equal(setupOptions().text, custom)
+  await choose(alternate)
+  assert.equal(result.state.setup?.execution, undefined)
+  assert.equal(result.state.setup?.board, undefined)
+  await select()
+  result = await db.change('charter', result.seq, (state) => ({
+    state: { ...state!, narrative: fixtureNarrative },
+    event: { action: 'narrative', actor: 'test', target: 'platform', label: '企業の原則' },
+  }))
+  result = await saveSetup(
+    db,
+    { action: 'setup', operation: 'start' },
+    crypto.randomUUID(),
+    result.seq,
+    true,
+  )
+  assert.ok(result.state.assignments.every(authorized))
+  await assert.rejects(choose(custom))
+  initAIConfig()
+  result = await installDefaults(db)
+  assert.equal((await aiCredential('text')).model, 'editor')
+  assert.ok(presetReady())
+  await register(text, 'luna')
+  await permit(text, 'enable')
+  await permit(alternate, 'disable')
+  assert.equal(textEndpoint(), undefined)
+  assert.equal(setupOptions().text, alternate)
+  await assert.rejects(aiCredential('text'))
+  assert.equal(presetReady(), false)
+})
+
 test('初回は公式表から候補だけを取得、許可するまで全経路が閉じている。無効化と廃止が実行時にも反映される', async (t) => {
   t.mock.property(process, 'env', { VIVANT_RUNTIME: 'local-container', VIVANT_AI_CONFIG: '' })
   t.after(() => {
@@ -330,6 +460,15 @@ test('初回は公式表から候補だけを取得、許可するまで全経�
   )
   const start = { action: 'setup', operation: 'start' } as const
   const select = { action: 'setup', operation: 'select', execution: sol, board: sol } as const
+  await assert.rejects(
+    saveSetup(
+      db,
+      { action: 'setup', operation: 'conversation', text },
+      crypto.randomUUID(),
+      saved.seq,
+      false,
+    ),
+  )
   assert.deepEqual(saved.state.setup, {})
   const registered = (await db.read())!.state.narrative!
   assert.equal(registered.research?.reviewedAt, registered.at)
@@ -484,8 +623,8 @@ test('管理プロファイルなしで各社の配備を選ぶ。個別の利�
     )
     assert.ok(!JSON.stringify(record).includes(key))
   }
-  const endpoint = 'https://example-test.openai.azure.com'
-  const connection = { endpoint, deployment: 'my-luna', auth: 'key' as const }
+  const connection = individualRoute('my-luna')
+  const { endpoint } = connection
   await assert.rejects(
     change(text, 'register', {
       connection: { ...connection, endpoint: 'https://example.org' },
@@ -496,6 +635,10 @@ test('管理プロファイルなしで各社の配備を選ぶ。個別の利�
   assert.equal(await db.readPluginKey(text), undefined)
   await change(text, 'register', { connection, apiKey: key })
   const token = await db.readPluginKey(text)
+  const originalSeq = record.seq
+  await db.recordModelCheck(text, true, originalSeq)
+  assert.equal((await db.modelChecks()).get(text)?.ok, true)
+  assert.equal((await db.read())?.seq, originalSeq)
   assert.ok(token && !token.includes(key) && !JSON.stringify(record).includes(token))
   await assert.rejects(aiCredential('text'))
   await assert.rejects(change(text, 'enable', { deployment: 'wrong' }))
@@ -548,6 +691,11 @@ test('管理プロファイルなしで各社の配備を選ぶ。個別の利�
   await change(text, 'disable')
   await assert.rejects(aiCredential('text'))
   await change(text, 'update', { connection: { ...connection, auth: 'entra' } })
+  assert.equal((await db.modelChecks()).has(text), false)
+  await db.recordModelCheck(text, true, originalSeq)
+  assert.equal((await db.modelChecks()).has(text), false)
+  await db.recordModelCheck(text, false, record.seq)
+  assert.equal((await db.modelChecks()).get(text)?.ok, false)
   assert.equal(await db.readPluginKey(text), undefined)
   await change(text, 'enable')
   assert.ok(textEndpoint())
@@ -556,5 +704,6 @@ test('管理プロファイルなしで各社の配備を選ぶ。個別の利�
   assert.ok(await db.readPluginKey(text))
   await change(text, 'remove')
   assert.equal(await db.readPluginKey(text), undefined)
+  assert.equal((await db.modelChecks()).has(text), false)
   assert.deepEqual(currentCatalog(), initialCatalog)
 })

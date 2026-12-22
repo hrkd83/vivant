@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import dns from 'node:dns/promises'
 import timers from 'node:timers/promises'
-import test from 'node:test'
+import test, { type TestContext } from 'node:test'
 import { currentCatalog, publishCatalog } from './modelRegistry.ts'
+import { fetchOfficialCatalog } from './officialCatalog.ts'
 import { preparePreset } from './presetWork.ts'
 import type { Assignment, OfficialCatalog } from './schema.ts'
 
@@ -18,6 +19,16 @@ const task: Assignment = {
   sources: [],
   discussion: [],
   results: [],
+}
+
+function mockPublicPages(t: TestContext, pages: string[]) {
+  t.mock.method(dns, 'lookup', async () => [{ address: '192.1.2.3', family: 4 }])
+  t.mock.method(timers, 'setTimeout', async () => {})
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (new URL(url).pathname === '/robots.txt')
+      return new Response('User-agent: *\nAllow: /', { headers: { 'content-type': 'text/plain' } })
+    return new Response(pages.shift(), { headers: { 'content-type': 'text/html' } })
+  })
 }
 
 test('公式3表から掲載107件・廃止日269件を再計数でき、前回比と履歴保持の根拠が一致する', async (t) => {
@@ -55,13 +66,7 @@ test('公式3表から掲載107件・廃止日269件を再計数でき、前回�
     '<h3>Azure OpenAI</h3>' + table('Retirement date', 202, 0, '2028-01-01'),
     '<h2>Azure OpenAI</h2>' + table('Retirement date', 67, 202, 'January 1, 2024'),
   ]
-  t.mock.method(dns, 'lookup', async () => [{ address: '192.1.2.3', family: 4 }])
-  t.mock.method(timers, 'setTimeout', async () => {})
-  t.mock.method(globalThis, 'fetch', async (url: string) => {
-    if (new URL(url).pathname === '/robots.txt')
-      return new Response('User-agent: *\nAllow: /', { headers: { 'content-type': 'text/plain' } })
-    return new Response(pages.shift(), { headers: { 'content-type': 'text/html' } })
-  })
+  mockPublicPages(t, pages)
   const result = await preparePreset({ assignments: [], chat: [] }, task, new AbortController().signal)
   const proof = JSON.parse(result.text)
   assert.deepEqual(proof.掲載照合, { 前回: 3, 継続: 2, 新規: 105, 掲載終了: 1, 今回: 107 })
@@ -171,4 +176,68 @@ test('日付を含む版は同一版だけを比較し、初回・前倒し・�
   await assert.rejects(collect([{ version, date: '2027-02-29' }]), /版と廃止日/)
   await assert.rejects(collect([first[0], next[0]]), /複数の廃止日/)
   assert.deepEqual(currentCatalog().models[0].retirements, first)
+})
+
+test('異なる提供形態の同じIDは一度だけ掲載し、前回の地域・形態を持ち越さない', async (t) => {
+  const prior = currentCatalog()
+  t.after(() => publishCatalog(prior))
+  const base = { provider: 'test', purpose: 'test', regions: ['eastus2'] }
+  const oldDate = { version: 'v1', date: '2024-04-01' }
+  publishCatalog({
+    region: 'global',
+    source: 'prior',
+    asOf: '2025-01-01',
+    models: [
+      { ...base, id: 'zonal', globalStandard: true, version: 'v1', retirement: oldDate.date },
+      {
+        ...base,
+        id: 'old',
+        retirements: [oldDate],
+        offerings: [{ type: 'Data Zone Standard', version: 'v1', regions: ['eastus2'] }],
+      },
+    ],
+  })
+  const table = (column: string, id: string, cell: string) =>
+    '<table><tr><th>Model</th><th>Version</th><th>' +
+    column +
+    '</th></tr><tr><td>' +
+    id +
+    '</td><td>v2</td><td>' +
+    cell +
+    '</td></tr></table>'
+  const pages = [
+    '<h2 id="data-zone-standard">Data Zone Standard</h2>' +
+      table('japaneast', 'zonal', '✅') +
+      '<h2 id="regional-provisioned-managed">Regional Provisioned Managed</h2>' +
+      table('japaneast', 'zonal', '✅'),
+    '<h3>Azure OpenAI</h3>' + table('Retirement date', 'future', '2029-01-01'),
+    '<h2>Azure OpenAI</h2>' + table('Retirement date', 'past', 'January 1, 2024'),
+  ]
+  mockPublicPages(t, pages)
+  const data = await fetchOfficialCatalog(t.signal)
+  const collect = () =>
+    preparePreset({ assignments: [], chat: [] }, task, t.signal, {
+      prices: async () => [],
+      catalog: async () => data,
+    })
+  const result = await collect()
+  const report = JSON.parse(result.text)
+  assert.deepEqual(report.掲載照合, { 前回: 2, 継続: 1, 新規: 0, 掲載終了: 1, 今回: 1 })
+  assert.deepEqual(report.提供形態別の掲載数_重複あり, {
+    'Data Zone Standard': 1,
+    'Regional Provisioned Managed': 1,
+  })
+  const feed = result.publication!.feed
+  assert.equal(feed.id, 'catalog')
+  const current = feed.data.models.find((m) => m.id === 'zonal')!
+  assert.equal(current.globalStandard, undefined)
+  assert.equal(current.retirement, undefined)
+  assert.deepEqual(current.regions, ['japaneast'])
+  assert.equal(current.offerings?.length, 2)
+  const removed = feed.data.models.find((m) => m.id === 'old')!
+  assert.equal(removed.offerings, undefined)
+  assert.deepEqual(removed.regions, [])
+  assert.deepEqual(removed.retirements, [oldDate])
+  data.models.find((m) => m.id === 'zonal')!.offerings![1].regions.push('eastus')
+  await assert.rejects(collect(), /原表とモデル版・地域/)
 })

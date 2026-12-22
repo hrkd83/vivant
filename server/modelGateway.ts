@@ -37,12 +37,8 @@ export const gatewayPaths: Readonly<Partial<Record<PluginOperation, string>>> = 
   read: '/tools/documents/v1/analyze?model=prebuilt-read',
 }
 
-export function supportsGateway(operation?: PluginOperation, id?: string) {
-  if (!operation || !Object.hasOwn(gatewayPaths, operation)) return
-  // These two operations have a fixed upstream deployment.
-  if (operation === 'voice' && id && id !== 'gpt-live-1') return
-  if (operation === 'decision' && id && id !== 'microsoft-decision-1.1') return
-  return true
+export function supportsGateway(operation?: PluginOperation, _id?: string) {
+  return !!operation && Object.hasOwn(gatewayPaths, operation)
 }
 
 export function gatewayFor(operation?: PluginOperation, id?: string) {

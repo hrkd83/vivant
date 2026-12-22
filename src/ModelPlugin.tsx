@@ -6,11 +6,15 @@ import {
   gatewayKeyReference,
   keyReference,
   isGatewayRoute,
+  modelEndpoint,
   requestURL,
   validEndpoint,
 } from '../server/pluginRoute'
-import type { Command, ModelPlugin, ModelRoute } from '../server/schema'
+import type { Command, ModelApi, ModelPlugin, ModelRoute } from '../server/schema'
 import { serviceOperations } from '../server/azureServices'
+import { gatewayBase } from '../server/modelGateway'
+import { inferModelApi, isModelApi, validModelId } from '../server/modelApi'
+import { modelKey } from '../server/foundryCatalog'
 import type { Props } from './Studio'
 import { serviceOf } from './connectionCategories'
 import { ConnectionCheck, DocumentModels, EndpointPreview } from './ConnectionCheck'
@@ -20,12 +24,95 @@ type Change = Extract<Command, { action: 'modelPlugin' }>
 type Update = Omit<Change, 'action' | 'target'>
 export type Configure = (plugin: ModelPlugin) => void
 
+const apiLabels: Record<ModelApi, string> = {
+  text: 'テキスト生成（Responses API）',
+  image: '画像生成（Images API）',
+  embedding: '埋め込み（Embeddings API）',
+  voice: 'リアルタイム音声（Live API）',
+  decision: '意思決定（System One API）',
+}
+
+export function ManualModelDialog({
+  data,
+  configure,
+  close,
+}: Pick<Props, 'data'> & { configure: Configure; close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const [input, setInput] = useState('')
+  const id = input.trim()
+  const match = data.modelPlugins?.find((item) => modelKey(item.id) === modelKey(id))
+  const valid = match ? !serviceOf(match) : validModelId(id)
+  useEffect(() => {
+    dialog.current?.showModal()
+  }, [])
+  function openModel() {
+    if (!valid) return
+    if (match) return configure(match)
+    const suggestedApi = inferModelApi(id)
+    configure({
+      id,
+      name: id,
+      purpose: '接続先で指定された配備名と認証方式を設定してください。',
+      kind: suggestedApi ?? 'other',
+      operation: suggestedApi,
+      suggestedApi,
+      status: 'candidate',
+      deployments: [],
+      configurable: true,
+      apim: true,
+      ...data.modelConnectionDefaults,
+    })
+  }
+  return (
+    <dialog ref={dialog} className="plugin-dialog" aria-labelledby="manual-title" onCancel={close}>
+      <header className="row">
+        <h2 id="manual-title">
+          <PlugZap aria-hidden /> モデルIDで追加
+        </h2>
+        <button type="button" className="square" aria-label="閉じる" onClick={close}>
+          <X />
+        </button>
+      </header>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault()
+          openModel()
+        }}
+      >
+        <p>台帳にないモデルも、Foundry やゲートウェイで使うIDを入力して接続先を設定できます。</p>
+        <label>
+          モデルID
+          <input
+            autoFocus
+            autoComplete="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            placeholder="例　team-model-v1"
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+          />
+        </label>
+        {!!id && !valid && <small className="plugin-warning">モデルIDの形式を確認してください。</small>}
+        {match && valid && <small>「{match.name}」の接続設定を開きます。</small>}
+        <footer className="actions">
+          <button type="button" className="secondary" onClick={close}>
+            キャンセル
+          </button>
+          <button type="submit" className="primary" disabled={!valid}>
+            接続設定へ
+          </button>
+        </footer>
+      </form>
+    </dialog>
+  )
+}
+
 export function pluginStatus(plugin: ModelPlugin) {
   const { status, reason } = plugin
-  if (reason) return { tone: 'unavailable', label: status === 'candidate' ? '登録不可' : '利用不可' }
+  if (reason) return { tone: 'unavailable', label: status === 'candidate' ? '参照のみ' : '利用不可' }
   if (status === 'enabled') return { tone: 'ready', label: '有効' }
   return status === 'candidate'
-    ? { tone: 'available', label: '登録可能' }
+    ? { tone: 'unconfigured', label: '未設定' }
     : { tone: 'unconfigured', label: '無効' }
 }
 
@@ -53,6 +140,7 @@ function directLabel(plugin: ModelPlugin) {
 
 function ConnectionSummary({ plugin }: { plugin: ModelPlugin }) {
   const { connection, deployment, managed } = plugin
+  const api = isModelApi(plugin.operation) ? plugin.operation : undefined
   const gateway = !!connection && isGatewayRoute(connection)
   const source =
     managed || !connection ? '環境の設定' : gateway ? 'API Management（APIM）' : directLabel(plugin)
@@ -70,6 +158,23 @@ function ConnectionSummary({ plugin }: { plugin: ModelPlugin }) {
         <>
           <dt>配備名</dt>
           <dd>{connection?.deployment ?? deployment ?? '未設定'}</dd>
+          <dt>API方式</dt>
+          <dd>{api ? apiLabels[api] : '未指定'}</dd>
+          <dt>接続確認</dt>
+          <dd>
+            {plugin.check ? (
+              <>
+                <span className={plugin.check.ok ? 'plugin-saved' : 'plugin-warning'}>
+                  {plugin.check.ok ? '接続確認成功' : '接続確認失敗'}
+                </span>
+                <small>
+                  {new Date(plugin.check.at).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })} JST
+                </small>
+              </>
+            ) : (
+              '未確認'
+            )}
+          </dd>
         </>
       )}
       <dt>認証方式</dt>
@@ -111,13 +216,25 @@ function ConnectionEditor({
   const current = plugin.managed ? undefined : plugin.connection
   const existing = status === 'registered'
   const [manual, setManual] = useState(!!current || !deployments.length)
-  const custom = configurable && (manual || !deployments.length)
+  const custom = !!configurable && (manual || !deployments.length)
   const [gateway, selectGateway] = useState(
     current ? isGatewayRoute(current) : !!plugin.apim && !!plugin.gateway,
   )
   const [revision, setRevision] = useState(0)
-  const fixed =
-    plugin.kind === 'voice' || plugin.kind === 'decision' ? fixedGatewayDeployment[plugin.kind] : undefined
+  const [directURL, setDirectURL] = useState(gateway ? '' : (current?.endpoint ?? ''))
+  const [gatewayURL, setGatewayURL] = useState((gateway && current?.endpoint) || plugin.gateway || '')
+  const endpoint = gateway ? gatewayURL : directURL
+  const parsed = service ? { endpoint: endpoint.trim() } : modelEndpoint(endpoint.trim(), gateway)
+  const suggested =
+    parsed.api ??
+    plugin.suggestedApi ??
+    (!current?.api && isModelApi(plugin.operation) ? plugin.operation : undefined)
+  const [choice, setChoice] = useState<ModelApi | ''>(
+    current?.api && current.api !== suggested ? current.api : '',
+  )
+  const api = service ? undefined : choice || suggested
+  const operation = service ? plugin.operation : api
+  const mismatch = !!parsed.api && api !== parsed.api
   const [profile, setProfile] = useState(() => {
     const selected = plugin.deployment
     return selected && deployments.includes(selected)
@@ -126,11 +243,10 @@ function ConnectionEditor({
         ? deployments[0]
         : ''
   })
-  const [directURL, setDirectURL] = useState(gateway ? '' : (current?.endpoint ?? ''))
-  const [gatewayURL, setGatewayURL] = useState((gateway && current?.endpoint) || plugin.gateway || '')
-  const endpoint = gateway ? gatewayURL : directURL
   const gatewayAuth = directKey ? 'direct' : 'key'
-  const [deployment, setDeployment] = useState(current?.deployment ?? (gateway ? (fixed ?? id) : ''))
+  const [customDeployment, setDeployment] = useState(current?.deployment)
+  const defaultName = api === 'voice' || api === 'decision' ? fixedGatewayDeployment[api] : id
+  const deployment = customDeployment ?? (gateway ? defaultName : '')
   const [auth, setAuth] = useState(
     current?.auth === 'key'
       ? current.keyEnv || !directKey
@@ -153,19 +269,18 @@ function ConnectionEditor({
     clearSecret()
     selectGateway(apim)
     setAuth(apim ? gatewayAuth : 'entra')
-    setDeployment(apim ? (fixed ?? id) : '')
+    setDeployment(undefined)
     setKeyEnv(apim ? 'VIVANT_APIM_KEY_MAIN' : '')
   }
-  const request = plugin.operation && requestURL(endpoint.trim(), plugin.operation, gateway)
+  const request = !mismatch && operation && requestURL(parsed.endpoint, operation, gateway)
   const preview = custom ? request : plugin.managedURL
-  const validURL = plugin.operation ? !!request : !gateway && validEndpoint(endpoint.trim(), service)
+  const validURL = operation
+    ? !!request
+    : gateway
+      ? !!gatewayBase(parsed.endpoint)
+      : validEndpoint(parsed.endpoint, service)
   const validName = service || deploymentName.test(deployment.trim())
-  const matchesServer =
-    !gateway ||
-    (!!request &&
-      !!plugin.gateway &&
-      !!plugin.operation &&
-      request === requestURL(plugin.gateway, plugin.operation, true))
+  const matchesServer = !gateway || (!!plugin.gateway && gatewayBase(parsed.endpoint) === plugin.gateway)
   const validKey = (gateway ? gatewayKeyReference : keyReference).test(keyEnv.trim())
   const valid = custom
     ? validURL &&
@@ -175,8 +290,9 @@ function ConnectionEditor({
   function draft() {
     if (!custom) return { deployment: profile }
     const connection: ModelRoute = {
-      endpoint: endpoint.trim(),
+      endpoint: parsed.endpoint,
       deployment: service ? '' : deployment.trim(),
+      ...(api && { api }),
       auth: auth === 'entra' ? 'entra' : 'key',
       ...(auth === 'key' && { keyEnv: keyEnv.trim() }),
       ...(gateway && { gateway: true }),
@@ -211,6 +327,34 @@ function ConnectionEditor({
         )}
         {custom ? (
           <>
+            {!service && (
+              <div>
+                <label>
+                  API方式
+                  <select
+                    value={choice}
+                    onChange={(event) => {
+                      clearSecret()
+                      setChoice(event.target.value as ModelApi | '')
+                    }}
+                  >
+                    <option value="">
+                      自動判別{suggested ? '　' + apiLabels[suggested] : '（未判明）'}
+                    </option>
+                    {Object.entries(apiLabels).map(([key, label]) => (
+                      <option key={key} value={key}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {!api && (
+                  <small>
+                    API方式を特定できません。設定は保存できます。接続確認と有効化には方式を選んでください。
+                  </small>
+                )}
+              </div>
+            )}
             {plugin.apim && (
               <label>
                 接続経路
@@ -249,12 +393,13 @@ function ConnectionEditor({
                 />
               </label>
               <small className={endpoint && !validURL ? 'plugin-warning' : ''}>
-                {gateway
-                  ? endpoint && !validURL
-                    ? 'HTTPS のベースURLを確認してください。ポート番号、クエリ、キーは含めません。'
-                    : '組織のゲートウェイのホスト名またはベースURLを入力します。操作パスは自動で追加されます。'
-                  : (service ? 'Azure AI サービス' : 'Foundry') +
-                    ' のベースURLを入力します。クエリやキーは含めません。'}
+                {mismatch
+                  ? 'URLと選択したAPI方式が異なります。URLを確認するか「自動判別」を選んでください。'
+                  : endpoint && !validURL
+                    ? 'HTTPS のURLを確認してください。ポート番号、クエリ、キーは含めません。'
+                    : service
+                      ? (gateway ? 'ゲートウェイ' : 'Azure AI サービス') + ' のベースURLを入力します。'
+                      : 'ベースURLまたはAPIのURLを入力します。APIのパスがあるときは、その方式を優先して自動判別します。'}
               </small>
             </div>
             {preview && <EndpointPreview url={preview} documents={documents} />}
@@ -268,7 +413,6 @@ function ConnectionEditor({
                       spellCheck={false}
                       autoCapitalize="off"
                       placeholder="例　team-model-01"
-                      readOnly={!!gateway && !!fixed}
                       value={deployment}
                       onChange={(event) => setDeployment(event.target.value)}
                     />
@@ -372,7 +516,7 @@ function ConnectionEditor({
         key={revision}
         target={id}
         draft={draft}
-        disabled={disabled || !valid}
+        disabled={disabled || !valid || (custom && !operation)}
         onChecking={onChecking}
       />
       <small>接続定義は無効の状態で保存されます。</small>
@@ -392,9 +536,10 @@ export function ModelPluginDialog({
   plugin,
   send,
   busy,
+  refresh,
   error,
   close,
-}: Pick<Props, 'send' | 'busy'> & {
+}: Pick<Props, 'send' | 'busy' | 'refresh'> & {
   plugin: ModelPlugin
   error?: string
   close: (focus?: boolean) => void
@@ -424,6 +569,7 @@ export function ModelPluginDialog({
   const canEnable =
     status === 'registered' &&
     !reason &&
+    (service || !!plugin.operation) &&
     (plugin.connection || (plugin.deployment && plugin.deployments.includes(plugin.deployment)))
   useEffect(() => {
     dialog.current?.showModal()
@@ -538,6 +684,7 @@ export function ModelPluginDialog({
                   target={id}
                   disabled={busy || locked}
                   onChecking={setChecking}
+                  refresh={refresh}
                 />
               )}
               {reason && <p className="plugin-warning">{reason}</p>}
@@ -547,7 +694,11 @@ export function ModelPluginDialog({
                 </p>
               )}
               {!reason && !enabled && !canEnable && canConfigure && (
-                <p>編集から接続先を指定してください。</p>
+                <p>
+                  {!service && !plugin.operation
+                    ? '接続確認と有効化には「編集」からAPI方式を指定してください。'
+                    : '編集から接続先を指定してください。'}
+                </p>
               )}
               {enabled && (
                 <p>

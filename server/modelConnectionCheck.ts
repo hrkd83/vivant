@@ -3,7 +3,7 @@ import { documentModels } from './azureServices.ts'
 import { checkModelOperation, ModelCheckError, ModelCheckHttpError } from './checkModelOperation.ts'
 import { gatewayTransport } from './gatewayTransport.ts'
 import { pluginCredential } from './pluginAuth.ts'
-import { savedCredential } from './pluginBindings.ts'
+import { pluginOperation, savedCredential } from './pluginBindings.ts'
 import { documentURL, isDocumentModel, type DocumentModel } from './pluginRoute.ts'
 import type { ModelGrant, ModelRoute } from './schema.ts'
 
@@ -36,9 +36,13 @@ export async function checkModelConnection(
     return invalid()
   const { target, connection, apiKey, deployment } = input
   const plugin = modelPlugins(grants).find((p) => p.id === target)
-  if (!plugin?.operation || plugin.reason) return invalid()
+  if (plugin?.reason || (!plugin && !connection)) return invalid()
   const saved = grants.find((g) => g.id === target)
-  const operation = plugin.operation
+  const operation = connection
+    ? (connection.api ??
+      (plugin && !plugin.service ? plugin.suggestedApi : pluginOperation(target, connection)))
+    : plugin?.operation
+  if (!operation) return failed('接続先の API を指定してから確認してください。')
   if (
     input.documentModel !== undefined &&
     (operation !== 'read' || (input.documentModel !== 'all' && !isDocumentModel(input.documentModel)))
@@ -92,7 +96,7 @@ export async function checkModelConnection(
             : 'prebuilt-' + checking + ' の解析要求が受け付けられました。',
       }
     }
-    await checkModelOperation(operation, auth, signal, request)
+    await checkModelOperation(operation, { ...auth, target }, signal, request)
     return { ok: true, message: '接続を確認しました。正常な応答を受信しました。' }
   } catch (error) {
     const failure = (message: string) =>

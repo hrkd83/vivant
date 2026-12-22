@@ -14,7 +14,7 @@ export const definitions: Pick<PresetJob, 'id' | 'title' | 'description' | 'freq
     id: 'catalog',
     title: 'Foundry モデル台帳の更新',
     description:
-      'グローバル標準モデルとAzure AIサービスの提供状況、版別の廃止予定と履歴を調べ、利用許可と分けて記録します。',
+      '提供形態ごとのモデルとAzure AIサービスの提供状況、版別の廃止予定と履歴を調べ、利用許可と分けて記録します。',
     frequency: '毎日',
   },
   {
@@ -97,7 +97,7 @@ const designs: Record<PresetId, Design> = {
   catalog: {
     source: 'Foundry 公式モデル情報の更新候補',
     scope:
-      'Microsoft公式のGlobal Standard提供表、版別の廃止予定と廃止履歴、Foundry Toolsのサービス一覧と前回との差分。',
+      'Microsoft公式の提供形態別・地域別のモデル一覧、版別の廃止予定と廃止履歴、Foundry Toolsのサービス一覧と前回との差分。',
     outcome: '掲載状況と版別の廃止日の変化による影響と注意点を、検証結果に沿って短く報告する。',
     rules: quality + publish + '掲載終了から廃止を推定しない。掲載とこの環境での配備・利用許可は区別する。',
     step: {
@@ -207,7 +207,19 @@ export function standardDesign(job: Assignment) {
     job.supersededBy
   )
     return false
-  return Object.entries(presetDesign(job.presetId)).every(([key, value]) =>
+  const design = presetDesign(job.presetId)
+  // Existing grants carry a digest of the exact shipped description and
+  // scope. Preserve that pair only, without rewriting the stored approval.
+  if (
+    job.presetId === 'catalog' &&
+    job.brief ===
+      '毎日、グローバル標準モデルとAzure AIサービスの提供状況、版別の廃止予定と履歴を調べ、利用許可と分けて記録します。'
+  ) {
+    design.brief = job.brief
+    design.sources[0].scope =
+      'Microsoft公式のGlobal Standard提供表、版別の廃止予定と廃止履歴、Foundry Toolsのサービス一覧と前回との差分。'
+  }
+  return Object.entries(design).every(([key, value]) =>
     isDeepStrictEqual(job[key as keyof Assignment], value),
   )
 }

@@ -38,6 +38,24 @@
   color: #a6bcd5;
   font-size: 11px;
 }
+.connection-state .check-state[data-success='true'] {
+  color: #87dfd1;
+}
+.connection-state .check-state[data-success='false'] {
+  color: #ffd19a;
+}
+.model-facts .catalog-offering {
+  padding: 0;
+  border: 0;
+}
+.model-facts .catalog-offering + .catalog-offering {
+  margin-top: 8px;
+}
+.model-facts .catalog-offering summary {
+  color: #c0d8fa;
+  margin: 0;
+  font-size: 13px;
+}
 .model-facts {
   width: min(94vw, 625px);
   overflow-wrap: anywhere;

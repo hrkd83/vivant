@@ -114,7 +114,10 @@ export type BoardPolicy = {
 }
 export type ExecutionEffort = 'low' | 'medium' | 'high'
 export type ResearchServices = { documents?: string; language?: string }
+export type ModelApi = 'text' | 'image' | 'embedding' | 'voice' | 'decision'
 export type ModelRoute = {
+  /** Undefined is a legacy route. Null keeps an unresolved draft inactive. */
+  api?: ModelApi | null
   endpoint: string
   deployment: string
   auth: 'entra' | 'key'
@@ -122,6 +125,8 @@ export type ModelRoute = {
   gateway?: true
 }
 export type ModelPlugin = {
+  suggestedApi?: ModelApi
+  check?: { ok: boolean; at: string }
   documentModels?: import('./pluginRoute.ts').DocumentModel[]
   apim?: boolean
   operation?: import('./pluginRoute.ts').PluginOperation
@@ -462,6 +467,7 @@ export type Assignment = {
   results: Result[]
 }
 export type Setup = {
+  conversation?: { model: string; binding: string }
   execution?: string
   board?: string
   completedAt?: string
@@ -590,6 +596,7 @@ export type OfficialCatalog = {
     provider: string
     purpose: string
     regions: string[]
+    offerings?: { type: string; version: string; regions: string[] }[]
     interfaces?: string[]
     documented?: boolean
     retirement?: string
@@ -697,6 +704,7 @@ export type Dashboard = LedgerRecord<Session> & {
   advisors?: string[]
   modelCatalog?: ModelConnection[]
   modelPlugins?: ModelPlugin[]
+  modelConnectionDefaults?: { directKey: boolean; gateway?: string }
   catalogIssue?: string
   speech?: boolean
   boardRoute?: { executionModel: string; name: string; effort: 'high' }
@@ -718,6 +726,7 @@ export type Command =
     }
   | { action: 'refreshCatalog' }
   | { action: 'refreshSetupRates' }
+  | { action: 'setup'; operation: 'conversation'; text: string }
   | { action: 'setup'; operation: 'select'; execution: string; board: string }
   | { action: 'setup'; operation: 'start' }
   | {

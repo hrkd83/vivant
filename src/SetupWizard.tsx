@@ -103,7 +103,7 @@ function Catalog({ data, send, busy }: Props) {
         <div>
           <b>モデル台帳を取得しました</b>
           <p>
-            Foundry のグローバル標準モデル {models.length} 件
+            モデル {models.length} 件
             {catalog.services?.length
               ? `、提供中の Azure AI サービス ${catalog.services.filter((s) => s.state === 'available').length} 件`
               : ''}
@@ -204,8 +204,22 @@ function AnalysisServices({ data, configure }: { data: Dashboard; configure?: Co
   )
 }
 
-function Conversation({ data, configure }: { data: Dashboard; configure?: Configure }) {
+function Conversation({ data, configure, send, busy }: Props & { configure?: Configure }) {
   const text = data.modelPlugins?.find((m) => m.id === data.setupOptions?.text)
+  const alternatives = (data.modelPlugins ?? []).filter(
+    (m) =>
+      m.kind === 'text' &&
+      !serviceOf(m) &&
+      !!m.connection &&
+      enabled(m) &&
+      (m.id !== text?.id || !data.organization?.model),
+  )
+  const [selected, setSelected] = useState('')
+  const choice = alternatives.find((m) => m.id === selected)
+  async function switchConversation() {
+    if (busy || !choice || !configure) return
+    if (await send({ action: 'setup', operation: 'conversation', text: choice.id })) setSelected('')
+  }
   return (
     <>
       <p>
@@ -246,8 +260,44 @@ function Conversation({ data, configure }: { data: Dashboard; configure?: Config
       </div>
       {configure && enabled(text) && !data.organization?.model && (
         <p role="status" className="setup-warning">
-          この接続はAIハヤトの会話には許可されていません。接続設定から無効化し、会話に使える接続先を登録してください。
+          この接続はAIハヤトの会話には許可されていません。接続先を確認し、会話モデルを選び直してください。
         </p>
+      )}
+      {configure && (
+        <div className="setup-purpose">
+          <small>
+            <a href="#connections">外部接続</a>
+            で追加して有効にした個別のテキストモデルも、AIハヤトの会話に使えます。
+          </small>
+          {alternatives.length > 0 && (
+            <>
+              <select
+                aria-label="AIハヤトの会話に使うモデル"
+                value={choice?.id ?? ''}
+                disabled={busy}
+                onChange={(event) => setSelected(event.target.value)}
+              >
+                <option value="">会話に使うテキストモデルを選択</option>
+                {alternatives.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                  </option>
+                ))}
+              </select>
+              <div className="setup-purpose-details">
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy || !choice}
+                  onClick={() => void switchConversation()}
+                >
+                  会話モデルを変更
+                </button>
+                {choice && <small>変更後はこの接続先に会話を送信します。</small>}
+              </div>
+            </>
+          )}
+        </div>
       )}
       <small>テキストだけで始められます。音声はあとから追加でき、有効にすると通話ボタンが使えます。</small>
     </>
@@ -608,7 +658,7 @@ export function SetupWizard(props: Props & { error?: string }) {
               (current === 0 || current === 4 || !data.state.setupRates?.data.length) && (
                 <SetupRates {...props} />
               )}
-            {current === 1 && <Conversation data={data} configure={configure} />}
+            {current === 1 && <Conversation {...props} configure={configure} />}
             {current === 2 && (
               <>
                 {!readOnly && selectionsMatch && !saved && (

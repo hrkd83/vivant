@@ -4,6 +4,7 @@ import childProcess from 'node:child_process'
 import fs from 'node:fs'
 import { pluginRoute, pluginCredential, type PluginRoute, type PluginOperation } from './pluginAuth.ts'
 import { cognitiveResource, foundryResource } from './azure.ts'
+import { modelEndpoint, requestURL } from './pluginRoute.ts'
 
 const endpoint = 'https://assets.services.ai.azure.com'
 const direct = 'https://assets.openai.azure.com'
@@ -60,6 +61,11 @@ test('公開Azureのルートを正規化し、個々の操作ごとに送信先
     throw Error('unexpected authentication')
   })
   for (const op of operations) {
+    if (!isService(op)) {
+      const parsed = modelEndpoint(paths[op], false)
+      assert.equal(parsed.api, op)
+      assert.equal(requestURL(parsed.endpoint, op), paths[op])
+    }
     const checked = pluginRoute(
       {
         ...operationRoute(op),

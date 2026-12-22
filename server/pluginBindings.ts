@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { pluginCredential, pluginRoute, type PluginOperation } from './pluginAuth.ts'
-import { definitions, versionedModel } from './modelCatalog.ts'
+import { inferModelApi, isModelApi } from './modelApi.ts'
 import { serviceOperation, validDocumentBundle } from './azureServices.ts'
 import { registeredModel, individualBindings, serviceRetired } from './modelRegistry.ts'
 import type { ModelGrant, ModelRoute } from './schema.ts'
@@ -9,14 +9,19 @@ import type { PluginVault } from './pluginSecrets.ts'
 export const textId = 'gpt-6-luna',
   liveId = 'gpt-live-1',
   decisionId = 'microsoft-decision-1.1'
-export function pluginOperation(id: string): PluginOperation | undefined {
-  const versioned = versionedModel(id)
-  if (versioned?.id === id) return versioned.kind
-  return serviceOperation(id) ?? definitions.find((d) => d.id === id)?.kind
+export function pluginOperation(id: string, connection = active.get(id)): PluginOperation | undefined {
+  const service = serviceOperation(id)
+  if (service) return service
+  if (connection?.api !== undefined) return isModelApi(connection.api) ? connection.api : undefined
+  // Saved routes predating the API field keep their original transport even
+  // if a later catalog refresh changes the advertised capabilities.
+  return inferModelApi(id, connection ? undefined : registeredModel(id)?.interfaces)
 }
 export function routeHash(id: string, c: ModelRoute) {
   return createHash('sha256')
-    .update(JSON.stringify([id, c.endpoint, c.deployment, c.auth, c.keyEnv ?? null]))
+    .update(
+      JSON.stringify([id, c.endpoint, c.deployment, c.auth, c.keyEnv ?? null, ...(c.api ? [c.api] : [])]),
+    )
     .digest('hex')
 }
 export function validCustomVersion(id: string) {
@@ -57,7 +62,7 @@ let active = new Map<string, ModelRoute>()
 // The server may have removed or changed its gateway after registration.
 // Keep affected grants editable without accepting a different destination.
 export function verifiedConnection(id: string, connection: ModelRoute) {
-  const op = pluginOperation(id)
+  const op = pluginOperation(id, connection)
   if (!op) return
   try {
     const checked = pluginRoute(connection, op, id)
@@ -97,7 +102,7 @@ export function billingModel(headers: object | string | undefined, fallback: str
 // A saved connection can be checked before it is enabled. Only read a
 // key sealed for that exact saved definition, never for an edited draft.
 export async function savedCredential(id: string, connection: ModelRoute, signal?: AbortSignal) {
-  const op = pluginOperation(id)
+  const op = pluginOperation(id, connection)
   const c = verifiedConnection(id, connection)
   if (!c || !op) throw Error('接続を再確認してください。')
   let key: string | undefined

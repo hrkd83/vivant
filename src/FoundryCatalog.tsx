@@ -9,7 +9,7 @@ import {
   ModelDetails,
   ModelStatus,
   Source,
-  globalStandard,
+  offeringTypes,
   retirementDates,
   type CatalogIndex,
 } from './ModelFacts'
@@ -130,16 +130,23 @@ export function FoundryCatalog({
   const [page, setPage] = useState(1)
   const providers = [...new Set(candidates.map((m) => m.provider))].sort((a, b) => a.localeCompare(b))
   const terms = query.trim().split(/\s+/).map(modelKey).filter(Boolean)
-  const tagged = candidates.map((m) => ({
-    ...m,
-    facts: index.facts(m.id, m.name ?? m.id),
-    group: tagGroup(
-      'model:' + modelKey(m.id),
-      m.name ?? m.id,
-      m.plugin?.kind === 'voice' ? ['リアルタイム音声'] : candidateCategories(m),
-      overrides,
-    ),
-  }))
+  const tagged = candidates.map((m) => {
+    const types = offeringTypes(m)
+    const selected = m.offerings?.filter((o) => o.type === status)
+    return {
+      ...m,
+      types,
+      regions: selected?.length ? [...new Set(selected.flatMap((o) => o.regions))] : m.regions,
+      facts: index.facts(m.id, m.name ?? m.id),
+      group: tagGroup(
+        'model:' + modelKey(m.id),
+        m.name ?? m.id,
+        m.plugin?.kind === 'voice' ? ['リアルタイム音声'] : candidateCategories(m),
+        overrides,
+      ),
+    }
+  })
+  const types = [...new Set(tagged.flatMap((m) => m.types))].sort()
   const active = tagged.some((m) => m.group.values.includes(category)) ? category : ''
   useEffect(() => {
     if (category && !active) {
@@ -153,11 +160,8 @@ export function FoundryCatalog({
       (!provider || m.provider === provider) &&
       (!area || area === availability(m, region)) &&
       (!status ||
-        (status === 'ready' && !!m.plugin && !m.plugin.reason) ||
-        (status === 'blocked' && !!m.plugin?.reason) ||
-        (status === 'standard' && m.globalStandard === true) ||
-        (status === 'unknown' && m.globalStandard === undefined) ||
-        (status === 'other' && m.globalStandard === false) ||
+        m.types.includes(status) ||
+        (status === 'unknown' && !m.types.length) ||
         (status === 'scheduled' && retirementDates(m).some((d) => d.status === '廃止予定')) ||
         (status === 'retired' && retirementDates(m).some((d) => d.status === '廃止済み')) ||
         (status === 'rates' && m.facts.rates.length > 0)) &&
@@ -170,6 +174,8 @@ export function FoundryCatalog({
             m.purpose,
             m.plugin?.usage,
             m.version,
+            ...m.types,
+            ...(m.offerings ?? []).map((item) => item.version),
             ...(m.retirements ?? []).map((r) => r.version),
             ...m.group.values,
             ...(m.interfaces ?? []),
@@ -247,13 +253,13 @@ export function FoundryCatalog({
       )}
       {historical ? (
         <p>
-          グローバル標準の候補に含まれないモデルの廃止予定・履歴です。版ごとの日付はモデル情報に記載しています。
+          現行の提供表に掲載されていないモデルの廃止予定・履歴です。版ごとの日付はモデル情報に記載しています。
         </p>
       ) : (
         !!candidates.length && (
           <p>
             {index.managed && '使いたいモデルの「登録」から接続先を指定できます。'}
-            モデル情報で対応API、廃止予定、公開単価を確認できます。
+            モデル情報で提供形態ごとの版と地域、廃止予定、公開単価を確認できます。
           </p>
         )
       )}
@@ -279,7 +285,7 @@ export function FoundryCatalog({
               <input
                 type="search"
                 aria-label="追加候補を検索"
-                placeholder="モデルID・タグ・用途・API・地域で検索"
+                placeholder="モデルID・提供形態・用途・API・地域で検索"
                 value={query}
                 onChange={(e) => {
                   setQuery(e.target.value)
@@ -288,26 +294,27 @@ export function FoundryCatalog({
               />
             </label>
             <select
-              aria-label="登録・対応・廃止情報"
+              aria-label="提供形態・廃止情報・単価"
               value={status}
               onChange={(e) => {
                 setStatus(e.target.value)
                 setPage(1)
               }}
             >
-              <option value="">すべての状態</option>
-              {index.managed && !historical && (
-                <>
-                  <option value="ready">登録可能</option>
-                  <option value="blocked">登録不可</option>
-                </>
-              )}
-              <option value="standard">グローバル標準対応</option>
-              <option value="unknown">標準対応未確認</option>
-              <option value="other">標準対象外</option>
-              <option value="scheduled">廃止予定の版あり</option>
-              <option value="retired">廃止済みの版あり</option>
-              <option value="rates">公開単価あり</option>
+              <option value="">すべての提供形態</option>
+              <optgroup label="提供形態">
+                {types.map((type) => (
+                  <option value={type} key={type}>
+                    {type}
+                  </option>
+                ))}
+                <option value="unknown">提供形態未確認</option>
+              </optgroup>
+              <optgroup label="廃止情報・単価">
+                <option value="scheduled">廃止予定の版あり</option>
+                <option value="retired">廃止済みの版あり</option>
+                <option value="rates">公開単価あり</option>
+              </optgroup>
             </select>
             <select
               aria-label="提供元"
@@ -399,7 +406,7 @@ export function FoundryCatalog({
                   <th scope="col">カテゴリ</th>
                   <th scope="col">提供元</th>
                   <th scope="col">用途・対応API</th>
-                  <th scope="col">グローバル標準</th>
+                  <th scope="col">提供形態</th>
                   <th scope="col">接続設定</th>
                 </tr>
               </thead>
@@ -428,9 +435,12 @@ export function FoundryCatalog({
                         {!!m.interfaces?.length && <small>{m.interfaces.join(' ／ ')}</small>}
                       </div>
                     </td>
-                    <td data-label="標準対応">
-                      <div data-coverage={m.globalStandard === true ? 'global' : 'unknown'}>
-                        {globalStandard(m)}
+                    <td data-label="提供形態">
+                      <div data-coverage={m.types.length ? 'listed' : 'unknown'}>
+                        {m.types.includes(status) ? status : (m.types[0] ?? '未確認')}
+                        {m.types.length > 1 && (
+                          <small title={m.types.join(' ／ ')}>ほか{m.types.length - 1}形態</small>
+                        )}
                         {area && m.regions.length > 0 && (
                           <details>
                             <summary>{coverage(region)[availability(m, region)]}（参考）</summary>

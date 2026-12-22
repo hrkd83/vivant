@@ -57,6 +57,26 @@ async function run(
   return { rates, report }
 }
 
+test('別の提供形態だけが対応する地域ではGlobal Standard単価を照合しない', async (t) => {
+  priceAPI(t, [image])
+  const source = {
+    models: [
+      {
+        ...published('gpt-image-2.6-flare'),
+        regions: ['westus', 'eastus2'],
+        offerings: [
+          { type: 'Global Standard', version: '1', regions: ['westus'] },
+          { type: 'Data Zone Standard', version: '1', regions: ['eastus2'] },
+        ],
+      },
+    ],
+  }
+  const infer = t.mock.fn(async () => reply(yes))
+  const { report } = await run(t.signal, infer, [], source)
+  assert.equal(infer.mock.callCount(), 0)
+  assert.equal(report.accepted, 0)
+})
+
 test('候補は東部の最新適用額に絞り、同日同地域で値が衝突したら推論前に停止する', async (t) => {
   const rows = [
     { ...image, armRegionName: 'Global', retailPrice: 100 },

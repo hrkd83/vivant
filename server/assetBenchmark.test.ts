@@ -3,7 +3,7 @@ import test, { type TestContext } from 'node:test'
 import { initAIConfig, installLocalFoundry } from './ai-config.ts'
 import { benchmarkTool } from './assetBenchmark.ts'
 import { assetCharge } from './assetCharge.ts'
-import { currentRates, pricedAt, publishRates } from './modelRegistry.ts'
+import { acceptInventory, currentRates, pricedAt, publishRates } from './modelRegistry.ts'
 import type { OfficialRate, WorkTool } from './schema.ts'
 
 const route = { resource: 'local-evaluation', keyResourceGroup: 'test' }
@@ -255,6 +255,42 @@ const imageUsage = {
   output_tokens_details: { image_tokens: 100, text_tokens: 0 },
   total_tokens: 150,
 }
+
+test('画像の略称は照合済みの同じ単価群だけで換算し、別の提供形態には転用しない', (t) => {
+  const rates = pricing(t)
+  t.after(() => acceptInventory(undefined))
+  const expected = assetCharge(image.model, imageUsage)
+  assert.ok(expected)
+  const id = 'gpt-image-2.6-sunburst'
+  const prices = rates
+    .filter((r) => r.model === image.model)
+    .map((r) => {
+      const meter = r.meter.replace('Image-2.5-flare', 'Image26 sunbst')
+      const match = {
+        sku: meter.replace(' 1M Tokens', ''),
+        product: 'Azure OpenAI Media',
+        reason: '照合済み',
+      }
+      return { ...r, model: id, meter, match }
+    })
+  publishRates(prices, '2025-01-02')
+  assert.equal(assetCharge(id, imageUsage), expected)
+  publishRates(
+    prices.map((r) => ({ ...r, match: undefined })),
+    '2025-01-02',
+  )
+  assert.equal(assetCharge(id, imageUsage), undefined)
+  publishRates(
+    prices.map((r) => (r.meter.includes(' img opt ') ? { ...r, region: 'other' } : r)),
+    '2025-01-02',
+  )
+  assert.equal(assetCharge(id, imageUsage), undefined)
+  publishRates(prices, '2025-01-02')
+  for (const sku of ['Standard', 'DataZoneStandard', 'GlobalProvisionedManaged']) {
+    acceptInventory([{ id, name: id, version: '2.6', state: 'Succeeded', sku }])
+    assert.equal(assetCharge(id, imageUsage), undefined)
+  }
+})
 test('画像比較は生成の入力・出力別の単価を使い、視覚評価が同点の場合だけ費用を優先する', async (t) => {
   pricing(t)
   let same = true

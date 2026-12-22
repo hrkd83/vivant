@@ -15,7 +15,7 @@ import { officialTools } from './webTools.ts'
 
 // This allowlist is only for presentation keys, never for routing or credentials.
 
-export function knownConnection(target: string, available: Endpoint[]) {
+export function knownConnection(target: string, available: Endpoint[], grants: { id: string }[] = []) {
   if (typeof target !== 'string') return false
   if (officialTools.some(({ id }) => target === 'official:' + id)) return true
   if (target.startsWith('endpoint:')) return available.some((ep) => target === 'endpoint:' + ep.id)
@@ -24,6 +24,7 @@ export function knownConnection(target: string, available: Endpoint[]) {
   if (!key) return false
   if (registeredModel(key) && modelKey(key) === key) return true
   const matches = (name: string) => modelKey(name) === key
+  if (grants.some((grant) => matches(grant.id))) return true
   if (available.some((ep) => ep.protocol === 'LLM' && matches(ep.name))) return true
   if (modelCatalog().some((m) => matches(m.id) || matches(m.name))) return true
   if (advisorModels().some((model) => matches(advisorName(model)))) return true

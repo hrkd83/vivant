@@ -8,9 +8,13 @@
 
 URL を入力すると、画面に操作ごとの POST 先が表示されます。会社が案内する API の URL と見比べ、ドメインとパスが合っていることを確かめてから認証情報を入力してください。プレビューの表示だけではリクエストは送信されません。
 
+「モデルIDで追加」で公開台帳にないモデルも登録できます。モデルの API 方式は、対応する操作の URL、台帳にある API 情報、モデル名の順に候補を探します。判別できない場合は提供元に合わせて指定できます。API 方式が未指定のままでも接続先を保存できます。確認や有効化には API 方式の指定が必要です。異なる方式を使う場合は、接続先側に対応する API が必要です。
+
 「接続確認」は任意です。登録前や編集中に使えます。登録後は「接続設定」を開くと、有効化の前後にかかわらず確認できます。**試験用のデータで実際に API を呼び出すため、利用料が発生する場合があります。** 会話履歴や業務資料は送りません。
 
 確認に成功しても、設定の保存、モデルの利用許可、自動運用の開始は行いません。新しい接続は「接続定義を登録」で保存し、送信先と利用目的を確認してから「利用を許可して有効化」を押します。
+
+登録済みモデルの「接続確認」では最新の成否と日時を記録します。登録前や編集中に試した結果は保存されません。接続定義を変更すると、その接続は未確認に戻ります。確認の成否と有効・無効は別々に表示されます。
 
 初期設定のステップ3「運用モデル」または「外部接続」で、次のサービスを個別に登録・有効化できます。どちらも任意で、配備名は不要です。有効にしたサービスは[企業サイトの調査](polite-web.md#company-site)で必要なときに自動で使います。
 
@@ -22,7 +26,7 @@ URL を入力すると、画面に操作ごとの POST 先が表示されます�
 ## API Management 経由で利用する場合
 
 1. 会社が案内するモデル API のベース URL と配備名を確認します。管理ポータルの URL は使いません。
-2. 「API Management（APIM）」を選びます。「ゲートウェイURL」に `https://models.example.org` のように `https://` と完全修飾ドメイン名（FQDN）を入力します。ポート番号、クエリ、フラグメント、キー、操作別のパスは含めません。
+2. 「API Management（APIM）」を選びます。「ゲートウェイURL」に `https://models.example.org` のようなベース URL を入力します。モデルの場合は、下表の操作別のパスまで含む URL も使えます。ポート番号、クエリ、フラグメント、キーは含めません。
 3. 配備名と POST 先を確認し、購読キーの入力方法を選びます。利用できるモデルと操作は購読によって異なります。初期設定では、たとえばハヤトと業務用に `gpt-6-luna`、経営ボード用に `gpt-6.2-sol` を設定します。
 4. 必要に応じて[接続を確認](#check)し、モデルごとに登録・有効化します。接続先を変更するときは、無効化してから URL と購読キーを設定し直し、再度有効化します。
 
@@ -38,8 +42,8 @@ URL を入力すると、画面に操作ごとの POST 先が表示されます�
 | 会話、業務実行、経営ボード | `/models/openai/v1/responses` | Responses に対応したモデル |
 | 画像生成 | `/models/openai-images/v1/generations` | PNG の Base64 応答 |
 | 埋め込み | `/models/openai-embeddings/v1/embeddings` | OpenAI 形式 |
-| Microsoft Decision | `/models/microsoft-decision/v1/systemone` | `decision-1.1` 固定 |
-| GPT-Live | `/models/openai-live/v1/sessions` | `gpt-live-1` 固定。WebRTC の SDP を交換 |
+| Microsoft Decision | `/models/microsoft-decision/v1/systemone` | 配備名の初期値は `decision-1.1` |
+| GPT-Live | `/models/openai-live/v1/sessions` | 配備名の初期値は `gpt-live-1`。WebRTC の SDP を交換 |
 | Speech 合成、認識 | `/models/azure-speech/v1/synthesize`、`/models/azure-speech/v1/recognize` | 16 kHz、16 bit、モノラル PCM の WAV。操作別に有効化 |
 | Document Intelligence | `/tools/documents/v1/analyze?model=prebuilt-read` | 文書解析を許可した購読。モデルに応じて `prebuilt-layout`、`prebuilt-invoice` に切り替え |
 
