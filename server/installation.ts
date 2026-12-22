@@ -12,14 +12,14 @@ import {
 } from './ai-config.ts'
 import { textId, protectKey } from './pluginBindings.ts'
 import { designDigest, reviewInterval } from './boardPolicy.ts'
-import { currentCatalog, publishCatalog } from './modelRegistry.ts'
+import { currentCatalog, currentRates, publishCatalog } from './modelRegistry.ts'
 import { fetchAzureServices } from './azureServiceCatalog.ts'
 import { serviceOperations } from './azureServices.ts'
 import { preparePreset } from './presetWork.ts'
 import { publishFeed } from './presets.ts'
 import { ensurePresetAssignments, presetSeats } from './presetAssignments.ts'
 import { standardDesign } from './presetDesign.ts'
-import type { Command, Session } from './schema.ts'
+import type { Assignment, Command, Session } from './schema.ts'
 import type { openLedger } from './ledger.ts'
 import { check } from './platform.ts'
 
@@ -235,6 +235,86 @@ export function discoveryDue(state: Session, manual = false) {
   return !last || Date.now() - Date.parse(last) >= reviewInterval
 }
 
+// Only the untouched product routine may supply a setup estimate. It has
+// no execution model or board decision yet, and this read must not create one.
+function setupPriceJob(state: Session) {
+  if (
+    !state.setup ||
+    state.setup.completedAt ||
+    state.active ||
+    state.concurrentChat ||
+    state.setupRates?.data.length ||
+    currentRates().length
+  )
+    return
+  const job = state.assignments.find((j) => j.presetId === 'prices')
+  if (
+    job?.approved &&
+    job.presetApproval?.version === 1 &&
+    !job.board &&
+    !job.boardHistory?.length &&
+    !job.boardQueue &&
+    !job.candidate &&
+    !job.lastReview &&
+    !job.presetAttemptAt &&
+    !job.results.length &&
+    standardDesign(job) &&
+    job.presetApproval.fingerprint === designDigest(job)
+  )
+    return job
+}
+
+async function readSetupRates(
+  state: Session,
+  job: Assignment,
+  signal: AbortSignal,
+  source?: Parameters<typeof preparePreset>[3],
+): Promise<Session['setupRates']> {
+  signal.throwIfAborted()
+  const packet = await preparePreset(state, job, signal, source).catch(() => undefined)
+  signal.throwIfAborted()
+  const feed = packet?.publication?.feed
+  if (feed?.id === 'prices') return { asOf: feed.asOf, data: feed.data }
+}
+
+function saveSetupRates(state: Session, rates: Session['setupRates']) {
+  if (rates) {
+    state.setupRates = rates
+    delete state.setupRatesIssue
+  } else state.setupRatesIssue = 'Azure の公開単価を取得・検証できませんでした。'
+}
+
+export async function retrySetupRates(
+  db: DB,
+  id: string,
+  seq: number,
+  signal: AbortSignal,
+  source?: Parameters<typeof preparePreset>[3],
+) {
+  const current = (await db.read())!
+  const job = setupPriceJob(current.state)
+  check(
+    current.seq === seq && currentCatalog().models.length && job,
+    '初期設定の単価取得の対象ではありません。最新の状態を確認してください。',
+  )
+  const rates = await readSetupRates(current.state, job, signal, source)
+  return db.change(id, seq, (prev) => {
+    signal.throwIfAborted()
+    const state = prev!
+    check(setupPriceJob(state)?.id === job.id, '単価の取得状態が変わりました。')
+    saveSetupRates(state, rates)
+    return {
+      state,
+      event: {
+        action: 'refreshSetupRates',
+        target: job.id,
+        actor: 'Vivant',
+        label: rates ? '初期設定の費用概算用に公開単価を取得しました。' : state.setupRatesIssue!,
+      },
+    }
+  })
+}
+
 // The very first collection has no authorized LLM. Execute only the standard
 // preset's public read and parser checks. Its output is an inert candidate
 // list. No invented quality verdict, operational result or board vote.
@@ -298,6 +378,11 @@ export function initialDiscovery(
       const captured = await preparePreset(current.state, job, signal, source).catch(() => undefined)
       signal.throwIfAborted()
       const update = captured?.publication
+      // Collect both public sources before exposing candidate models. Prices
+      // remain provisional until the normal, independently reviewed run.
+      const prices =
+        update?.feed.id === 'catalog' && !job.presetBootstrapAt ? setupPriceJob(current.state) : undefined
+      const rates = prices ? await readSetupRates(current.state, prices, signal, source) : undefined
       const issue =
         '公式台帳を取得できませんでした。公開元の応答とネットワークを確認して、再取得してください。'
       const record = await db.change(
@@ -318,6 +403,7 @@ export function initialDiscovery(
             return { state, event }
           }
           delete state.catalogIssue
+          if (prices && setupPriceJob(state)?.id === prices.id) saveSetupRates(state, rates)
           entry.presetBootstrapAt = new Date().toISOString()
           event.label = '初期設定の候補収集（公式表の形式検査・利用許可なし） ' + update.summary
           return { state, event, discovery: update.feed }

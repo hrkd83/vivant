@@ -268,7 +268,10 @@ function newAssignment(brief: string): Assignment {
 }
 export function change(previous: Session, cmd: Command, available = endpoints()): Mutation {
   check(
-    cmd.action !== 'refreshCatalog' && cmd.action !== 'modelPlugin' && cmd.action !== 'setup',
+    cmd.action !== 'refreshCatalog' &&
+      cmd.action !== 'refreshSetupRates' &&
+      cmd.action !== 'modelPlugin' &&
+      cmd.action !== 'setup',
     '外部接続の専用操作を使用してください。',
   )
   guardPresetCommand(previous, cmd)
@@ -1777,6 +1780,10 @@ async function applyCommand(
         (s) => {
           const at = new Date().toISOString()
           const completed = locate(s, target)
+          if (publication?.feed.id === 'prices') {
+            delete s.setupRates
+            delete s.setupRatesIssue
+          }
           delete completed.lastQualityHold
           invalidatePortfolio(s, target)
           // Only the latest comparable input is available to daily and weekly trials.

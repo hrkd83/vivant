@@ -18,12 +18,18 @@ import {
   aiCredential,
 } from './ai-config.ts'
 import { initial, apply } from './platform.ts'
-import { initialDiscovery, installDefaults, savePlugin, saveSetup } from './installation.ts'
+import {
+  initialDiscovery,
+  installDefaults,
+  retrySetupRates,
+  savePlugin,
+  saveSetup,
+} from './installation.ts'
 import { openLedger } from './ledger.ts'
 import { createPresets } from './presets.ts'
-import { acceptInventory, currentCatalog, publishCatalog } from './modelRegistry.ts'
+import { acceptInventory, currentCatalog, currentRates, publishCatalog } from './modelRegistry.ts'
 import { authorized } from './boardPolicy.ts'
-import type { Session, OfficialCatalog } from './schema.ts'
+import type { Session, OfficialCatalog, OfficialRate } from './schema.ts'
 
 import { ensurePresetAssignments } from './presetAssignments.ts'
 
@@ -75,6 +81,104 @@ const catalog: OfficialCatalog = {
   ].map((id) => ({ id, provider: 'test', purpose: 'test', regions: [], globalStandard: true })),
 }
 const feeds = { prices: async () => [], catalog: async () => catalog }
+const rate: OfficialRate = {
+  model: text,
+  kind: 'input',
+  region: 'eastus2',
+  unit: '1M',
+  meterId: crypto.randomUUID(),
+  meter: 'input',
+  effective: '2024-01-01T00:00:00Z',
+  yen: 100,
+  perMillion: 100,
+}
+
+test('初回に台帳と単価を順に照合してから候補を表示し、単価の正式な更新・利用許可は行わない', async (t) => {
+  t.mock.property(process, 'env', { VIVANT_RUNTIME: 'local-container', VIVANT_AI_CONFIG: '' })
+  initAIConfig()
+  t.after(() => initAIConfig())
+  const db = await openLedger<Session>({ dir: 'memory://' })
+  t.after(db.close)
+  const presets = createPresets(db.presets)
+  await presets.init()
+  await db.change('init', 0, initial)
+  const before = await installDefaults(db)
+  const priceJob = (state: Session) => state.assignments.find((j) => j.presetId === 'prices')!
+  const order: string[] = []
+  const sources = {
+    catalog: async () => {
+      order.push('catalog')
+      return catalog
+    },
+    prices: async () => {
+      order.push('prices')
+      assert.equal(currentCatalog().models.length, 0)
+      return [rate]
+    },
+  }
+  await assert.rejects(retrySetupRates(db, 'early', before.seq, t.signal, sources))
+  const result = await initialDiscovery(db, sources)('discover', t.signal)
+  assert.deepEqual(order, ['catalog', 'prices'])
+  assert.deepEqual(result.state.setupRates?.data, [rate])
+  assert.ok(Date.parse(result.state.setupRates!.asOf) > 0)
+  assert.equal(result.state.setupRatesIssue, undefined)
+  assert.deepEqual(result.state.modelGrants, [])
+  assert.deepEqual(priceJob(result.state), priceJob(before.state))
+  assert.deepEqual(
+    (await db.presets.read()).feeds.map((f) => f.id),
+    ['catalog'],
+  )
+  await presets.init()
+  const restored = await installDefaults(db)
+  assert.deepEqual(restored.state.setupRates, result.state.setupRates)
+  assert.deepEqual(currentRates(), [])
+  assert.ok(currentCatalog().models.length)
+  await assert.rejects(retrySetupRates(db, 'again', restored.seq, t.signal, sources))
+  assert.deepEqual(order, ['catalog', 'prices'])
+})
+
+test('公開単価に失敗しても台帳は利用でき、未完了の初期設定で単価だけを再取得できる', async (t) => {
+  t.mock.property(process, 'env', { VIVANT_RUNTIME: 'local-container', VIVANT_AI_CONFIG: '' })
+  initAIConfig()
+  t.after(() => initAIConfig())
+  const db = await openLedger<Session>({ dir: 'memory://' })
+  t.after(db.close)
+  await createPresets(db.presets).init()
+  await db.change('init', 0, initial)
+  await installDefaults(db)
+  const first = await initialDiscovery(db, {
+    ...feeds,
+    prices: async () => {
+      throw Error('内部の応答')
+    },
+  })('discover', t.signal)
+  assert.ok(currentCatalog().models.length)
+  assert.equal(first.state.catalogIssue, undefined)
+  assert.equal(first.state.setupRates, undefined)
+  assert.match(first.state.setupRatesIssue!, /公開単価/)
+  assert.doesNotMatch(JSON.stringify(first), /内部の応答/)
+  const sources = {
+    catalog: t.mock.fn(async () => catalog),
+    prices: t.mock.fn(async () => [rate]),
+  }
+  await assert.rejects(retrySetupRates(db, 'old', first.seq - 1, t.signal, sources))
+  await assert.rejects(retrySetupRates(db, 'abort', first.seq, AbortSignal.abort(), sources))
+  assert.equal(sources.prices.mock.callCount(), 0)
+  const invalid = await retrySetupRates(db, 'invalid', first.seq, t.signal, feeds)
+  assert.equal(invalid.state.setupRates, undefined)
+  assert.ok(invalid.state.setupRatesIssue)
+  const recovered = await retrySetupRates(db, 'retry', invalid.seq, t.signal, sources)
+  assert.equal(sources.prices.mock.callCount(), 1)
+  assert.equal(sources.catalog.mock.callCount(), 0)
+  assert.deepEqual(recovered.state.setupRates?.data, [rate])
+  assert.equal(recovered.state.setupRatesIssue, undefined)
+  assert.deepEqual(recovered.state.assignments, first.state.assignments)
+  assert.deepEqual(currentRates(), [])
+  assert.deepEqual(
+    (await db.presets.read()).feeds.map((f) => f.id),
+    ['catalog'],
+  )
+})
 
 test('初回は公式表から候補だけを取得、許可するまで全経路が閉じている。無効化と廃止が実行時にも反映される', async (t) => {
   t.mock.property(process, 'env', { VIVANT_RUNTIME: 'local-container', VIVANT_AI_CONFIG: '' })
@@ -262,6 +366,7 @@ test('初回は公式表から候補だけを取得、許可するまで全経�
   assert.ok(result.state.assignments.every(authorized))
   assert.equal(presetModel()?.model, sol)
   assert.ok(result.state.setup?.completedAt)
+  await assert.rejects(retrySetupRates(db, 'after-setup', result.seq, t.signal, feeds))
   assert.ok(result.state.assignments.every((j) => !j.board && !j.boardQueue && !j.executionPlan))
   await assert.rejects(saveSetup(db, start, crypto.randomUUID(), result.seq, true))
 

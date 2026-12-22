@@ -1,7 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { charge, currentRates, pricedAt } from './modelRegistry.ts'
 import { assetCharge } from './assetCharge.ts'
-import type { Command, CostSummary, CostTotal } from './schema.ts'
+import { addInitialEstimates, initialTokens, type InitialTokens } from './initialCosts.ts'
+import type { Command, CostSummary, CostTotal, Session } from './schema.ts'
 import type { Database, Query } from './ledger.ts'
 
 type Context = { target: string; phase: string; reference: string }
@@ -13,6 +14,7 @@ type Entry = Context & {
   output: number
   seconds: number
   characters: number
+  initialTokens?: InitialTokens
   // Undefined for non-search calls. Null means a provider search was
   // observed without a trustworthy billable request count.
   webRequests?: number | null
@@ -70,16 +72,10 @@ export function commandPhase(cmd: Command) {
   }
 }
 
-function save(
-  model: string,
-  yen?: number,
-  input = 0,
-  output = 0,
-  seconds = 0,
-  characters = 0,
-  voice?: Context,
-  web?: { webRequests: number | null; webYen?: number },
-) {
+type Metering = Partial<
+  Pick<Entry, 'input' | 'output' | 'seconds' | 'characters' | 'webRequests' | 'webYen' | 'initialTokens'>
+>
+function save(model: string, yen: number | undefined, metering: Metering, voice?: Context) {
   if (!sink) return
   const scope = voice ??
     context.getStore() ?? { target: 'platform', phase: '連絡官', reference: crypto.randomUUID() }
@@ -89,18 +85,18 @@ function save(
     model,
     at: new Date().toISOString(),
     yen,
-    input,
-    output,
-    seconds,
-    characters,
-    ...web,
+    input: 0,
+    output: 0,
+    seconds: 0,
+    characters: 0,
+    ...metering,
     rateDate: pricedAt(),
   }
   const guard = spending.getStore()
   if (guard) {
-    const unknown =
-      yen === undefined || web?.webRequests === null || (web?.webRequests && web.webYen === undefined)
-    guard(unknown ? undefined : yen! + (web?.webYen ?? 0))
+    const { webRequests, webYen } = metering
+    const unknown = yen === undefined || webRequests === null || (webRequests && webYen === undefined)
+    guard(unknown ? undefined : yen! + (webYen ?? 0))
   }
   const writing = sink(record).catch(() => {
     guard?.(undefined)
@@ -119,7 +115,9 @@ export function captureUsage(model: string, raw: unknown, webRequests?: number |
   let yen: number | undefined
   if (model.startsWith('text-embedding-') || model.startsWith('gpt-image-')) yen = assetCharge(model, raw)
   else if (u) yen = charge(model, u)
-  if (webRequests === undefined) return save(model, yen, input, output)
+  const metering: Metering = { input, output }
+  if (!pricedAt()) metering.initialTokens = initialTokens(model, u)
+  if (webRequests === undefined) return save(model, yen, metering)
   const price = currentRates().find(
     (r) =>
       r.model === 'web-iq:search' &&
@@ -128,23 +126,28 @@ export function captureUsage(model: string, raw: unknown, webRequests?: number |
       Date.parse(r.effective) <= Date.now(),
   )
   const webYen = price && webRequests !== null ? (price.yen * webRequests) / 1000 : undefined
-  return save(model, yen, input, output, 0, 0, undefined, { webRequests, webYen })
+  return save(model, yen, { ...metering, webRequests, webYen })
 }
 export function captureSpeech(model: 'speech:tts' | 'speech:stt', quantity?: number) {
   if (!quantity || quantity <= 0 || !Number.isFinite(quantity)) quantity = undefined
   const audio = model === 'speech:stt'
   const unit = currentRates().find((r) => r.model === model && r.unit === (audio ? '1 Hour' : '1M'))?.yen
   const yen = quantity && unit !== undefined ? (quantity * unit) / (audio ? 3600 : 1e6) : undefined
-  return save(model, yen, 0, 0, audio ? quantity : 0, audio ? 0 : quantity)
+  return save(model, yen, audio ? { seconds: quantity ?? 0 } : { characters: quantity ?? 0 })
 }
 export async function captureDuration(model: string, seconds: number, target?: string, reference?: string) {
   if (!Number.isFinite(seconds) || seconds <= 0) return
   const price = currentRates().find((r) => r.model === model && r.unit === '1 Hour')?.yen
-  await save(model, price !== undefined ? (price * seconds) / 3600 : undefined, 0, 0, seconds, 0, {
-    phase: '音声通話',
-    target: target ?? 'platform',
-    reference: reference ?? crypto.randomUUID(),
-  })
+  await save(
+    model,
+    price !== undefined ? (price * seconds) / 3600 : undefined,
+    { seconds },
+    {
+      phase: '音声通話',
+      target: target ?? 'platform',
+      reference: reference ?? crypto.randomUUID(),
+    },
+  )
 }
 
 export async function initializeUsage(q: Query) {
@@ -157,7 +160,7 @@ export async function initializeUsage(q: Query) {
     phase text NOT NULL, model text NOT NULL, yen numeric, input_tokens bigint NOT NULL, output_tokens bigint NOT NULL,
     seconds double precision NOT NULL, characters bigint NOT NULL, rate_date text NOT NULL)`)
   await q(
-    'ALTER TABLE vivant_usage ADD COLUMN IF NOT EXISTS web_requests bigint DEFAULT 0, ADD COLUMN IF NOT EXISTS web_yen numeric',
+    'ALTER TABLE vivant_usage ADD COLUMN IF NOT EXISTS web_requests bigint DEFAULT 0, ADD COLUMN IF NOT EXISTS web_yen numeric, ADD COLUMN IF NOT EXISTS initial_tokens jsonb',
   )
   await q('CREATE INDEX IF NOT EXISTS vivant_usage_ref ON vivant_usage(reference,phase)')
   await q('CREATE INDEX IF NOT EXISTS vivant_usage_target ON vivant_usage(target,at DESC)')
@@ -177,8 +180,8 @@ export function usageStore(db: Database) {
     write: (e: Entry) =>
       db.transaction(async (q) => {
         await q(
-          `INSERT INTO vivant_usage(event,at,reference,target,phase,model,yen,input_tokens,output_tokens,seconds,characters,rate_date,web_requests,web_yen)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT DO NOTHING`,
+          `INSERT INTO vivant_usage(event,at,reference,target,phase,model,yen,input_tokens,output_tokens,seconds,characters,rate_date,web_requests,web_yen,initial_tokens)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb) ON CONFLICT DO NOTHING`,
           [
             e.event,
             e.at,
@@ -194,6 +197,7 @@ export function usageStore(db: Database) {
             e.rateDate,
             e.webRequests === undefined ? 0 : e.webRequests,
             e.webYen ?? null,
+            e.initialTokens === undefined ? null : JSON.stringify(e.initialTokens),
           ],
         )
       }),
@@ -212,7 +216,7 @@ export function usageStore(db: Database) {
         return row.calls ? row : undefined
       })
     },
-    async summary(): Promise<CostSummary> {
+    async summary(display?: Session): Promise<CostSummary> {
       await flushCharges()
       return db.transaction(async (q) => {
         const start = (await q<{ since: Date }>('SELECT since FROM vivant_usage_start')).rows[0]
@@ -233,7 +237,7 @@ export function usageStore(db: Database) {
             sum +
             ' FROM vivant_usage GROUP BY reference,target,phase ORDER BY MAX(at) DESC LIMIT 60',
         )
-        return {
+        const summary = {
           since: new Date(start.since).toISOString(),
           total: await total(),
           month: await total(
@@ -251,6 +255,8 @@ export function usageStore(db: Database) {
           byModel: await groups('model'),
           recent: recent.rows.map((r) => ({ ...r, at: new Date(r.at).toISOString() })),
         }
+        if (display && summary.total.unpriced) await addInitialEstimates(q, summary, display)
+        return summary
       })
     },
   }
