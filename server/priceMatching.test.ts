@@ -120,6 +120,65 @@ test('候補だけを1回で突合し、同じSKU群の金額は各原本から�
   assert.ok(!rates.find((r) => r.meterId === abbrev.meterId))
 })
 
+function imageMeters(name: string, armRegionName = 'eastus2') {
+  return ['txt inp', 'txt cd inp', 'img inp', 'img opt', 'img cd inp'].map((part) => ({
+    ...meter(name + ' ' + part + ' Gl'),
+    armRegionName,
+  }))
+}
+function imageInference(proposal = 'gpt-image-2.6-sunburst'): PriceInference {
+  return async (_, input) => {
+    const { models, groups } = JSON.parse(input)
+    return reply(
+      ...groups.map(({ group, name }: { group: number; name: string }) => {
+        const short = name === 'Image26 sunbst'
+        const id = short ? proposal : 'gpt-' + name.toLowerCase()
+        const model = models.find((m: { id: string }) => m.id === id)?.model ?? 0
+        return { group, model, evidence: !model ? 0 : short ? 2 : 1 }
+      }),
+    )
+  }
+}
+
+test('同じ版の画像モデルで略称を裏付け、再取得時は推論なしで全10件を再照合する', async (t) => {
+  const flare = imageMeters('Image-2.6-flare')
+  const sunburst = imageMeters('Image26 sunbst')
+  priceAPI(t, [...flare, ...sunburst])
+  const { rates, report } = await run(t.signal, imageInference())
+  assert.equal(report.accepted, 10)
+  assert.deepEqual(report.pending, [])
+  for (const row of flare)
+    assert.equal(rates.find((r) => r.meterId === row.meterId)?.model, 'gpt-image-2.6-flare')
+  for (const row of sunburst) {
+    const rate = rates.find((r) => r.meterId === row.meterId)
+    assert.equal(rate?.model, 'gpt-image-2.6-sunburst')
+    assert.match(rate?.match?.reason ?? '', /略称/)
+  }
+  const again = await run(t.signal, undefined, rates)
+  assert.equal(again.report.reused, 10)
+  assert.deepEqual(again.rates, rates)
+})
+
+test('略称が複数の派生名や版に対応する場合、別版・別地域しかない場合、誤提案は採用しない', async (t) => {
+  const sunburst = imageMeters('Image26 sunbst')
+  const rows = [...sunburst, ...imageMeters('Image-2.6-flare')]
+  priceAPI(t, rows)
+  const excluded = async (source = catalog, infer = imageInference()) => {
+    const { rates, report } = await run(t.signal, infer, [], source)
+    assert.ok(!report.failed)
+    assert.ok(!rates.some((r) => sunburst.some((row) => row.meterId === r.meterId)))
+  }
+  for (const id of ['gpt-image-2.6-sunblast', 'gpt-image-26-sunburst'])
+    await excluded({ models: [...catalog.models, published(id)] })
+  await excluded(catalog, imageInference('gpt-image-2.6-flare'))
+  rows.splice(sunburst.length, rows.length, ...imageMeters('Image-2.7-flare'))
+  await excluded({ models: [...catalog.models, published('gpt-image-2.7-flare')] })
+  rows.splice(sunburst.length, rows.length, ...imageMeters('Image-2.6-flare', 'Global'))
+  await excluded()
+  rows.splice(sunburst.length)
+  await excluded()
+})
+
 test('隔離試行と初期設定は推論を行わず、承認済み対応だけを最新価格で再検証する', async (t) => {
   const current = { ...image }
   priceAPI(t, [current])

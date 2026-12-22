@@ -19,6 +19,7 @@ type Source = Omit<OfficialRate, 'model' | 'kind'>
 export type Candidate = {
   source: Source
   product: string
+  productId?: string
   sku: string
   name: string
   kind: OfficialRate['kind']
@@ -38,7 +39,12 @@ export function candidate(row: Record<string, unknown>, source: Source): Candida
     /\b(?:batch|flex|dz|pp|ptu|ft|fine|training|provisioned|12hr|cached|free|regional|preview)\b/i.test(sku)
   )
     return
-  const base = { source, product, sku }
+  const base = {
+    source,
+    product,
+    sku,
+    productId: typeof row.productId === 'string' ? row.productId : undefined,
+  }
   if (source.unit === '1 Hour' && source.meter === sku + ' Unit' && product === 'Azure OpenAI Media') {
     const match = /^((?:gpt[ -])?(?:live|transcribe)(?:[ -][\w.]+)*) Gl$/i.exec(sku)
     if (match) return { ...base, name: match[1], kind: 'other', family: 'audio' }
@@ -97,7 +103,8 @@ const system = [
   'groups の各 group 番号に対して、models から対応する model 番号を一つ選んでください。全グループに一度ずつ回答します。',
   'SKU・課金項目とモデルの名称、版、派生名を照合してください。料金や利用方法は判断しません。',
   'evidence は名称・版・派生名が明確に一致する場合は 1（GPT や Microsoft の接頭辞、区切りの違いは許容）、略称から推測した場合は 2、不明・矛盾・複数候補は 0 とします。',
-  '不明な場合は model も 0 にします。小数点を補う場合は推測です。番号だけを返してください。',
+  '画像モデルの peer は同じ製品・地域で課金区分が一致する別のモデルの正式表記です。版の区切りや派生名の省略を検討する際に参照してください。',
+  '略称から一つの対応を提案できる場合はその model 番号と evidence 2 を返します。不明な場合は model も 0 にします。番号だけを返してください。',
 ].join('\n')
 
 function readMatches(raw: string, groups: number, models: number) {
@@ -136,6 +143,76 @@ function words(value: string) {
     .join(' ')
 }
 
+// An abbreviation must preserve the beginning, ending and order of the
+// variant name. Do not use price equality as evidence of model identity.
+function abbreviated(short: string, full: string) {
+  if (short === full) return true
+  if (
+    short.length < 5 ||
+    short.length * 3 < full.length * 2 ||
+    !full.startsWith(short.slice(0, 3)) ||
+    !full.endsWith(short.slice(-2))
+  )
+    return false
+  let next = 0
+  for (const letter of full) if (letter === short[next]) next++
+  return next === short.length
+}
+
+function imageParts(items: Candidate[]) {
+  const parts = items.map((item) => item.sku.slice(item.name.length).trim().toLowerCase())
+  if (
+    !['img inp gl', 'img opt gl', 'txt inp gl'].every((part) => parts.includes(part)) ||
+    new Set(parts).size !== parts.length
+  )
+    return
+  return parts.sort().join('|')
+}
+
+// A compact version must be independently corroborated by a fully spelled
+// sibling SKU in this same retail response, not by the model's suggestion.
+function imageAlias(items: Candidate[], ids: string[], groups: Candidate[][]) {
+  const { family, name, source, product, productId } = items[0]
+  if (family !== 'image') return
+  const short = /^image ?(\d+(?:\.\d+)?) ([a-z]+)$/.exec(words(name))
+  if (!short) return
+  const possible = ids.filter((id) => {
+    const full = /^image (\d+(?:\.\d+)?) ([a-z]+)$/.exec(words(id))
+    return (
+      full &&
+      (short[1] === full[1] || short[1] === full[1].replace('.', '')) &&
+      abbreviated(short[2], full[2])
+    )
+  })
+  if (possible.length !== 1) return
+  const model = possible[0]
+  const version = words(model).split(' ')[1]
+  const parts = imageParts(items)
+  if (!parts || !version.includes('.') || items.some((item) => item.productId !== productId)) return
+  const peer = groups.find((other) => {
+    const first = other[0]
+    const label = words(first.name)
+    return (
+      first.family === 'image' &&
+      first.product === product &&
+      first.source.region === source.region &&
+      first.source.unit === source.unit &&
+      other.every((item) => item.productId === productId) &&
+      label.startsWith('image ' + version + ' ') &&
+      label !== words(model) &&
+      ids.some((id) => words(id) === label) &&
+      imageParts(other) === parts
+    )
+  })
+  if (!peer || groups.some((other) => words(other[0].name) === words(model))) return
+  return {
+    model,
+    peer: peer[0].name,
+    reason:
+      '略称「' + name + '」が台帳の候補に一意に対応し、' + peer[0].name + ' と同じ版・地域・課金区分を確認',
+  }
+}
+
 function familyOf(id: string): Candidate['family'] | undefined {
   if (/^microsoft-decision-/i.test(id)) return 'decision'
   if (/^gpt-image-/i.test(id)) return 'image'
@@ -169,8 +246,14 @@ export async function matchPrices(
     group.push(item)
     groups.set(key, group)
   }
-  const batch: { items: Candidate[]; ids: string[] }[] = []
-  for (const items of groups.values()) {
+  const batch: {
+    items: Candidate[]
+    ids: string[]
+    model?: string
+    alias?: ReturnType<typeof imageAlias>
+  }[] = []
+  const all = [...groups.values()]
+  for (const items of all) {
     const { name, family, source } = items[0]
     const ids = listed
       .filter(
@@ -180,7 +263,8 @@ export async function matchPrices(
       .map((m) => m.id)
     if (!ids.length) continue
     const matches = ids.filter((id) => words(id) === words(name))
-    const model = matches.length === 1 ? matches[0] : undefined
+    const alias = !matches.length ? imageAlias(items, ids, all) : undefined
+    const model = matches.length === 1 ? matches[0] : alias?.model
     if (model && direct.has(modelKey(model))) {
       report.pending.push({ name, reason: '同じモデルに別の課金項目があり、重複を除外できませんでした。' })
       continue
@@ -210,13 +294,13 @@ export async function matchPrices(
       report.pending.push({ name, reason: '今回の照合上限を超えました。' })
       continue
     }
-    batch.push({ items: fresh, ids })
+    batch.push({ items: fresh, ids, model, alias })
   }
   if (!infer || !batch.length) return
   const ids = [...new Set(batch.flatMap((b) => b.ids))]
   const input = JSON.stringify({
     models: ids.map((id, i) => ({ model: i + 1, id })),
-    groups: batch.map(({ items: [{ name, product, sku, source }] }, i) => ({
+    groups: batch.map(({ items: [{ name, product, sku, source }], alias }, i) => ({
       group: i + 1,
       name,
       product,
@@ -224,6 +308,7 @@ export async function matchPrices(
       meter: source.meter,
       region: source.region,
       unit: source.unit,
+      peer: alias?.peer,
     })),
   })
   let choices: ReturnType<typeof readMatches>
@@ -240,17 +325,15 @@ export async function matchPrices(
       report.pending.push({ name: items[0].name, reason: 'AI の照合結果を検証できませんでした。' })
     return
   }
-  for (const [i, { items, ids: eligible }] of batch.entries()) {
+  for (const [i, { items, ids: eligible, model, alias }] of batch.entries()) {
     const { name } = items[0]
     const choice = choices.get(i + 1)!
     const id = ids[choice.model - 1]
     if (
       !id ||
-      choice.evidence !== 1 ||
-      words(name) !== words(id) ||
-      eligible.filter((m) => words(m) === words(name)).length !== 1 ||
-      !eligible.includes(id) ||
-      batch.some((b, j) => i !== j && words(b.items[0].name) === words(name))
+      id !== model ||
+      (choice.evidence !== 1 && !alias) ||
+      batch.some((b, j) => i !== j && b.model === model)
     ) {
       report.pending.push({
         name,
@@ -268,7 +351,11 @@ export async function matchPrices(
         ...source,
         model: id,
         kind,
-        match: { sku, product, reason: '公式台帳の名称・版と、公開 SKU・課金項目・地域・単位が一致' },
+        match: {
+          sku,
+          product,
+          reason: alias?.reason ?? '公式台帳の名称・版と、公開 SKU・課金項目・地域・単位が一致',
+        },
       })
       report.accepted++
     }
