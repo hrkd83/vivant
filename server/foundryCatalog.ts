@@ -6,3 +6,15 @@ export function modelKey(value: string) {
     .toLowerCase()
     .replace(/[\s-]+/g, '')
 }
+
+// The same meter ID can be relabelled between imports. Only fold known
+// spelling changes. Keep the version, context, operation and billing plan.
+export function meterKey(rate: { model: string; meter: string }) {
+  if (!/^gpt-(?:live-|6[.-])/.test(rate.model)) return rate.meter
+  return rate.meter
+    .toLowerCase()
+    .replace(/^gpt[ -]+/, '')
+    .replace(/^(live|6(?:\.\d+)?)[ -]+/, '$1 ')
+    .replace(' shortco ', ' shco ')
+    .replace(' longco ', ' loco ')
+}

@@ -557,6 +557,7 @@ export type OfficialRate = {
   model: string
   meterId: string
   meter: string
+  skuMismatch?: true
   region: string
   unit: string
   yen: number
@@ -621,6 +622,8 @@ export type CostTotal = {
   documentReadPages?: number
   documentLayoutPages?: number
   missingDocumentPages?: number
+  languageRecords?: number
+  missingLanguageRecords?: number
   webSearchRequests?: number
   webSearchUnpriced?: number
   webSearchYen?: number

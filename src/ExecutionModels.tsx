@@ -27,6 +27,7 @@ export function toolName(model: string) {
   if (model === 'speech:tts') return 'Azure Speech TTS'
   if (model === 'speech:stt') return 'Azure Speech STT'
   if (model === 'azure:document-read') return 'Azure Document Intelligence'
+  if (model === 'azure:language') return 'Azure Language'
   return definitions.find((d) => d.id === model)?.name ?? model
 }
 export const judgeName = classifierName

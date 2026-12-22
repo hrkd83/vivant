@@ -1,7 +1,8 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import { customCredential, connectionDigest } from './pluginBindings.ts'
 import { serviceOperations } from './azureServices.ts'
-import { captureDocument, captureUsage } from './usage.ts'
+import { captureDocument, captureLanguage } from './usage.ts'
+import { languageLimits, languageRecords } from './languageCharge.ts'
 import { analyzedPages, firstPages, type DocumentPlan } from './documentCharge.ts'
 import { limits } from './limits.ts'
 import { documentURL } from './pluginRoute.ts'
@@ -193,8 +194,8 @@ export function languageReader() {
     permitted(signal)
     const { url, headers } = await customCredential(id, signal)
     permitted(signal)
-    const documents = samples.slice(0, 5).map((sample, index) => {
-      const text = sample.slice(0, 3000).replace(/[\uD800-\uDBFF]$/, '')
+    const documents = samples.slice(0, languageLimits.documents).map((sample, index) => {
+      const text = sample.slice(0, languageLimits.characters).replace(/[\uD800-\uDBFF]$/, '')
       return { id: String(index), text, language: /[ぁ-んァ-ヶ一-龥]/.test(text) ? 'ja' : 'en' }
     })
     const response = await fetch(url, {
@@ -208,8 +209,12 @@ export function languageReader() {
         parameters: { loggingOptOut: true },
       }),
     })
-    if (response.ok) captureUsage(id, undefined)
-    const reply = await json(response)
+    let reply
+    try {
+      reply = await json(response)
+    } finally {
+      if (response.ok) captureLanguage(languageRecords(documents, reply))
+    }
     permitted(signal)
     const results = reply?.results?.documents
     if (!Array.isArray(results) || !results.length) throw Error('重要語を抽出できませんでした。')

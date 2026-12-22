@@ -15,7 +15,7 @@ import { designDigest, reviewInterval } from './boardPolicy.ts'
 import { currentCatalog, currentRates, publishCatalog } from './modelRegistry.ts'
 import { fetchAzureServices } from './azureServiceCatalog.ts'
 import { serviceOperations } from './azureServices.ts'
-import { preparePreset } from './presetWork.ts'
+import { preparePreset, presetSources } from './presetWork.ts'
 import { publishFeed } from './presets.ts'
 import { ensurePresetAssignments, presetSeats } from './presetAssignments.ts'
 import { standardDesign } from './presetDesign.ts'
@@ -382,7 +382,10 @@ export function initialDiscovery(
       // remain provisional until the normal, independently reviewed run.
       const prices =
         update?.feed.id === 'catalog' && !job.presetBootstrapAt ? setupPriceJob(current.state) : undefined
-      const rates = prices ? await readSetupRates(current.state, prices, signal, source) : undefined
+      const rates =
+        prices && update?.feed.id === 'catalog'
+          ? await readSetupRates(current.state, prices, signal, source ?? presetSources(update.feed.data))
+          : undefined
       const issue =
         '公式台帳を取得できませんでした。公開元の応答とネットワークを確認して、再取得してください。'
       const record = await db.change(

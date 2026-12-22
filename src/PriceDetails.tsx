@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { priceImpact } from '../server/priceReview'
+import { serviceMeter } from '../server/serviceRates'
 import type { PriceReview } from '../server/schema'
 import './PriceDetails.css'
 
@@ -65,7 +66,9 @@ export function PriceDetails({ review }: { review: PriceReview }) {
             <li key={ref}>
               <div>
                 <code>{ref}</code> <b>{current.model}</b>
+                {serviceMeter(current) && <small>{serviceMeter(current)?.label}</small>}
                 <small>{current.meter}</small>
+                {current.skuMismatch && <small>SKU 名に相違あり・製品と SKU の ID を照合済み</small>}
                 <small>
                   {current.region}　／　{unitLabel}
                 </small>

@@ -252,11 +252,18 @@ function catalog(data: OfficialCatalog): Prepared {
   }
 }
 
+export function presetSources(catalog = currentCatalog()) {
+  return {
+    prices: (signal: AbortSignal) => fetchOfficialRates(signal, catalog),
+    catalog: fetchOfficialCatalog,
+  }
+}
+
 export async function preparePreset(
   state: Session,
   job: Assignment,
   signal: AbortSignal,
-  sources = { prices: fetchOfficialRates, catalog: fetchOfficialCatalog },
+  sources = presetSources(),
   costs?: () => Promise<CostGroup[]>,
   writer?: Pick<Parameters<typeof writeBoardDraft>[0], 'resolve' | 'update'> & {
     presetChoice?: ExecutionChoice

@@ -1,4 +1,6 @@
 import type { OfficialRate, PriceReview } from './schema.ts'
+import { serviceMeter } from './serviceRates.ts'
+import { meterKey } from './foundryCatalog.ts'
 
 type Row = PriceReview['rows'][number]
 const labels = {
@@ -38,9 +40,8 @@ export function priceImpact({ initial, rows }: PriceReview): string {
 
 // A billing quantity such as 1M has no meaning without its dimension.
 function unitLabel(r: OfficialRate) {
-  if (r.model === 'speech:tts') return '1M（100万文字）'
-  if (r.model === 'web-iq:search') return '1K（1,000件の検索取引）'
-  if (r.model === 'azure:document-read' && r.unit === '1K') return '1K（1,000ページ）'
+  const service = serviceMeter(r)
+  if (service) return r.unit + '（' + service.quantity + '）'
   if (r.unit === '1 Hour') return '1 Hour（1時間）'
   if (r.meter.endsWith(' Tokens')) return r.unit === '1M' ? '1M（100万トークン）' : '1K（1,000トークン）'
   return r.unit
@@ -88,7 +89,7 @@ export function reviewPrices(rates: OfficialRate[], prior: OfficialRate[], asOf:
       current.unit !== old.unit ||
       current.model !== old.model ||
       current.kind !== old.kind ||
-      current.meter !== old.meter ||
+      meterKey(current) !== meterKey(old) ||
       current.region !== old.region ||
       Date.parse(current.effective) < Date.parse(old.effective)
     )

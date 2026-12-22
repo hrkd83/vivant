@@ -201,6 +201,10 @@ Node.jsで直接起動する場合は、Vivant のルートにある `.local/dev
 #### 公式情報の収集
 
 - **接続モデルの単価更新**　[Azure Retail Prices API](https://learn.microsoft.com/en-us/rest/api/cost-management/retail-prices/azure-retail-prices)から、East US 2・グローバルの対象製品で公開された円建ての従量料金を取得します。[メーターの照合](../server/officialRates.ts)では、製品名、SKU、課金項目、適用開始日、単位を確認します。Global Standardの料金にData Zone、Flex、予約・特別枠の金額を混ぜません。対象の公表値がない場合は未確認とし、他の世代の価格で補いません。
+
+[Foundry の料金照合](../server/foundryRates.ts)では、GPT-6 系の標準料金に対応するモデルを、実装済みの定義と OpenAI の Global Standard 掲載情報から確認します。版の小数点は保持し、GPT の接頭辞や空白・ハイフンの違いは吸収します。2026年12月に確認した GPT-6.3 Astra の8項目は、課金項目名が Astra Standard、SKU 名が Terra Flex です。既知の製品ID・SKU ID・地域・名称・単位が一致する場合に限り、Astra の参考価格として表示します。通常の料金と区別できるように、外部接続と単価明細に注記します。
+
+[Azure サービスの料金照合](../server/serviceRates.ts)では、同名の課金項目を製品・地域・SKU・単位・料金帯で区別します。掲載するのは主な従量料金です。接続候補の単価を掲載しても、利用権限や実行機能は追加されません。登録モデルと Azure AI サービスで単価を照合できなかったものは、更新後の外部接続ページにまとめて表示します。前回反映した課金項目が欠落した場合は更新を保留し、前回値を維持します。
 - **Foundry モデル台帳の更新**　Microsoft Learnの[地域別の提供状況](https://learn.microsoft.com/en-us/azure/foundry/foundry-models/concepts/models-sold-directly-by-azure-region-availability)からGlobal Standardの掲載モデル・版・地域を調べ、[廃止予定](https://learn.microsoft.com/en-us/azure/foundry/openai/concepts/model-retirement-schedule)と[廃止済みモデル](https://learn.microsoft.com/en-us/azure/foundry/openai/concepts/retired-models)を版ごとに突き合わせます。新たに掲載されたモデルは候補に追加します。掲載が消えた場合も、過去に確認した廃止履歴は残します。
 
 - **Azure AIサービス**　同じ台帳更新でMicrosoft Learnの[Foundry Tools](https://learn.microsoft.com/en-us/azure/ai-services/what-are-ai-services)の提供表と廃止表を確認します。新しいサービスは未対応でも情報として表示し、接続処理のあるものだけ登録できます。Speechは公式一覧の1サービスから音声合成と音声認識の2用途に展開します。Document IntelligenceはRead・Layout・Invoiceを1接続で一括登録し、まとめて利用を許可します。Languageの重要語句抽出は直接接続のみです。各用途のAPI形式と送信先はプログラムで制限し、掲載だけで接続を許可しません。
@@ -240,11 +244,12 @@ Node.jsで直接起動する場合は、Vivant のルートにある `.local/dev
 
 - GPTの概算には[Global Standardの短いコンテキストの単価](https://azure.microsoft.com/en-us/blog/gpt-6-astra-sol-and-luna-for-production-agents-in-microsoft-foundry/)を用い、入力・出力とキャッシュの読み書きを分けます。長いコンテキストの料金も表示しますが、長文向けの自動判定・精算には対応していません。Decisionは入力トークンを使います。
 - 埋め込みは1,000トークン単価を100万トークンに換算します。画像はテキスト入力・画像入力・画像出力を区別し、キャッシュの内訳が不明な場合やテキスト出力などの該当単価がない場合は未算出です。
-- [Azure Document Intelligence](https://azure.microsoft.com/en-us/pricing/details/ai-document-intelligence/) は、解析結果から Read と Layout の実績ページ数を別々に集計します。1,000ページあたりの単価は Read が `S0 Read Pages`、Layout が `S0 Pre-built Pages` です。[概算額](../server/documentCharge.ts)は「解析ページ数 × 単価 ÷ 1,000」で求めます。Read は月100万ページまでの基本単価を使い、超過分の割引は反映しません。接続確認は集計対象外です。
+- [Azure Document Intelligence](https://azure.microsoft.com/en-us/pricing/details/ai-document-intelligence/) は、解析結果から Read と Layout の実績ページ数を別々に集計します。1,000ページあたりの単価は Read が `S0 Read Pages`、Layout と [Invoice](https://learn.microsoft.com/en-us/azure/ai-services/document-intelligence/prebuilt/invoice?view=doc-intel-4.0.0) が共通の `S0 Pre-built Pages` です。Invoice の呼び出しは現在、接続確認に限られます。[概算額](../server/documentCharge.ts)は「解析ページ数 × 単価 ÷ 1,000」で求めます。Read は月100万ページまでの基本単価を使い、超過分の割引は反映しません。接続確認は集計対象外です。
 - ページ数の記録がない過去の呼び出しや解析失敗で実績を確認できない分は「ページ数不明」と表示し、合計額から除きます。指定したページ範囲や PDF 全体のページ数からは推定しません。
-- Azure Language はテキストレコードの単価に未対応です。呼び出し件数を「単価未対応」と表示します。
+- [Azure Language](https://learn.microsoft.com/en-us/azure/ai-services/language-service/concepts/data-limits) の重要語抽出では、解析できた文書ごとに1,000文字単位で切り上げた[テキストレコード数](../server/languageCharge.ts)を保存します。`Standard Text Records` の月50万レコードまでの単価で概算します。以前の履歴など、レコード数を確認できない場合は「レコード数不明」と表示します。
+- [Foundry IQ](https://azure.microsoft.com/en-us/pricing/details/search/) は Azure AI Search の検索容量とエージェント検索を分けて表示します。生成モデルの料金は別途かかります。[Immersive Reader](https://azure.microsoft.com/en-us/pricing/details/immersive-reader/) は月300万文字の無料枠を超えた分の単価です。
 
-**初回単価で推定**　最初の単価更新が完了する前のテキスト・通話・音声利用は、初期設定で取得した公開単価を使います。初回の品質検査合格後は、その成果物に保存された初回単価で推定します。Document Intelligence は、ページ単価が初めて含まれた更新を初回として扱います。利用時点ですでに適用されていた単価と利用量を確認できる場合だけ、[画面の概算](../server/initialCosts.ts)に含めます。キャッシュ内訳を記録していなかった旧版のテキスト利用は全入力に通常単価を適用し、該当件数を明記します。初回単価での推定は画面表示に限り、原価記録、予算判定、モデル選定、会議の費用比較には反映しません。
+**初回単価で推定**　最初の単価更新が完了する前のテキスト・通話・音声利用は、初期設定で取得した公開単価を使います。初回の品質検査合格後は、その成果物に保存された初回単価で推定します。Document Intelligence と Azure Language は、それぞれ対象のページ単価、レコード単価が初めて含まれた更新を初回として扱います。利用時点ですでに適用されていた単価と利用量を確認できる場合だけ、[画面の概算](../server/initialCosts.ts)に含めます。キャッシュ内訳を記録していなかった旧版のテキスト利用は全入力に通常単価を適用し、該当件数を明記します。初回単価での推定は画面表示に限り、原価記録、予算判定、モデル選定、会議の費用比較には反映しません。
 - Azure Speechの読み上げは原稿の文字数、音声認識は音声ファイルから取得した秒数、GPT-Liveはブラウザから報告された接続秒数で概算します。同じ通話の終了通知を重複計上しません。通信断などで終了時の報告を受け取れなければ、通話時間を記録できないことがあります。
 
 **表示額は予算用の参考値です。** 使用量または単価を確認できなかった呼び出しは件数を示し、金額の合計には含めません。計測開始前の利用は対象外です。単価を更新しても過去の記録は再計算しません。Microsoftの円建て公開価格は契約割引・実際の為替・請求調整を反映した確定額ではありません。

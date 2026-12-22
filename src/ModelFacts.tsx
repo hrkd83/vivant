@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ExternalLink, X } from 'lucide-react'
 import { modelKey } from '../server/foundryCatalog'
+import { serviceMeter } from '../server/serviceRates'
 import { pluginStatus } from './ModelPlugin'
 import { serviceOf } from './connectionCategories'
 import type {
@@ -130,16 +131,24 @@ const kindNames = {
 }
 const yen = new Intl.NumberFormat('ja-JP', { maximumFractionDigits: 10 })
 function priceName(rate: OfficialRate) {
-  if (rate.model === 'azure:document-read') {
-    if (rate.meter === 'S0 Read Pages') return 'Read（月100万ページまで）'
-    if (rate.meter === 'S0 Pre-built Pages') return 'Layout'
+  const service = serviceMeter(rate)
+  if (service) return service.label
+  const context = / (ShortCo|ShCo|LongCo|LoCo) (Inp|Opt|Cd Inp|Cd Wr) /i.exec(rate.meter)
+  if (context) {
+    const mode = {
+      inp: '入力',
+      opt: '出力',
+      'cd inp': 'キャッシュ読み取り',
+      'cd wr': 'キャッシュ書き込み',
+    }[context[2].toLowerCase()]
+    return (/^s/i.test(context[1]) ? '短文・' : '長文・') + mode
   }
   return kindNames[rate.kind]
 }
 function priceUnit(rate: OfficialRate) {
+  const service = serviceMeter(rate)
+  if (service) return service.quantity
   if (rate.unit === '1 Hour') return '時間'
-  if (rate.unit === '1M' && rate.model === 'speech:tts') return '100万文字'
-  if (rate.unit === '1K' && rate.model === 'azure:document-read') return '1,000ページ'
   if (rate.perMillion !== undefined && rate.unit === '1M') return '100万トークン'
   if (rate.perMillion !== undefined && rate.unit === '1K') return '1,000トークン'
   return rate.unit
@@ -147,16 +156,38 @@ function priceUnit(rate: OfficialRate) {
 
 function RateList({ rates, index }: { rates: OfficialRate[]; index: CatalogIndex }) {
   const task = index.priceUpdate
+  const model = rates[0]?.model
   return (
     <section className="catalog-rates">
       <h3>公開単価（円）</h3>
       {task?.status === 'error' && <p role="status">最新の取得に失敗しました。{task.summary}</p>}
       {task?.lastAt && task.status === 'done' && <small>取得日時　{prettyDate(task.lastAt)}</small>}
       {!rates.length ? (
-        <p>公開単価は未確認です。</p>
+        <p>
+          {task?.status === 'done'
+            ? '今回の取得では、対象地域の公開従量単価を照合できませんでした。'
+            : '公開単価は未確認です。'}
+        </p>
       ) : (
         <>
-          <p>Azure の公開価格です。課金項目ごとに適用地域と単位が異なります。</p>
+          <p>Azure の主な従量単価です。数量割引や契約割引は含みません。</p>
+          {model === 'azure:catalog:immersive-reader' && (
+            <p>月300万文字までは無料です。超過分に次の単価が適用されます。</p>
+          )}
+          {model === 'azure:catalog:foundry-iq' && (
+            <p>
+              Azure AI Search
+              の検索容量とエージェント検索の単価です。エージェント検索は月5,000万トークンまで無料です。利用モデルの料金は別途かかります。
+            </p>
+          )}
+          {model === 'azure:catalog:content-understanding' && (
+            <p>生成モデルと埋め込みモデルの料金は別途かかります。</p>
+          )}
+          {rates.some((r) => r.skuMismatch) && (
+            <p role="status">
+              Azure の SKU 名と課金項目名が異なります。製品と SKU の ID を照合した参考価格です。
+            </p>
+          )}
           {rates.map((r) => (
             <div className="catalog-rate" key={r.meterId}>
               <div>
