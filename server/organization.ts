@@ -62,12 +62,16 @@ function organizationView(data: Dashboard, { target, query = '', now = new Date(
   const active = run?.action === 'run' && assignments.some((job) => job.id === run.target) ? run : undefined
   // Filter before calculating counts. Keep the same statuses, step numbering and JST day as 作戦室.
   const { jobs, today, results, agents } = overview(
-    { ...data, state: { assignments, chat: [], active } },
+    { ...data, state: { assignments, chat: [], active, narrative: data.state.narrative } },
     now,
   )
   const running = jobs.find((item) => item.status === 'running')
   const counts: Record<string, number> = {}
-  for (const { label } of jobs) counts[label] = (counts[label] ?? 0) + 1
+  let presets = 0
+  for (const { job, label } of jobs) {
+    counts[label] = (counts[label] ?? 0) + 1
+    if (job.presetId) presets++
+  }
   // Share only AI names, role labels and aggregates with the liaison. Opaque employee,
   // Entra, and HR identifiers are for the local UI and audit trail.
   const staff =
@@ -92,7 +96,9 @@ function organizationView(data: Dashboard, { target, query = '', now = new Date(
     対象: target === undefined ? '全体' : '指定業務',
     ...(directory && { AI社員名簿: directory }),
     集計: {
+      // Keep the dashboard total. Without presets all jobs are individual, so omit the breakdown.
       委託業務: jobs.length,
+      ...(presets > 0 && { 標準定例: presets, 個別委託: jobs.length - presets }),
       状態別: counts,
       承認済み: jobs.filter(({ job }) => job.approved).length,
       稼働中のAI社員: agents,
@@ -134,6 +140,7 @@ function organizationView(data: Dashboard, { target, query = '', now = new Date(
       const predecessors = job.predecessors?.flatMap((id) => former.get(id) ?? [])
       const row = {
         依頼: label(jobTitle(job), 48),
+        区分: job.presetId ? '標準定例' : '個別委託',
         ...(job.valueGroup && {
           表示上のチーム: label(job.valueGroup.title, 48),
           提供価値: label(job.valueGroup.outcome, 96),

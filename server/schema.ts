@@ -3,7 +3,7 @@ import type { LedgerRecord } from './ledger.ts'
 import type { AgentReference, AgentView, Employee } from './agentTypes.ts'
 import type { BoardRole, QualityRole } from './headquarters.ts'
 
-export const hayatoVoice = 'shida'
+export const hayatoVoice = 'harema'
 
 export const routes = {
   unknown: '接続方法を相談したい',

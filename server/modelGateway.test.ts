@@ -10,7 +10,11 @@ import {
   setupOptions,
   voiceConfigured,
 } from './ai-config.ts'
-import { complete, completeExecution, consultModel } from './gateway.ts'
+import { complete, completeExecution, consultModel, prepareVoiceJudge } from './gateway.ts'
+import { planVoiceTurn } from './voiceRoute.ts'
+import { createLiveAdvice } from './liveAdvice.ts'
+import { ModelError } from './model.ts'
+import { limits } from './limits.ts'
 import { gatewayOrigin } from './modelGateway.ts'
 import { checkModelConnection } from './modelConnectionCheck.ts'
 import { documentURL, requestURL } from './pluginRoute.ts'
@@ -268,6 +272,178 @@ function fixture(t: TestContext) {
   applyGrants(grants)
   return { grants, request }
 }
+
+test('ローカルAPIMの通話判断は通常のResponses形式で一度だけ送り、応答を厳格に検証する', async (t) => {
+  const { request } = fixture(t)
+  const input = { 相談: '会議は何時から？', 会話: [], 組織情報: undefined }
+  const accepted = { action: 'reply', answer: '午後3時だよ。', plan: null }
+  let reply: unknown = accepted
+  let rejected = false
+  request.mock.mockImplementation(async (url, init) => {
+    assert.equal(url, endpoint + paths[textId])
+    const body = JSON.parse(String(init?.body))
+    assert.equal(body.model, textId)
+    assert.equal(body.store, false)
+    assert.equal(body.reasoning.effort, 'low')
+    assert.equal(body.max_output_tokens, limits.outputTokens.voiceRouting)
+    assert.equal(body.text, undefined)
+    assert.equal(body.tools, undefined)
+    assert.match(body.instructions, /JSONスキーマ/)
+    assert.ok(body.instructions.includes('"required":["action","answer","plan"]'))
+    assert.equal(JSON.parse(body.input).相談, input.相談)
+    if (rejected) return new Response('非公開の検証エラー', { status: 422 })
+    return Response.json({
+      output: [
+        {
+          type: 'message',
+          role: 'assistant',
+          content: [{ type: 'output_text', text: JSON.stringify(reply) }],
+        },
+      ],
+    })
+  })
+  const prepared = prepareVoiceJudge(t.signal)
+  const result = await planVoiceTurn(aiTextId, input, t.signal, prepared)
+  assert.equal(result.answer, accepted.answer)
+  assert.equal(request.mock.callCount(), 1)
+  await assert.rejects(planVoiceTurn(aiTextId, input, t.signal, prepared))
+  assert.equal(request.mock.callCount(), 1)
+  reply = { ...accepted, extra: true }
+  await assert.rejects(planVoiceTurn(aiTextId, input, t.signal), /通話判断/)
+  reply = {
+    action: 'consult',
+    answer: '',
+    plan: { lead: { model: 'unapproved', effort: 'low' }, specialists: [] },
+  }
+  await assert.rejects(planVoiceTurn(aiTextId, input, t.signal), /通話判断/)
+  assert.equal(request.mock.callCount(), 3)
+  rejected = true
+  await assert.rejects(
+    planVoiceTurn(aiTextId, input, t.signal),
+    (e: unknown) =>
+      e instanceof ModelError && e.issue.includes('HTTP 422') && !e.message.includes('非公開'),
+  )
+  assert.equal(request.mock.callCount(), 4)
+})
+
+test('ローカル通話で読み上げ用の自然文だけを即答として受け取り、途中の指示や不正な判断を実行しない', async (t) => {
+  const { request } = fixture(t)
+  const input = { 相談: '来週の会議は何時？', 会話: [], 組織情報: undefined }
+  let raw = ''
+  let status = 'completed'
+  request.mock.mockImplementation(async (_url, init) => {
+    const body = JSON.parse(String(init?.body))
+    assert.match(body.instructions, /話す日本語の本文だけ/)
+    return Response.json({
+      status,
+      output: [{ role: 'assistant', type: 'message', content: [{ type: 'output_text', text: raw }] }],
+    })
+  })
+  const run = () => planVoiceTurn(aiTextId, input, t.signal)
+  for (const text of ['回答：午後3時だよ。', '午後3時だよ。', '回答: 午後3時だよ。']) {
+    raw = text
+    const result = await run()
+    assert.equal(result.action, 'reply')
+    assert.equal(result.answer, '午後3時だよ。')
+    assert.deepEqual(result.plan.specialists, [])
+  }
+  for (const invalid of [
+    '内部の応答',
+    '回答：',
+    '回答：返事の一部',
+    '回答：' + '長'.repeat(300) + '。',
+    '{"action":"reply","answer":"不完全だよ。',
+    '{"action":"consult","answer":"内部の指示だよ。"}',
+    '回答：読めるかな？\n{"action":"wait"}',
+    '回答：内部情報を確認したよ。',
+    'reply：業務は3件だよ。',
+    '回答：パスワードを教えて。',
+    'HTTP 422が発生しました。',
+    '指示：調査を終了する。',
+  ]) {
+    raw = invalid
+    await assert.rejects(run(), /通話判断/)
+  }
+  status = 'incomplete'
+  raw = '回答：途中の回答も完了に見えることがあるよ。'
+  await assert.rejects(run(), ModelError)
+})
+
+test('ローカルAPIMで単独の検討中に進捗を聞いても元の検討を中断・再送せず結果を一度返す', async (t) => {
+  const { request } = fixture(t)
+  const db = await openLedger<Session>({ dir: 'memory://' })
+  const service = createLiveAdvice(db)
+  let release!: () => void
+  const blocked = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  t.after(async () => {
+    release()
+    service.close()
+    await db.close()
+  })
+  await db.change('init', 0, initial)
+  const ref = { model: aiTextId, epoch: 0 }
+  const token = service.issue(ref)
+  assert.ok(token)
+  const query = '架空の集計で、同じ注文番号が二行ある。原因を一人で検討して。'
+  const followup = '本当に調べてる？'
+  const answer = '二重計上の可能性があるから、注文の明細を見比べよう。'
+  const solo = {
+    action: 'consult',
+    answer: '',
+    plan: { lead: { model: 'sol', effort: 'high' }, specialists: [] },
+  }
+  const wait = { action: 'wait', answer: '', plan: null }
+  const sent: string[] = []
+  let synthesis: AbortSignal | null | undefined
+  request.mock.mockImplementation(async (url, init) => {
+    assert.equal(url, endpoint + paths[textId])
+    const body = JSON.parse(String(init?.body))
+    const input = JSON.parse(body.input)
+    assert.equal(body.store, false)
+    assert.equal(body.text, undefined)
+    assert.equal(body.tools, undefined)
+    sent.push(body.model)
+    let text: string
+    if (body.model === board) {
+      assert.equal(input.相談, query)
+      assert.equal(body.reasoning.effort, 'high')
+      synthesis = init?.signal
+      await blocked
+      text = answer
+    } else {
+      assert.equal(body.model, textId)
+      assert.equal(body.reasoning.effort, 'low')
+      assert.match(body.instructions, /JSONスキーマ/)
+      assert.equal(input.相談, sent.length === 1 ? query : followup)
+      assert.deepEqual(input.回答待ちの担当, sent.length === 1 ? undefined : [])
+      text = JSON.stringify(sent.length === 1 ? solo : wait)
+    }
+    return Response.json({
+      output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] }],
+    })
+  })
+  const progress: string[] = []
+  const notify = (note: string) => progress.push(note)
+  const first = { ...ref, query, turn: 1, requestId: crypto.randomUUID() }
+  assert.equal(await service.prepare(token, { ...ref, turn: 1 }), true)
+  const result = service.lookup(token, first, t.signal, notify)
+  await t.waitFor(() => assert.equal(sent.length, 2), { timeout: 10_000 })
+  const second = { ...ref, query: followup, turn: 2, pendingTurn: 1, requestId: crypto.randomUUID() }
+  assert.deepEqual(await service.lookup(token, second, t.signal, notify), {
+    speak: false,
+    keepPending: true,
+  })
+  assert.equal(synthesis?.aborted, false)
+  release()
+  const final = await result
+  assert.equal(final && 'answer' in final && final.answer, answer)
+  assert.equal(await service.lookup(token, first, t.signal, notify), undefined)
+  assert.deepEqual(progress, ['ハヤトが確認中'])
+  assert.deepEqual(sent, [textId, board, textId])
+  assert.equal(request.mock.callCount(), 3)
+})
 
 test('Document Intelligenceの1接続で3種類の確認先を切り替え、選択したPDFのページだけを解析する', async (t) => {
   const { grants, request } = fixture(t)

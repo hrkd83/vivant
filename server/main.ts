@@ -32,6 +32,8 @@ import { callKnowledge, liveKnowledge, planningKnowledge } from './knowledge.ts'
 import { visibleDirectory } from './organization.ts'
 import { conversations, generalId, threadIdFor, resolveThread } from './threads.ts'
 import { createLiveAdvice } from './liveAdvice.ts'
+import { streamVoiceTurn } from './voiceStream.ts'
+import { logVoiceAdviceFailure, type VoiceAdviceTiming } from './voiceDiagnostics.ts'
 import { createHandoffs } from './handoff.ts'
 import {
   boardRoute,
@@ -239,6 +241,7 @@ const app = createServer(async (req, res) => {
     res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' })
     res.end(JSON.stringify(obj))
   }
+  let adviceTiming: VoiceAdviceTiming | undefined
   try {
     const host = req.headers.host
     const origin = req.headers.origin
@@ -422,20 +425,30 @@ const app = createServer(async (req, res) => {
         req.headers['x-vivant-external'] !== 'confirmed' ||
         !req.headers['content-type']?.startsWith('application/json')
       )
-        return json(403, { error: '通話の接続先を確認してください。' })
+        return json(403, {
+          error: '通話の接続先を確認してください。',
+          issue: path === '/api/voice/advice' ? 'connection' : undefined,
+        })
       if (path === '/api/voice/prepare') {
         const ok = await liveAdvice.prepare(req.headers['x-vivant-voice-advisor'], await readBody(req))
         return json(ok ? 200 : 403, { ok })
       }
       if (path === '/api/voice/advice') {
+        adviceTiming = { startedAt: performance.now() }
         const controller = new AbortController()
         res.once('close', () => controller.abort())
         const input = await readBody(req)
+        adviceTiming.turn = input?.turn
         const stream = req.headers.accept === 'application/x-ndjson'
+        const tagged = stream && req.headers['x-vivant-voice-flow'] === 'turn-v1'
         const writeLine = (line: string) => {
           if (res.destroyed || res.writableEnded) return
           if (!res.headersSent)
-            res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8' })
+            res.writeHead(200, {
+              'Content-Type': 'application/x-ndjson; charset=utf-8',
+              'Cache-Control': 'no-store',
+              ...(tagged && { 'X-Vivant-Voice-Flow': 'turn-v1' }),
+            })
           res.write(line + '\n')
         }
         // Keep the progress channel responsive during a long model call.
@@ -446,6 +459,21 @@ const app = createServer(async (req, res) => {
             }, 20_000)
           : undefined
         try {
+          if (tagged) {
+            const handled = await streamVoiceTurn(
+              liveAdvice,
+              req.headers['x-vivant-voice-advisor'],
+              input,
+              controller.signal,
+              adviceTiming,
+              writeLine,
+            )
+            if (res.destroyed) return
+            if (handled) return res.end()
+            const issue = logVoiceAdviceFailure(adviceTiming)
+            if (res.headersSent) return res.end()
+            return json(403, { error: 'この通話ではハヤトに相談できません。', issue })
+          }
           const result = await liveAdvice.lookup(
             req.headers['x-vivant-voice-advisor'],
             input,
@@ -461,12 +489,16 @@ const app = createServer(async (req, res) => {
             },
           )
           if (res.destroyed) return
+          const issue =
+            !result && !controller.signal.aborted ? logVoiceAdviceFailure(adviceTiming) : undefined
           if (stream && (res.headersSent || result)) {
-            writeLine(JSON.stringify(result ?? { error: true }))
+            writeLine(JSON.stringify(result ?? { error: true, issue }))
             return res.end()
           }
-          if (res.headersSent) return res.end(JSON.stringify(result ?? { error: true }))
-          return result ? json(200, result) : json(403, { error: 'この通話ではハヤトに相談できません。' })
+          if (res.headersSent) return res.end(JSON.stringify(result ?? { error: true, issue }))
+          return result
+            ? json(200, result)
+            : json(403, { error: 'この通話ではハヤトに相談できません。', issue })
         } finally {
           clearInterval(heartbeat)
         }
@@ -669,12 +701,13 @@ const app = createServer(async (req, res) => {
     json(404, { error: '該当するページがありません。' })
   } catch (e) {
     if (res.destroyed) return
-    if (res.headersSent) return res.end(JSON.stringify({ error: true }))
+    const issue = adviceTiming ? logVoiceAdviceFailure(adviceTiming, e) : undefined
+    if (res.headersSent) return res.end(JSON.stringify({ error: true, issue }))
     if (e instanceof Conflict || e instanceof Invalid || e instanceof InvalidMemory)
-      return json(e instanceof Conflict ? 409 : 422, { error: e.message })
-    if (e instanceof SyntaxError) return json(400, { error: 'データを読み取れません。' })
-    console.error('処理エラー', e instanceof Error ? e.name : 'unknown')
-    json(500, { error: '処理に失敗しました。最新の状態を確認してください。' })
+      return json(e instanceof Conflict ? 409 : 422, { error: e.message, issue })
+    if (e instanceof SyntaxError) return json(400, { error: 'データを読み取れません。', issue })
+    if (!adviceTiming) console.error('処理エラー', e instanceof Error ? e.name : 'unknown')
+    json(500, { error: '処理に失敗しました。最新の状態を確認してください。', issue })
   }
 })
 async function startJobs() {

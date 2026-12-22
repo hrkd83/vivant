@@ -70,6 +70,9 @@
 .signal-art img {
   object-fit: contain;
   object-position: 50% 50%;
+}
+.portrait .hayato-silver,
+.signal-art .hayato-silver {
   mix-blend-mode: lighten;
   mask-image: radial-gradient(ellipse closest-side, black 78%, transparent 119%);
 }
@@ -77,12 +80,32 @@
   filter: none;
   height: 100%;
 }
+.portrait .hayato-suit,
+.portrait .hayato-suit + canvas {
+  height: calc(100% - 33px);
+}
+.portrait:has(.hayato-suit):before {
+  background: linear-gradient(transparent 75%, #101a2c);
+}
+.signal-art .hayato-suit,
+.signal-art .hayato-suit + canvas {
+  height: calc(100% - 78px);
+  top: 32px;
+}
+.portrait .hayato-suit,
+.portrait .hayato-suit + canvas,
+.signal-art .hayato-suit,
+.signal-art .hayato-suit + canvas {
+  filter: drop-shadow(0 0 12px #3dbfff40);
+}
 /* Let the points be the first visible frame. Keep the still for slow loads or reduced motion. */
-.hayato-silver + canvas {
+img[data-poster] + canvas {
   position: absolute;
   width: 100%;
   object-fit: contain;
   pointer-events: none;
+}
+.hayato-silver + canvas {
   mask-image: linear-gradient(black 76%, transparent 100%);
 }
 .portrait canvas {
@@ -90,14 +113,14 @@
   height: 100%;
   z-index: -2;
 }
-.hayato-silver[data-poster='false'],
-.hayato-silver:has(+ canvas[data-ready='true']),
-.hayato-silver + canvas[data-ready='false'] {
+img[data-poster='false'],
+img[data-poster]:has(+ canvas[data-ready='true']),
+img[data-poster] + canvas[data-ready='false'] {
   opacity: 0;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .hayato-silver:has(+ canvas),
-  .hayato-silver + canvas {
+  img[data-poster]:has(+ canvas),
+  img[data-poster] + canvas {
     transition: opacity 80ms ease;
   }
 }
@@ -508,6 +531,12 @@
   color: #92c9de;
   font-size: 12px;
   line-height: 1.5;
+}
+.voice-console .advisor-credit {
+  display: block;
+  max-height: 8em;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
 }
 .advisor-credit svg {
   flex: 0 0 14px;

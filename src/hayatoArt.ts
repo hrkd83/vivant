@@ -1,5 +1,6 @@
 import { createArtMotion, type ArtPose, type Signals } from './hayatoArtMotion'
 import { createEntrance, entranceSeconds, revealSeconds } from './hayatoEntrance'
+import { createSuit } from './hayatoSuit'
 
 // All contours trace the original art in its native coordinates. The torso,
 // helmet, overlapping vanes and optics keep their own rigid frames. Only
@@ -224,7 +225,7 @@ export function createPortrait(c: Brush, art: HTMLImageElement) {
   }
 }
 
-export function startArt(
+export async function startArt(
   canvas: HTMLCanvasElement,
   image: HTMLImageElement,
   signal: AbortSignal,
@@ -235,7 +236,9 @@ export function startArt(
 ) {
   const ctx = canvas.getContext('2d')
   if (!ctx) return fail()
-  const paint = createPortrait(ctx, image)
+  const paint =
+    import.meta.env.VITE_HAYATO_STYLE === 'silver' ? createPortrait(ctx, image) : await createSuit(ctx)
+  if (signal.aborted) return
   const prepare = () => createEntrance(ctx)
   const move = createArtMotion()
   let intro: ReturnType<typeof createEntrance> | undefined

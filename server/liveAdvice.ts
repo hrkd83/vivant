@@ -5,6 +5,8 @@ import { organizationAccess } from './ai-config.ts'
 import type { planAdvice } from './advisorRoute.ts'
 import type { seekAdvice } from './advisors.ts'
 import { askLiaison } from './consultation.ts'
+import { voiceAdviceIssue, type AdviceIssue } from './voiceDiagnostics.ts'
+import { failureMessage, type VoiceFeedback } from './voiceFeedback.ts'
 import { prepareVoiceJudge } from './gateway.ts'
 import { textKnowledge } from './knowledge.ts'
 import type { openLedger } from './ledger.ts'
@@ -23,6 +25,7 @@ type Call = {
   ref: MemoryRef
   seen: Set<string>
   current?: AbortController
+  last?: { turn: number; at: number; failed: boolean; issue?: AdviceIssue }
   pending?: { turn: number; roles: string[]; running?: AbortController }
   turn: number
   until: number
@@ -33,6 +36,23 @@ const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i
 function cancelPending(call: Call) {
   call.pending?.running?.abort()
   call.pending = undefined
+}
+
+// Allow one round trip on this call only. The browser can report acceptance
+// but cannot supply a reason, an answer or a transcript of what Live said.
+function takeFeedback(call: Call, receipt: unknown): VoiceFeedback | undefined {
+  const last = call.last
+  if (!last || Date.now() - last.at > 60_000 || !receipt || typeof receipt !== 'object') return
+  const { turn, delivery } = receipt as Record<string, unknown>
+  if (last.turn !== turn || (delivery !== 'sent' && delivery !== 'accepted' && delivery !== 'rejected'))
+    return
+  call.last = undefined
+  return {
+    結果: last.failed ? '確認失敗' : '回答',
+    ...(last.failed && { 終了理由: failureMessage(last.issue) }),
+    音声側への通知:
+      delivery === 'accepted' ? '受付済み' : delivery === 'rejected' ? '受付失敗' : '送信済み・受付未確認',
+  }
 }
 
 // The timer only reclaims an unclaimed credential prefetch. Once a matching
@@ -121,11 +141,15 @@ export function createLiveAdvice(db: DB, consult?: typeof seekAdvice, decide?: t
     input: unknown,
     owner: AbortSignal,
     progress?: (text: string) => void,
+    onChecking?: () => void,
   ) {
     const call = typeof token === 'string' ? calls.get(token) : undefined
     if (!call || call.until < Date.now() || !input || typeof input !== 'object' || Array.isArray(input))
       return
-    const { requestId, query, model, target, epoch, turn, pendingTurn } = input as Record<string, unknown>
+    const { requestId, query, model, target, epoch, turn, pendingTurn, previous } = input as Record<
+      string,
+      unknown
+    >
     const { ref } = call
     if (
       !organizationAccess().voice ||
@@ -150,9 +174,10 @@ export function createLiveAdvice(db: DB, consult?: typeof seekAdvice, decide?: t
       call.seen.has(requestId)
     )
       return
+    const feedback = takeFeedback(call, previous)
     if (typeof turn === 'number') call.turn = turn
     const prepared = claimPrepared(call, typeof turn === 'number' ? turn : undefined)
-    // Only a published specialist turn can outlive another utterance. If its
+    // Only a published consultation can outlive another utterance. If its
     // result arrived while the caller was talking, the browser holds it until
     // Hayato rules on the interruption. Retain only its number and role names.
     if (call.pending && !call.pending.running && call.pending.turn !== pendingTurn) call.pending = undefined
@@ -178,6 +203,8 @@ export function createLiveAdvice(db: DB, consult?: typeof seekAdvice, decide?: t
       const memory = await recallMemory(db.memory, scope, ref.epoch)
       if (job?.approved) delete memory.整理中の要件
       if (signal.aborted) return
+      onChecking?.()
+      signal.throwIfAborted()
       const payload = {
         相談: query,
         記憶: memory,
@@ -193,15 +220,16 @@ export function createLiveAdvice(db: DB, consult?: typeof seekAdvice, decide?: t
           channel: 'voice',
           signal,
           pendingRoles: pending?.roles,
+          feedback,
           // Speak only a confirmed plan. Neither user text nor model free-form
           // output is permitted in this early response header.
           async planned({ specialists }, action) {
             if (signal.aborted || action === 'wait') return
             cancelPending(call)
-            if (!progress || !specialists.length) return
+            if (!progress || (!specialists.length && action !== 'consult')) return
             if ((await db.memory.read(scope, 1)).epoch !== ref.epoch || signal.aborted) return
             const team = specialists.length === 1 ? specialists[0].role : '専門担当'
-            progress(team + 'にも聞いてみますね。')
+            progress(specialists.length ? team + 'にも聞いてみますね。' : 'ハヤトが確認中')
             if (typeof turn === 'number' && call.current === current && !signal.aborted) {
               call.pending = { turn, roles: specialists.map((s) => s.role), running: current }
               call.current = undefined
@@ -212,7 +240,13 @@ export function createLiveAdvice(db: DB, consult?: typeof seekAdvice, decide?: t
           consult,
         }),
       ).catch(async (err) => {
-        if (signal.aborted || (await db.memory.read(scope, 1)).epoch !== ref.epoch) return
+        if (signal.aborted || (await db.memory.read(scope, 1)).epoch !== ref.epoch || signal.aborted) return
+        // A follow-up can be waiting for its own decision while the browser
+        // holds the failure. Keep the turn number just like a completed answer
+        // so a wait releases it, but a cancellation or correction discards it.
+        if (call.pending?.running === current) delete call.pending.running
+        if (typeof turn === 'number')
+          call.last = { turn, at: Date.now(), failed: true, issue: voiceAdviceIssue(err) }
         throw err
       })
       if (!advice || (await db.memory.read(scope, 1)).epoch !== ref.epoch || signal.aborted) return
@@ -222,6 +256,7 @@ export function createLiveAdvice(db: DB, consult?: typeof seekAdvice, decide?: t
           ...(pending && call.pending === pending && { keepPending: true as const }),
         }
       if (call.pending?.running === current) delete call.pending.running
+      if (typeof turn === 'number') call.last = { turn, at: Date.now(), failed: false }
       return { answer: advice.answer.slice(0, 300).replace(/[\uD800-\uDBFF]$/, ''), label: advice.label }
     } finally {
       signal.removeEventListener('abort', release)

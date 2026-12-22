@@ -1,17 +1,19 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { VoiceState } from './voiceTransport'
 import silver from './hayato.png'
+import suit from './hayato.svg'
 
-const alt = '機械の隼をモチーフにしたAIハヤト'
+const useSilver = import.meta.env.VITE_HAYATO_STYLE === 'silver'
+const alt = useSilver ? '機械の隼をモチーフにしたAIハヤト' : '青いスーツ姿のAIハヤト'
 
 export function HayatoPortrait({ decorative = false }: { decorative?: boolean }) {
-  return <img src={silver} alt={decorative ? '' : alt} />
+  // The SVG has a face-only view for small portraits.
+  return <img src={useSilver ? silver : suit + '#portrait'} alt={decorative ? '' : alt} />
 }
 
 type Meters = Pick<VoiceState, 'mode' | 'inputLevel' | 'level'>
 type Activity = { voice?: Meters; sending?: boolean; reply?: number }
 
-// Only the two large portraits need animation. Conversation history stays still.
 export function HayatoAvatar({ voice, sending, reply }: Activity) {
   const picture = useRef<HTMLImageElement>(null)
   const canvas = useRef<HTMLCanvasElement>(null)
@@ -66,7 +68,7 @@ export function HayatoAvatar({ voice, sending, reply }: Activity) {
     void Promise.all([import('./hayatoArt'), image.decode()])
       .then(([{ startArt }]) => {
         if (!signal.aborted)
-          startArt(
+          return startArt(
             target,
             image,
             signal,
@@ -88,9 +90,9 @@ export function HayatoAvatar({ voice, sending, reply }: Activity) {
     <>
       <img
         ref={picture}
-        className="hayato-silver"
+        className={useSilver ? 'hayato-silver' : 'hayato-suit'}
         data-poster={poster || reduced || failed}
-        src={silver}
+        src={useSilver ? silver : suit}
         alt={alt}
       />
       {!reduced && !failed && <canvas ref={canvas} data-ready={ready} aria-hidden="true" />}
