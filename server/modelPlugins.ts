@@ -14,7 +14,8 @@ import {
   validCustomVersion,
   verifiedConnection,
 } from './pluginBindings.ts'
-import { gatewayFor, supportsGateway } from './modelGateway.ts'
+import { gatewayFor, gatewayOrigin, supportsGateway } from './modelGateway.ts'
+import { inferModelApi, validModelId } from './modelApi.ts'
 import { requestURL } from './pluginRoute.ts'
 import { createHash } from 'node:crypto'
 import type { Command, ModelGrant, ModelPlugin, OfficialCatalog } from './schema.ts'
@@ -93,18 +94,25 @@ export function plugins(
   config: Profile,
   grants: ModelGrant[],
   catalog: OfficialCatalog = currentCatalog(),
+  draft?: string,
 ): ModelPlugin[] {
   const connections = routes(config)
   const saved = new Map(grants.map((g) => [g.id, g]))
   const rows = new Map<string, OfficialCatalog['models'][number]>()
-  for (const m of catalog.models)
-    if (m.globalStandard) {
-      const key = modelKey(m.id)
-      const id = definitions.find((d) => modelKey(d.id) === key)?.id ?? versionedModel(m.id)?.id ?? m.id
-      rows.set(id, m)
-    }
+  const existing = new Map(grants.map((g) => [modelKey(g.id), g.id]))
+  for (const m of catalog.models) {
+    const key = modelKey(m.id)
+    const id =
+      existing.get(key) ??
+      definitions.find((d) => modelKey(d.id) === key)?.id ??
+      versionedModel(m.id)?.id ??
+      m.id
+    rows.set(id, m)
+  }
   const services = serviceEntries(catalog.services)
   const keys = new Set([...rows.keys(), ...services.keys(), ...saved.keys()])
+  if (draft && validModelId(draft) && ![...keys].some((key) => modelKey(key) === modelKey(draft)))
+    keys.add(draft)
   return Array.from(keys, (id): ModelPlugin | undefined => {
     const m = rows.get(id)
     const liveService = services.get(id)
@@ -118,7 +126,6 @@ export function plugins(
     const expired =
       !validCustomVersion(id) || (!grant?.connection && !!expires && Date.parse(expires) <= Date.now())
     if ((expired || (liveService && liveService.state !== 'available')) && !grant) return
-    const known = def || voice || versioned || route
     const validBundle = !grant || validDocumentBundle(grant)
     const reason = expired
       ? 'この版は廃止済みです。'
@@ -130,18 +137,20 @@ export function plugins(
             : !grant?.enabled && liveService?.state !== 'available'
               ? '公式一覧の現行サービスとして確認できません。'
               : undefined
-        : !m && !grant?.enabled
-          ? 'Global Standardの現行掲載を確認できません。'
-          : !known
-            ? 'このモデルの実行方式にはまだ対応していません。'
-            : undefined
+        : undefined
     const usable = route && !expired && availableForUse(id, route.deployment)
-    const operation = pluginOperation(id)
-    const gateway = gatewayFor(operation, id)
+    const suggestedApi = service ? undefined : inferModelApi(id, m?.interfaces)
+    const operation = grant?.connection
+      ? pluginOperation(id, grant.connection)
+      : service
+        ? pluginOperation(id)
+        : suggestedApi
+    const gateway = service ? gatewayFor(operation, id) : gatewayOrigin()
     return {
       id,
       name: def?.name ?? versioned?.name ?? service?.name ?? id,
-      kind: def?.kind ?? versioned?.kind ?? service?.kind ?? (voice ? 'voice' : 'other'),
+      kind: service?.kind ?? grant?.connection?.api ?? suggestedApi ?? (voice ? 'voice' : 'other'),
+      ...(suggestedApi && { suggestedApi }),
       ...(service && { service: service.service }),
       ...(grant?.connection && validBundle && documentBundle(id)),
       reasoningProfile: def?.reasoningProfile,
@@ -153,11 +162,11 @@ export function plugins(
         (voice ? 'リアルタイム音声会話' : (m?.purpose ?? '未確認')),
       deployments: usable ? [route.deployment] : [],
       connection: grant?.connection,
-      configurable: !!operation,
+      configurable: !service || !!operation,
       ...(operation && { operation }),
       ...(operation &&
         usable && { managedURL: requestURL('https://' + route.resource + '.openai.azure.com', operation) }),
-      ...(supportsGateway(operation, id) && { apim: true }),
+      ...((!service || supportsGateway(operation, id)) && { apim: true }),
       ...(gateway && { gateway }),
       managed: !!grant && !grant.connection,
       directKey: directKeys(),
@@ -177,7 +186,9 @@ export function plugins(
 
 export type PluginCommand = Extract<Command, { action: 'modelPlugin' }>
 export function nextGrants(config: Profile, grants: ModelGrant[], cmd: PluginCommand) {
-  const plugin = plugins(config, grants).find((p) => p.id === cmd.target)
+  const plugin = plugins(config, grants, currentCatalog(), cmd.connection ? cmd.target : undefined).find(
+    (p) => p.id === cmd.target,
+  )
   const op = cmd.operation
   const prior = grants.find((g) => g.id === cmd.target)
   const route = routes(config).get(cmd.target)
@@ -209,10 +220,13 @@ export function nextGrants(config: Profile, grants: ModelGrant[], cmd: PluginCom
       !cmd.connection
     )
       return
-    const operation = pluginOperation(plugin.id)
-    if (!operation) return
+    // Pin the API at save time. An unknown API still allows an inactive
+    // connection to be saved, but never authorizes an outgoing request.
+    const operation = plugin.service ? plugin.operation : (cmd.connection.api ?? plugin.suggestedApi)
+    if (plugin.service && (!operation || cmd.connection.api !== undefined)) return
     try {
       const connection = pluginRoute(cmd.connection, operation, plugin.id)
+      if (!plugin.service && !connection.api) connection.api = plugin.suggestedApi ?? null
       const direct = connection.auth === 'key' && !connection.keyEnv
       if (direct !== (cmd.apiKey !== undefined) || (direct && !directKeys())) return
       return [
@@ -253,6 +267,7 @@ export function nextGrants(config: Profile, grants: ModelGrant[], cmd: PluginCom
   }
   // Document Intelligence always needs one explicit connection for the whole set.
   if (bundle.documentModels) return
+  if (op === 'register' && !route && !plugin.operation) return
   if (plugin.reason || (cmd.deployment !== undefined && !plugin.deployments.includes(cmd.deployment)))
     return
   if (

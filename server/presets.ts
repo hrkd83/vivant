@@ -12,7 +12,7 @@ import { assignmentMigrationNotices } from './executionRouting.ts'
 import { currentRates, environmentView, publishCatalog, publishRates } from './modelRegistry.ts'
 import { boardRoute, organizationAccess, serviceBindings } from './ai-config.ts'
 import { authorized } from './boardPolicy.ts'
-import { modelKey } from './foundryCatalog.ts'
+import { isListedModel, modelKey } from './foundryCatalog.ts'
 
 import { definitions } from './presetDesign.ts'
 export { definitions } from './presetDesign.ts'
@@ -80,10 +80,11 @@ export async function writeFeed(q: Query, feed: Feed, summary?: string, seq?: nu
   )
   if (feed.id === 'catalog') {
     const models = (feed.data as OfficialCatalog).models.filter(
-      (m) => m.globalStandard || m.retirement || m.retirements?.length,
+      (m) => isListedModel(m) || m.retirement || m.retirements?.length,
     )
     await q(
-      "UPDATE vivant_model_definitions SET definition=definition - 'globalStandard' WHERE definition ? 'globalStandard'",
+      `UPDATE vivant_model_definitions SET definition=definition - 'globalStandard' - 'offerings'
+        WHERE definition ? 'globalStandard' OR definition ? 'offerings'`,
     )
     const records = models.map(({ regions, deployed, ...definition }) => ({
       key: modelKey(definition.id),

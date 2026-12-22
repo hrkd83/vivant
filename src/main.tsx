@@ -322,7 +322,7 @@ function App() {
     !!data.state.concurrentChat ||
     (!!working && working !== 'run') ||
     (!!activity && activity.action !== 'run')
-  const props = { data, busy: chatBusy || !!working || !!activity, chatBusy, send }
+  const props = { data, busy: chatBusy || !!working || !!activity, chatBusy, send, refresh }
   const heading = (title: string, extra?: ReactNode) => (
     <div className="row title">
       <h1>{title}</h1>

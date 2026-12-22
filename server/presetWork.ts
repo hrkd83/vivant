@@ -11,12 +11,12 @@ import type {
 } from './schema.ts'
 import { authorized, portfolioInterval, reviewInterval } from './boardPolicy.ts'
 import { assignmentMigrationNotices } from './executionRouting.ts'
-import { modelKey } from './foundryCatalog.ts'
+import { isListedModel, modelKey } from './foundryCatalog.ts'
 import { currentRates, currentCatalog, mergeCatalog } from './modelRegistry.ts'
 import { reviewPrices } from './priceReview.ts'
 import { fetchOfficialRates } from './officialRates.ts'
 import type { MatchOptions, PriceInference } from './priceMatching.ts'
-import { catalogEvidence, fetchOfficialCatalog } from './officialCatalog.ts'
+import { catalogEvidence, fetchOfficialCatalog, offeringKey } from './officialCatalog.ts'
 import { meetingFacts, meetingLabel, meetingScope } from './meetingReport.ts'
 import { japanDate, nextBusinessDay } from './businessDay.ts'
 import { writeBoardDraft } from './blogAuthor.ts'
@@ -86,7 +86,7 @@ function catalog(data: OfficialCatalog): Prepared {
     for (const m of c.models) {
       const id = modelKey(m.id)
       if (!id) throw Error('モデル台帳のモデル名を確認できません。')
-      if (m.globalStandard) listed.set(id, m.id)
+      if (isListedModel(m)) listed.set(id, m.id)
       for (const { version, date } of m.retirements ?? []) {
         if (!version.trim() || !validDay(date))
           throw Error('モデルの版と廃止日を確認できません。前回の情報を維持します。')
@@ -100,7 +100,7 @@ function catalog(data: OfficialCatalog): Prepared {
   }
   const before = snapshot(prior),
     after = snapshot(data)
-  if (!after.listed.size) throw Error('グローバル標準の一覧が空です。')
+  if (!after.listed.size) throw Error('提供中のモデル一覧が空です。')
   const initial = !before.listed.size && !before.dates.size
   // Version labels can be dates. Compare the original version on the server
   // and use a stable reference within the report for each model/version pair.
@@ -143,10 +143,34 @@ function catalog(data: OfficialCatalog): Prepared {
     bySource[pos[0]] = (bySource[pos[0]] ?? 0) + 1
     return [id, label, change, date <= data.asOf ? '取得日までに到来' : '取得日より後', pos]
   })
-  const global = [...after.listed].map(([key, id]) => {
-    const ref = refs?.availability.get(id)
+  // Validate each offering against the source cell. Report each distinct model
+  // only once, even when it occurs in several deployment types and regions.
+  const byType = new Map<string, Set<string>>()
+  for (const m of data.models) {
+    const proof = refs?.availability.get(m.id)
+    for (const { type, version, regions } of m.offerings ?? []) {
+      if (!type.trim() || !version.trim() || !regions.length)
+        throw Error('モデルの提供形態、版、地域を確認できません。')
+      for (const region of regions) {
+        const ref = proof?.get(offeringKey(type, version, region))
+        if (
+          refs &&
+          (!ref ||
+            modelKey(ref[1]) !== modelKey(m.id) ||
+            ref[4] !== '✅' ||
+            refs.tables.get(ref[0].split('.')[0])?.heading !== type)
+        )
+          throw Error('提供形態別の原表とモデル版・地域の対応を確認できません。')
+      }
+      const ids = byType.get(type) ?? new Set<string>()
+      ids.add(modelKey(m.id))
+      byType.set(type, ids)
+    }
+  }
+  const listings = [...after.listed].map(([key, id]) => {
+    const ref = refs?.availability.get(id)?.values().next().value
     if (refs && (!ref || modelKey(ref[1]) !== key || !ref[2] || ref[4] !== '✅'))
-      throw Error('グローバル標準の原表と掲載モデルの対応を確認できません。')
+      throw Error('提供状況の原表と掲載モデルの対応を確認できません。')
     return [
       id,
       ref?.[0] ?? '?',
@@ -161,8 +185,7 @@ function catalog(data: OfficialCatalog): Prepared {
       return { 先頭番号: i * 10 + 1, 件数: part.length, 行: part }
     })
   }
-  const history = { ...prior, models: prior.models.map((m) => ({ ...m, globalStandard: undefined })) }
-  const merged = mergeCatalog(history, data)
+  const merged = mergeCatalog(prior, data)
   if (!data.services && prior.services) {
     merged.services = prior.services
     merged.servicesAsOf = prior.servicesAsOf
@@ -182,8 +205,8 @@ function catalog(data: OfficialCatalog): Prepared {
   if (total !== dates.length + absent.length)
     throw Error('モデル台帳の廃止日と履歴の件数に矛盾があります。')
   const summary =
-    'グローバル標準 ' +
-    global.length +
+    '掲載モデル ' +
+    listings.length +
     (initial ? '件（初回）' : '件（新規 ' + added.length + '件）') +
     '・廃止日 ' +
     dates.length +
@@ -216,16 +239,17 @@ function catalog(data: OfficialCatalog): Prepared {
         サービス取得警告: data.servicesWarning,
         サービス一覧の扱い: prior.services ? '前回一覧を維持' : '前回一覧なし',
       }),
-      対象: 'AのGlobal Standardで✅があるモデル。掲載終了と廃止は別。配備・利用許可は変更しない。廃止日はB予定表・C履歴で日付確定の基盤モデル全版（掲載外含む）。',
+      対象: 'Aのいずれかの提供形態・地域で✅があるモデル。掲載終了と廃止は別。配備・利用許可は変更しない。廃止日はB予定表・C履歴で日付確定の基盤モデル全版（掲載外含む）。',
+      提供形態別の掲載数_重複あり: Object.fromEntries([...byType].map(([type, ids]) => [type, ids.size])),
       照合方法:
         'VivantがモデルIDの空白とハイフンを除き小文字化し、掲載はID、廃止日はIDと版で照合。実在する日付で、今回の表内に同じ版の廃止日が複数あれば一致することを確認済み。' +
         '版番号は資料内の参照で、新旧順や実際の版名を表さない。原表位置は資料記号・HTML表番号・行番号。掲載は提供を確認した版と地域の一例を示す。',
       掲載照合: {
         前回: before.listed.size,
-        継続: global.length - added.length,
+        継続: listings.length - added.length,
         [initial ? '初回' : '新規']: added.length,
         掲載終了: removed.length,
-        今回: global.length,
+        今回: listings.length,
       },
       廃止日照合: {
         前回台帳: before.dates.size,
@@ -247,7 +271,7 @@ function catalog(data: OfficialCatalog): Prepared {
       今回未掲載の履歴保持_モデル版: absent,
       掲載原表の区分と列見出し: Object.fromEntries(refs?.tables ?? []),
       掲載列: ['今回ID', '原表位置', '代表版参照', '代表地域', '前回台帳の掲載ID（空欄は掲載なし）'],
-      掲載根拠: blocks(global),
+      掲載根拠: blocks(listings),
       廃止日列: ['今回ID', '版参照', '比較区分', '取得日との関係', '原表位置'],
       廃止日根拠: blocks(dates),
     }),

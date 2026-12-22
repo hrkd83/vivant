@@ -318,7 +318,7 @@ export function change(previous: Session, cmd: Command, available = endpoints())
     )
   }
   if (cmd.action === 'setConnectionTags') {
-    check(knownConnection(cmd.target, available), '対象の外部接続を確認してください。')
+    check(knownConnection(cmd.target, available, state.modelGrants), '対象の外部接続を確認してください。')
     check(Array.isArray(cmd.tags), 'カテゴリタグを確認してください。')
     const tags = new Set<string>()
     for (const value of cmd.tags) {

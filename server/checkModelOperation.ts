@@ -7,7 +7,7 @@ import { boundedJson, negotiateLive } from './voice.ts'
 import { checkOpus, checkPng, unitVectors } from './workTools.ts'
 import { documentReceipt } from './documentGateway.ts'
 
-type Auth = { url: string; model: string; headers: Record<string, string>; gateway?: true }
+type Auth = { url: string; model: string; headers: Record<string, string>; gateway?: true; target?: string }
 
 // Only these fixed messages may reach the UI. Never forward a provider's
 // response body, URL, headers or the underlying network exception.
@@ -227,7 +227,11 @@ async function validate(operation: Exclude<PluginOperation, 'voice'>, auth: Auth
       return checkPng(png)
     }
     case 'decision':
-      if (body.model !== decisionId || !['one', 'two'].includes(body.answers?.route?.choice)) throw Error()
+      if (
+        body.model !== (auth.target ?? decisionId) ||
+        !['one', 'two'].includes(body.answers?.route?.choice)
+      )
+        throw Error()
       return
     case 'language': {
       const docs = body.results?.documents

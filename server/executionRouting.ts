@@ -167,7 +167,11 @@ async function propose(
     if (job.executionPlan) assertExecutionPlan(job)
     return undefined
   }
-  const models = new Map(enabled.map((m) => [definitions.find((d) => d.id === m.id)!.label!, m]))
+  // Keep the provider's short labels for existing plans and assign opaque
+  // choices to additional deployments. Never use an operator ID as a key.
+  const models = new Map(
+    enabled.map((m, index) => [definitions.find((d) => d.id === m.id)?.label ?? 'm' + index, m]),
+  )
   if (!models.size) throw Error('実行を許可したモデルがありません。')
   const criteria = Object.fromEntries([...models].map(([key, m]) => [key, m.name + '。' + m.purpose]))
   const roles = reviewers(job)

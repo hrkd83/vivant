@@ -1,7 +1,3 @@
-.connection-state [data-status='available'] {
-  color: #b7d8ff;
-  background: #193457;
-}
 .connection-state .plugin-action {
   margin: 3px auto 0;
   font-size: 12px;
@@ -40,6 +36,7 @@
 .plugin-dialog {
   width: min(94vw, 660px);
   max-height: 94dvh;
+  overflow-wrap: anywhere;
 }
 .plugin-dialog p {
   margin-block: 8px 12px;

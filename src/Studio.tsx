@@ -65,7 +65,7 @@ import {
   type Facts,
 } from './ModelFacts'
 import { serviceCategory, serviceOf } from './connectionCategories'
-import { ModelPluginDialog, PluginAction, type Configure } from './ModelPlugin'
+import { ManualModelDialog, ModelPluginDialog, PluginAction, type Configure } from './ModelPlugin'
 import { ModelLifecycle } from './ModelLifecycle'
 import { ConnectionTagEditor, TagFilter, TagButton, tagGroup, type TagGroup } from './ConnectionTags'
 import { headquartersName } from '../server/headquarters'
@@ -89,6 +89,7 @@ export type Props = {
   data: Dashboard
   busy: boolean
   chatBusy?: boolean
+  refresh?: () => Promise<void>
   send: (command: Command, confirmation?: string | true) => Promise<boolean>
 }
 type Inside = Props & { job: Assignment }
@@ -268,7 +269,7 @@ function registeredModels(data: Dashboard) {
         ...common,
         category: 'その他',
         icon: BrainCircuit,
-        method: index.directory.get(modelKey(id))?.interfaces?.join(' ／ ') || '未確認',
+        method: 'API未指定',
       })
     else add({ ...common, category: modelTags[kind], icon: modelIcons[kind], method: modelMethods[kind] })
     listed.add(modelKey(id))
@@ -495,9 +496,15 @@ export function Connections(props: Props & { section?: string; error?: string })
   const unpriced = [...registered, ...services].filter(
     (row) => row.facts?.plugin && !row.facts.rates.length && row.facts.service?.state !== 'retired',
   )
-  const [selected, select] = useState<string>()
-  const plugin = data.modelPlugins?.find((p) => p.id === selected)
-  const configure = (model: ModelPlugin) => select(model.id)
+  const [adding, setAdding] = useState(false)
+  const [selected, select] = useState<ModelPlugin>()
+  const plugin =
+    data.modelPlugins?.find((p) => p.id === selected?.id) ??
+    (selected?.status === 'candidate' ? selected : undefined)
+  const configure = (model: ModelPlugin) => {
+    setAdding(false)
+    select(model)
+  }
   function showCandidates(id = 'foundry-candidates') {
     const section = document.getElementById(id)
     section?.focus({ preventScroll: true })
@@ -526,7 +533,7 @@ export function Connections(props: Props & { section?: string; error?: string })
     if (!focus) return
     setFilter('')
     requestAnimationFrame(() => {
-      const row = document.getElementById('registered-model-' + selected)
+      const row = document.getElementById('registered-model-' + selected?.id)
       row?.querySelector<HTMLButtonElement>('.plugin-action')?.focus({ preventScroll: true })
       row?.scrollIntoView({ block: 'center' })
     })
@@ -540,6 +547,16 @@ export function Connections(props: Props & { section?: string; error?: string })
             登録済みのモデル <span className="number">{count}</span>
           </h2>
           <div className="actions">
+            {index.managed && (
+              <button
+                type="button"
+                className="secondary"
+                aria-haspopup="dialog"
+                onClick={() => setAdding(true)}
+              >
+                <Plus aria-hidden /> モデルIDで追加
+              </button>
+            )}
             {[
               { id: 'foundry-candidates', title: 'Foundry の追加候補', count: candidates.length },
               { id: 'service-candidates', title: 'Azure AI サービス', count: services.length },
@@ -575,7 +592,7 @@ export function Connections(props: Props & { section?: string; error?: string })
         <ConnectionTable rows={models} index={index} models edit={edit} configure={configure} />
         {!count && (
           <p className="note">
-            AIモデルやサービスはまだ登録されていません。下の追加候補から接続定義を登録し、利用を許可してください。
+            AIモデルやサービスはまだ登録されていません。モデルIDを入力するか、下の追加候補から選んでください。
           </p>
         )}
         <details>
@@ -583,13 +600,13 @@ export function Connections(props: Props & { section?: string; error?: string })
           <div className="stack">
             <ol>
               <li>
-                「Foundry の追加候補」または「Azure AI サービス」で、使いたい項目の「登録」を選びます。
+                使いたいモデルやサービスの「登録」を選びます。台帳にないモデルは「モデルIDで追加」から設定できます。
               </li>
               <li>
-                接続先URLと認証方式を指定して接続定義を登録します。Foundry モデルでは配備名も入力します。
+                接続先URLと認証方式を指定します。モデルは配備名を入力し、APIを自動判別できない場合は接続先の仕様に合わせて選択します。
               </li>
               <li>
-                「利用を許可して有効化」で組織に利用を許可します。あとから「接続設定」で変更できます。
+                接続定義を保存し、「接続確認」で応答を確認できます。「利用を許可して有効化」で組織に利用を許可します。
               </li>
             </ol>
             <p>管理者が用意した設定も選べます。接続先を変更するときは、一度無効化してから編集します。</p>
@@ -695,6 +712,7 @@ export function Connections(props: Props & { section?: string; error?: string })
           </p>
         )}
       </section>
+      {adding && <ManualModelDialog data={data} configure={configure} close={() => setAdding(false)} />}
       {plugin && <ModelPluginDialog key={plugin.id} {...props} plugin={plugin} close={close} />}
       {editing && <ConnectionTagEditor {...props} group={editing} close={() => edit(undefined)} />}
     </div>

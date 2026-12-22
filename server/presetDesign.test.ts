@@ -33,6 +33,25 @@ test('標準承認はすべての定例業務で現行設計に完全一致す�
   }
 })
 
+test('旧版のモデル台帳業務は当時の説明・取得範囲の組み合わせに限り標準設計を維持する', () => {
+  const job: Assignment = {
+    ...presetDesign('catalog'),
+    id: 'catalog',
+    model: '',
+    approved: true,
+    discussion: [],
+    results: [],
+  }
+  job.brief =
+    '毎日、グローバル標準モデルとAzure AIサービスの提供状況、版別の廃止予定と履歴を調べ、利用許可と分けて記録します。'
+  assert.equal(standardDesign(job), false)
+  job.sources[0].scope =
+    'Microsoft公式のGlobal Standard提供表、版別の廃止予定と廃止履歴、Foundry Toolsのサービス一覧と前回との差分。'
+  assert.equal(standardDesign(job), true)
+  job.sources[0].scope += '追加の情報源'
+  assert.equal(standardDesign(job), false)
+})
+
 test('単価とモデル台帳の原本照合はVivant、所見の作成と審査はAIが担当する', () => {
   for (const [id, rule] of [
     ['prices', priceReviewRule],

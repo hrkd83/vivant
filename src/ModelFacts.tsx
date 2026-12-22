@@ -119,8 +119,37 @@ export function retirementDates(entry?: Entry) {
   })
 }
 
-export function globalStandard(entry?: Entry) {
-  return entry?.globalStandard === undefined ? '未確認' : entry.globalStandard ? '対応' : '対象外'
+export function offeringTypes(entry: Entry) {
+  if (entry.offerings?.length) return [...new Set(entry.offerings.map((item) => item.type))]
+  // Older ledgers only tracked the Global Standard table.
+  return entry.globalStandard ? ['Global Standard'] : []
+}
+
+function Offerings({ entry }: { entry: Entry }) {
+  if (!entry.offerings?.length)
+    return (
+      <>
+        <dt>提供形態</dt>
+        <dd>{offeringTypes(entry).join(' ／ ') || '未確認'}</dd>
+        <dt>掲載地域（参考）</dt>
+        <dd>{entry.regions.join('、') || '未確認'}</dd>
+      </>
+    )
+  return (
+    <>
+      <dt>提供形態・版</dt>
+      <dd>
+        {entry.offerings.map(({ type, version, regions }) => (
+          <details key={JSON.stringify([type, version])} className="catalog-offering">
+            <summary>
+              {type}　{version}（{regions.length}地域）
+            </summary>
+            <small>{regions.join('、')}</small>
+          </details>
+        ))}
+      </dd>
+    </>
+  )
 }
 const kindNames = {
   input: '入力',
@@ -259,11 +288,19 @@ function statusText(check?: ModelAvailability, status?: State) {
 export function ModelStatus({ facts, status }: { facts?: Facts; status?: State }) {
   const check = facts?.check
   if (facts?.plugin) {
-    const { tone, label } = pluginStatus(facts.plugin)
+    const plugin = facts.plugin
+    const { tone, label } = pluginStatus(plugin)
     return (
-      <span data-status={tone} title={facts.plugin.reason}>
-        {label}
-      </span>
+      <>
+        <span data-status={tone} title={plugin.reason}>
+          {label}
+        </span>
+        {plugin.status !== 'candidate' && !serviceOf(plugin) && (
+          <small className="check-state" data-success={plugin.check?.ok}>
+            {!plugin.check ? '接続未確認' : plugin.check.ok ? '接続確認成功' : '接続確認失敗'}
+          </small>
+        )}
+      </>
     )
   }
   return (
@@ -354,9 +391,8 @@ export function ModelDetails({ index, facts, name }: { index: CatalogIndex; fact
                 <dd>{entry.id}</dd>
                 <dt>提供元</dt>
                 <dd>{entry.provider}</dd>
-                <dt>グローバル標準</dt>
-                <dd>{globalStandard(entry)}</dd>
-                {entry.version && (
+                <Offerings entry={entry} />
+                {!entry.offerings?.length && entry.version && (
                   <>
                     <dt>バージョン</dt>
                     <dd>{entry.version}</dd>
@@ -379,8 +415,6 @@ export function ModelDetails({ index, facts, name }: { index: CatalogIndex; fact
                     <dd>{entry.interfaces.join(' ／ ')}</dd>
                   </>
                 )}
-                <dt>掲載地域（参考）</dt>
-                <dd>{entry.regions.join('、') || '未確認'}</dd>
               </dl>
             )}
             <RateList rates={rates} index={index} />

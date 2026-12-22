@@ -174,7 +174,7 @@ try {
     assert.deepEqual(await requests(), [
       {
         target: 'demo-text',
-        connection: { endpoint, gateway: true, deployment: 'demo-text', auth: 'key' },
+        connection: { endpoint, gateway: true, deployment: 'demo-text', auth: 'key', api: 'text' },
         apiKey: sample,
       },
     ])

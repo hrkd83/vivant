@@ -10,12 +10,12 @@ import {
   type PluginRoute,
   type PluginOperation,
 } from './pluginRoute.ts'
-import { gatewayFor } from './modelGateway.ts'
+import { gatewayFor, gatewayOrigin } from './modelGateway.ts'
 export type { PluginRoute, PluginOperation } from './pluginRoute.ts'
 type Credential = { url: string; model: string; headers: Record<string, string>; gateway?: true }
 
-export function pluginRoute(route: PluginRoute, operation: PluginOperation, id?: string) {
-  return validateRoute(route, operation, gatewayFor(operation, id), id)
+export function pluginRoute(route: PluginRoute, operation: PluginOperation | undefined, id?: string) {
+  return validateRoute(route, operation, operation ? gatewayFor(operation, id) : gatewayOrigin(), id)
 }
 
 const guid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i

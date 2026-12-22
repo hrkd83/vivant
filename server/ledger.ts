@@ -1,4 +1,5 @@
 import { initializePresets, presetStore, recordBlog, recordMeeting, writeFeed } from './presets.ts'
+import { isListedModel } from './foundryCatalog.ts'
 import { publishedPost, postedToday } from './blog.ts'
 import { validAdvisory } from './advisory.ts'
 import type { Publication } from './presetWork.ts'
@@ -199,6 +200,8 @@ export async function openLedger<T>({
       await query(
         'CREATE TABLE IF NOT EXISTS vivant_model_keys(model_id text PRIMARY KEY, cipher text NOT NULL)',
       )
+      await query(`CREATE TABLE IF NOT EXISTS vivant_model_checks(
+        model_id text PRIMARY KEY, ok boolean NOT NULL, checked_at timestamptz NOT NULL)`)
       await initializeUsage(query)
       await initializeWebPacing(query)
     })
@@ -225,6 +228,32 @@ export async function openLedger<T>({
     ...ledgerFor<T>(db, platformTables),
     ...boardMemory(db),
     presets: presetStore(db),
+    // Probes never change permission or workflow state. Store no provider
+    // responses, request data, credentials or diagnostic strings.
+    modelChecks: () =>
+      db.transaction(async (q) => {
+        const results = await q<{ model_id: string; ok: boolean; checked_at: Date }>(
+          'SELECT model_id,ok,checked_at FROM vivant_model_checks',
+        )
+        return new Map(
+          results.rows.map((r) => [r.model_id, { ok: r.ok, at: new Date(r.checked_at).toISOString() }]),
+        )
+      }),
+    recordModelCheck: (id: string, ok: boolean, startedAtSeq: number) =>
+      db.transaction(async (q) => {
+        // Serialize against savePlugin, including a key rotation at the same URL.
+        await q(`SELECT seq FROM ${platformTables.snapshot} FOR UPDATE`)
+        const changed = await q(
+          `SELECT 1 FROM ${platformTables.events} WHERE seq > $1 AND action='modelPlugin' AND target=$2 LIMIT 1`,
+          [startedAtSeq, id],
+        )
+        if (changed.rows.length) return
+        await q(
+          `INSERT INTO vivant_model_checks(model_id,ok,checked_at) VALUES($1,$2,clock_timestamp())
+         ON CONFLICT(model_id) DO UPDATE SET ok=excluded.ok, checked_at=excluded.checked_at`,
+          [id, ok],
+        )
+      }),
     readPluginKey: (id: string) =>
       db.transaction(
         async (q) =>
@@ -421,6 +450,7 @@ function ledgerFor<T>(db: Database, tables: Tables, trial = false) {
       if (pluginKey) {
         if (trial || event.action !== 'modelPlugin' || pluginKey.id !== event.target)
           throw new Conflict('接続定義と鍵を確認してください。')
+        await query('DELETE FROM vivant_model_checks WHERE model_id=$1', [pluginKey.id])
         if (pluginKey.cipher) {
           await query(
             'INSERT INTO vivant_model_keys(model_id,cipher) VALUES($1,$2) ON CONFLICT(model_id) DO UPDATE SET cipher=excluded.cipher',
@@ -467,7 +497,7 @@ function ledgerFor<T>(db: Database, tables: Tables, trial = false) {
           !job.presetBootstrapAt ||
           job.presetId !== 'catalog' ||
           discovery.id !== 'catalog' ||
-          !discovery.data.models.some((m) => m.globalStandard)
+          !discovery.data.models.some(isListedModel)
         )
           throw new Conflict('初回取得の状態が変わりました。')
         await writeFeed(query, discovery, event.label, next.seq)

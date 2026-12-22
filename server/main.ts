@@ -1,7 +1,8 @@
 import { pluginVault } from './pluginSecrets.ts'
 import { checkModelConnection } from './modelConnectionCheck.ts'
 import { localPaths } from './localPaths.ts'
-import { registerKeyStore } from './pluginBindings.ts'
+import { directKeys, registerKeyStore } from './pluginBindings.ts'
+import { gatewayOrigin } from './modelGateway.ts'
 import { createPresets } from './presets.ts'
 import { publishedBlog } from './blog.ts'
 import {
@@ -195,7 +196,10 @@ async function readCommand(req: IncomingMessage) {
       /^[a-z0-9-]{16,64}$/i.test(input.requestId) &&
       Number.isSafeInteger(input.expectedSeq) &&
       input.expectedSeq > 0 &&
-      (!('target' in input) || (typeof input.target === 'string' && input.target.length <= 90)),
+      (!('target' in input) ||
+        (typeof input.target === 'string' &&
+          input.target.length <=
+            (input.action === 'modelPlugin' ? 160 : input.action === 'setConnectionTags' ? 166 : 90))),
     '操作の形式が不正です。',
   )
   return input as Command & { expectedSeq: number; requestId: string }
@@ -209,6 +213,7 @@ async function dashboard(record: LedgerRecord<Session>): Promise<Dashboard> {
     for (const id of Object.keys(threadActivity)) if (!visible.has(id)) delete threadActivity[id]
   }
   const targets = portfolioTargets(state)
+  const checks = await db.modelChecks()
   return {
     ...record,
     ...(await presets.dashboard(state, portfolioDueAt(state, targets))),
@@ -226,7 +231,10 @@ async function dashboard(record: LedgerRecord<Session>): Promise<Dashboard> {
     portfolioTargets: targets,
     portfolioDueAt: portfolioDueAt(state, targets),
     ...capabilities(),
-    modelPlugins: modelPlugins(state.modelGrants ?? []),
+    modelPlugins: modelPlugins(state.modelGrants ?? []).map((p) =>
+      p.status !== 'candidate' && checks.has(p.id) ? { ...p, check: checks.get(p.id) } : p,
+    ),
+    modelConnectionDefaults: { directKey: directKeys(), gateway: gatewayOrigin() },
     setupOptions: setupOptions(),
     catalogIssue: state.catalogIssue,
     directory,
@@ -280,9 +288,21 @@ const app = createServer(async (req, res) => {
       res.once('close', () => lifetime.abort())
       try {
         const input = await readBody(req, 8192)
-        const grants = (await db.read())?.state.modelGrants ?? []
+        const record = await db.read()
+        const grants = record?.state.modelGrants ?? []
         const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(90_000)])
         const result = await checkModelConnection(input, grants, signal)
+        // Drafts and partial document probes must never attest a saved route.
+        if (
+          record &&
+          !signal.aborted &&
+          input &&
+          typeof input.target === 'string' &&
+          Object.keys(input).every((k) => k === 'target') &&
+          grants.some((g) => g.id === input.target && (g.connection || g.deployment))
+        ) {
+          await db.recordModelCheck(input.target, result.ok, record.seq)
+        }
         return json(result.ok ? 200 : 422, result)
       } finally {
         checkingConnection = false

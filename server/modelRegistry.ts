@@ -40,14 +40,21 @@ export const currentCatalog = () => current
 
 export function mergeCatalog(prior: OfficialCatalog, update: OfficialCatalog): OfficialCatalog {
   const map = new Map<string, Entry>()
-  for (const m of [...prior.models, ...update.models]) {
+  // A listing is a snapshot. Never report stale regions or deployment types
+  // when a model vanishes from the next edition of the availability table.
+  for (const { globalStandard, offerings, interfaces, deployed, ...m } of prior.models)
+    map.set(modelKey(m.id), { ...m, regions: [] })
+  for (const m of update.models) {
     const key = modelKey(m.id)
     const old = map.get(key)
     const versions = new Map((old?.retirements ?? []).map((x) => [x.version, x]))
     for (const x of m.retirements ?? []) versions.set(x.version, x)
     // Keep retirement history even after removal from current listings.
     const row = { ...old, ...m, ...(versions.size ? { retirements: [...versions.values()] } : {}) }
-    if (old?.version !== m.version && m.version && !m.retirement) delete row.retirement
+    if (!m.version && m.offerings?.length) {
+      delete row.version
+      if (!m.retirement) delete row.retirement
+    } else if (m.version && old?.version !== m.version && !m.retirement) delete row.retirement
     delete row.deployed
     map.set(key, row)
   }
@@ -72,6 +79,14 @@ export function meterRate(model: string, kind: OfficialRate['kind'], time = Date
 const day = 86400000
 function deployment(id: string, name?: string) {
   return inventory?.items.find((d) => modelKey(d.id) === modelKey(id) && (!name || d.name === name))
+}
+// Asset prices currently cover Global Standard only. The shared profile's
+// SKU cannot identify a deployment on an individually configured account.
+export function globalAssetRates(id: string) {
+  const entry = registeredModel(id)
+  if (entry?.globalStandard === false || (entry?.offerings?.length && !entry.globalStandard)) return false
+  const sku = independent.has(id) ? undefined : deployment(id, id)?.sku
+  return !sku || sku.toLowerCase() === 'globalstandard'
 }
 export function retirement(id: string, name?: string) {
   const entry = registeredModel(id)

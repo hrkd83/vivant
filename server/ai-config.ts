@@ -6,17 +6,21 @@ import {
   connectionDigest,
   customIds,
   customCredential,
+  pluginOperation,
   setBindings,
   textId,
   liveId,
   decisionId,
 } from './pluginBindings.ts'
 import { availableForUse, forNewPlan } from './modelRegistry.ts'
-import { definitions, executionEfforts, versionedModel } from './modelCatalog.ts'
+import { definitions, executionEfforts } from './modelCatalog.ts'
+import { inferModelApi, isModelApi } from './modelApi.ts'
+import { bindModelApi, modelName } from './decisionModels.ts'
 import { plugins, pluginPolicy, migrateBindings, nextGrants, type PluginCommand } from './modelPlugins.ts'
 import type {
   Assignment,
   ExecutionChoice,
+  ModelApi,
   ModelConnection,
   ModelGrant,
   ModelRole,
@@ -66,6 +70,41 @@ type Config = {
 }
 
 let config: Config = {}
+const purposes: Record<ModelApi, string> = {
+  text: 'テキストの生成・推論',
+  image: '画像生成用',
+  embedding: '文書のベクトル化・検索用',
+  voice: 'リアルタイム音声会話',
+  decision: 'モデルと推論強度の選定・条件分岐',
+}
+// A route identifies its API independently of its deployment alias. Never
+// borrow permissions or a protocol from a similarly named model.
+function individualApi(id: string) {
+  const route = customRoute(id)
+  if (!route) return
+  const api = pluginOperation(id, route)
+  if (isModelApi(api)) return api
+}
+bindModelApi(individualApi)
+
+function executionDefinitions() {
+  const ids = new Set([
+    ...definitions.map((m) => m.id),
+    ...(config.executionModels ?? []),
+    ...(config.assetModels ?? []),
+    ...(config.unavailableModels ?? []),
+    ...(config.decision ? [decisionId] : []),
+    ...customIds(),
+  ])
+  return [...ids].flatMap((id) => {
+    const def = definitions.find((m) => m.id === id)
+    const kind = customRoute(id) ? individualApi(id) : (def?.kind ?? inferModelApi(id))
+    if (!kind || kind === 'voice') return []
+    const purpose = def?.kind === kind ? def.purpose : purposes[kind]
+    return [{ id, kind, name: modelName(id), purpose }]
+  })
+}
+
 let setup: Setup | undefined
 export function setSetup(value?: Setup) {
   setup = value
@@ -75,7 +114,13 @@ export function hasSetup() {
 }
 let roles: RoleBindings = {}
 const trialRoles = new AsyncLocalStorage<RoleBindings>()
-const bindingOf = (role: ModelRole) => trialRoles.getStore()?.[role] ?? roles[role]
+const bindingOf = (role: ModelRole): RoleBindings[ModelRole] =>
+  trialRoles.getStore()?.[role] ?? roles[role] ?? (role === 'text' ? setup?.conversation : undefined)
+// Keep the proposed conversation local to the ledger transaction. The live
+// route changes only after the setup record has been committed.
+export function withSetupConversation<T>(text: NonNullable<Setup['conversation']>, run: () => T) {
+  return trialRoles.run({ text }, run)
+}
 export function setRoleBindings(value?: RoleBindings) {
   roles = value ? structuredClone(value) : {}
 }
@@ -306,8 +351,9 @@ function parseConfig(raw: string, managed = false): Config {
       )
     }
     for (const id of ids) {
-      const kind = definitions.find((d) => d.id === id)?.kind
-      check(kind && kind !== 'decision' && !seen.has(id))
+      check(validDeployment(id))
+      const kind = inferModelApi(id)
+      check(kind && kind !== 'decision' && kind !== 'voice' && !seen.has(id))
       check(
         field === 'unavailableModels'
           ? id !== text.deployment
@@ -395,7 +441,7 @@ export function installLocalFoundry(raw: string, key: string) {
 export function organizationAccess() {
   function allowed(kind: Kind) {
     if (bindingOf(kind)) return !!approvedRole(kind)
-    if (customRoute(kind === 'text' ? textId : (roleModel('voice') ?? liveId))) return true
+    if (individualApi(kind === 'text' ? textId : (roleModel('voice') ?? liveId)) === kind) return true
     const route = configured(kind)
     return (
       !!route &&
@@ -410,7 +456,7 @@ export function organizationAccess() {
 // The wizard pins the board generation. Removing access must not silently
 // substitute another generation on a different account.
 function advisorAvailable(model: AdvisorModel, id: string) {
-  if (customRoute(id)) return true
+  if (customRoute(id)) return individualApi(id) === 'text'
   const text = config.text
   return (
     !!text &&
@@ -424,25 +470,24 @@ function approvedAdvisor(model: AdvisorModel) {
   const role = model === 'sol' ? 'board' : 'astra'
   if (bindingOf(role)) {
     const target = approvedRole(role)
-    const entry = target && definitions.find((d) => d.id === target)
-    return entry ? { deployment: entry.id, name: entry.name } : undefined
+    return target ? { deployment: target, name: modelName(target) } : undefined
   }
   // Research begins after the selection is saved, before routine work starts.
   const pinned = model === 'sol' ? setup?.board : undefined
   if (pinned)
-    return advisorCatalog[model].find((m) => m.deployment === pinned && advisorAvailable(model, pinned))
+    return advisorAvailable(model, pinned) ? { deployment: pinned, name: modelName(pinned) } : undefined
   return (
-    advisorCatalog[model].find((m) => customRoute(m.deployment)) ??
+    advisorCatalog[model].find((m) => individualApi(m.deployment) === 'text') ??
     advisorCatalog[model].find((m) => advisorAvailable(model, m.deployment))
   )
 }
 
 function operationalModels() {
-  const execution = definitions
+  const execution = executionDefinitions()
     .filter(
       (d) =>
         d.kind === 'text' &&
-        (customRoute(d.id) ||
+        (individualApi(d.id) === 'text' ||
           (permitted(d.id) &&
             (config.executionModels?.includes(d.id) ||
               (config.text &&
@@ -452,9 +497,8 @@ function operationalModels() {
               advisors.some((role) => advisorAvailable(role, d.id))))),
     )
     .map((d) => d.id)
-  const board = advisorCatalog.sol
-    .filter((s) => advisorAvailable('sol', s.deployment))
-    .map((s) => s.deployment)
+  const preferred = advisorCatalog.sol.map((m) => m.deployment)
+  const board = [...new Set([...preferred, ...execution])].filter((id) => advisorAvailable('sol', id))
   return { execution, board }
 }
 
@@ -467,27 +511,28 @@ function actualBinding(id: string) {
   )
 }
 function decisionTargets() {
-  const ids = [...customIds()].filter((id) => versionedModel(id)?.kind === 'decision')
+  const ids = [...customIds()].filter((id) => individualApi(id) === 'decision')
   if (config.decision && permitted(decisionId) && availableForUse(decisionId, config.decision.deployment))
     ids.push(decisionId)
   return [...new Set(ids)]
 }
 function roleOptions(role: ModelRole) {
   if (role === 'voice') {
-    const ids = [...customIds()].filter((id) => versionedModel(id)?.kind === 'voice')
+    const ids = [...customIds()].filter((id) => individualApi(id) === 'voice')
     const voice = configured('voice')
     if (
       voice &&
       'resource' in voice &&
-      config.organization?.voice === voice.resource + '/' + voice.deployment &&
-      versionedModel(voice.deployment)?.kind === 'voice'
+      config.organization?.voice === voice.resource + '/' + voice.deployment
     )
       ids.push(voice.deployment)
     return [...new Set(ids)]
   }
   const { execution } = operationalModels()
-  if (role === 'board') return execution.filter((id) => id.endsWith('-sol'))
-  if (role === 'astra') return execution.filter((id) => id.endsWith('-astra'))
+  if (role === 'board' || role === 'astra') {
+    const seat = role === 'board' ? 'sol' : 'astra'
+    return execution.filter((id) => advisorAvailable(seat, id))
+  }
   if (role === 'decision') {
     const text = modelCatalog()
       .filter((m) => m.kind === 'text' && m.status === 'ready')
@@ -508,7 +553,7 @@ export function initialVersionBindings(grants: ModelGrant[], existing?: RoleBind
   const next = { ...existing }
   for (const role of ['voice', 'decision'] as const) {
     const current = next[role]
-    const first = grants.find((g) => g.enabled && g.binding && versionedModel(g.id)?.kind === role)
+    const first = grants.find((g) => g.enabled && g.binding && pluginOperation(g.id, g.connection) === role)
     if (current) {
       if (!first && !grants.some((g) => g.id === current.model && g.enabled)) delete next[role]
     } else if (first?.binding) {
@@ -535,7 +580,7 @@ export function roleModel(role: ModelRole): string | undefined {
       return organizationTextModelId()
     case 'voice':
       return (
-        grantsInOrder?.find((g) => g.enabled && versionedModel(g.id)?.kind === 'voice')?.id ??
+        grantsInOrder?.find((g) => g.enabled && pluginOperation(g.id, g.connection) === 'voice')?.id ??
         configured('voice')?.deployment
       )
     case 'execution':
@@ -546,20 +591,26 @@ export function roleModel(role: ModelRole): string | undefined {
       return approvedAdvisor('astra')?.deployment
     case 'decision':
       return (
-        grantsInOrder?.find((g) => g.enabled && versionedModel(g.id)?.kind === 'decision')?.id ??
+        grantsInOrder?.find((g) => g.enabled && pluginOperation(g.id, g.connection) === 'decision')?.id ??
         (config.decision && permitted(decisionId) ? decisionId : undefined)
       )
   }
 }
 export function roleCandidates(role: ModelRole) {
   const current = roleModel(role)
-  const options = roleOptions(role).filter((id) => id !== current && forNewPlan(id) && !!actualBinding(id))
+  // Automatic rotations must not merge the board and specialist seats.
+  const occupied = role === 'board' ? roleModel('astra') : role === 'astra' ? roleModel('board') : undefined
+  const options = roleOptions(role).filter(
+    (id) => id !== current && id !== occupied && forNewPlan(id) && !!actualBinding(id),
+  )
   // Compare like-for-like first. Prefer low latency for conversation and
   // bounded classification, and preserve a routine's reasoning tier.
   const tiers = ['fast', 'general', 'analytical', 'deep']
   const level = (id?: string) => tiers.indexOf(definitions.find((m) => m.id === id)?.reasoningProfile ?? '')
-  const target = role === 'execution' ? Math.max(0, level(current)) : 0
-  const rank = (id: string) => (versionedModel(id) ? -1 : Math.abs(level(id) - target))
+  const target =
+    role === 'execution' || role === 'board' || role === 'astra' ? Math.max(0, level(current)) : 0
+  const native = new Set(role === 'decision' ? decisionTargets() : [])
+  const rank = (id: string) => (native.has(id) ? -1 : Math.abs(level(id) - target))
   return options.sort((a, b) => rank(a) - rank(b) || b.localeCompare(a, 'en', { numeric: true }))
 }
 export async function withTrialRole<T>(role: ModelRole, id: string, run: () => Promise<T>): Promise<T> {
@@ -577,6 +628,7 @@ export function researchServices(): ResearchServices {
 
 export function setupOptions() {
   const research = companyResearchTarget()
+  const models = operationalModels()
   return {
     researchServices: researchServices(),
     text: roleModel('text') ?? textId,
@@ -584,8 +636,10 @@ export function setupOptions() {
     activeExecution: roleModel('execution'),
     activeBoard: roleModel('board'),
     ...(research && { researchModel: { id: research.id, name: research.name, effort: 'high' as const } }),
-    boardCandidates: advisorCatalog.sol.map((m) => m.deployment),
-    ...operationalModels(),
+    boardCandidates: plugins(config, grantsInOrder ?? [])
+      .filter((m) => !m.service && m.kind === 'text' && !m.reason)
+      .map((m) => m.id),
+    ...models,
     automatic: executionEnabled() && newExecutionCandidates().length > 0,
   }
 }
@@ -608,7 +662,7 @@ export function presetReady(job?: Pick<Assignment, 'executionPlan'>) {
       ? !!approvedRole(role)
       : !!setup?.bindings?.[id] && actualBinding(id) === setup.bindings[id]
   return (
-    matches('text', textId) &&
+    matches('text', roleModel('text') ?? textId) &&
     matches('board', setup.board) &&
     (!!bindingOf('board') || board.some((id) => id === setup!.board)) &&
     (!!job?.executionPlan ||
@@ -620,7 +674,7 @@ const initialReason = '管理者が定例業務の初期設定で選択'
 const reviewedReason = '日次点検の試行・審議を経て更新'
 export function presetModel(): ExecutionChoice | undefined {
   if (!setup?.completedAt) return
-  const chosen = definitions.find((m) => m.id === roleModel('execution') && m.kind === 'text')
+  const chosen = executionDefinitions().find((m) => m.id === roleModel('execution') && m.kind === 'text')
   if (!chosen || !presetReady())
     throw new Error('初期設定で選択したモデルと接続の利用許可を確認してください。')
   const choice: ExecutionChoice = {
@@ -690,8 +744,7 @@ export function textTarget() {
     const profile = config.text
     return profile && 'resource' in profile ? [profile.resource, id] : undefined
   }
-  const user = customRoute(textId)
-  if (user) return ['individual', connectionDigest(textId)!]
+  if (individualApi(textId) === 'text') return ['individual', connectionDigest(textId)!]
   const target = configured('text')
   return target && ['resource' in target ? target.resource : target.url, target.deployment]
 }
@@ -708,20 +761,25 @@ export function previousTextAnchor() {
 // model identifier is suitable for a retirement lookup in the board agenda.
 export function organizationTextModelId() {
   if (bindingOf('text')) return bindingOf('text')!.model
-  if (customRoute(textId) || grantsInOrder?.some((g) => g.enabled && g.connection && g.id === textId))
+  if (
+    individualApi(textId) === 'text' ||
+    grantsInOrder?.some(
+      (g) => g.enabled && g.connection && g.id === textId && pluginOperation(g.id, g.connection) === 'text',
+    )
+  )
     return textId
-  return definitions.find((d) => d.kind === 'text' && d.id === config.text?.deployment)?.id
+  const id = config.text?.deployment
+  if (id && inferModelApi(id) === 'text') return id
 }
 
 export function textEndpoint() {
   if (bindingOf('text')) {
     const id = approvedRole('text')
-    const entry = definitions.find((m) => m.id === id)
-    return entry
-      ? ({ id: aiTextId, name: entry.name, protocol: 'LLM', format: 'responses' } as const)
+    return id
+      ? ({ id: aiTextId, name: modelName(id), protocol: 'LLM', format: 'responses' } as const)
       : undefined
   }
-  if (customRoute(textId))
+  if (individualApi(textId) === 'text')
     return { id: aiTextId, name: 'GPT-6 Luna', protocol: 'LLM', format: 'responses' } as const
   const text = configured('text')
   if (!text) return
@@ -737,7 +795,7 @@ export function textEndpoint() {
 
 export function voiceConfigured(): boolean {
   if (bindingOf('voice')) return !!approvedRole('voice')
-  return !!customRoute(roleModel('voice') ?? liveId) || !!configured('voice')
+  return individualApi(roleModel('voice') ?? liveId) === 'voice' || !!configured('voice')
 }
 
 export function speechConfigured(operation?: 'tts' | 'stt') {
@@ -800,13 +858,7 @@ export function serviceBindings() {
 export function modelCatalog(): ModelConnection[] {
   if (!config.executionModels && !config.assetModels && !config.unavailableModels && !customIds().size)
     return []
-  const ids = customIds()
-  if (config.decision) ids.add(decisionId)
-  const additional = Array.from(ids).flatMap((id) => {
-    const entry = versionedModel(id)
-    return entry?.kind === 'decision' ? [entry] : []
-  })
-  return [...definitions, ...additional]
+  return executionDefinitions()
     .filter((d) => !grantCheck || permitted(d.id) || !!customRoute(d.id))
     .map(({ id, kind, name, purpose }) => {
       const user = customRoute(id)
@@ -845,22 +897,21 @@ export function allowedExecution(choice: ExecutionChoice) {
       choice.model === roleModel('execution') &&
       choice.effort === 'medium' &&
       presetReady() &&
-      definitions.some((d) => d.kind === 'text' && d.id === choice.model && d.name === choice.name)
+      operationalModels().execution.includes(choice.model) &&
+      modelName(choice.model) === choice.name
     )
   return (
     !!organizationAccess().model &&
     !!choice &&
-    (!!customRoute(choice.model) ||
-      (!!config.executionModels?.includes(choice.model) &&
-        permitted(choice.model) &&
-        availableForUse(choice.model, choice.model))) &&
-    definitions.some((d) => d.kind === 'text' && d.id === choice.model && d.name === choice.name) &&
+    modelCatalog().some(
+      (m) => m.kind === 'text' && m.status === 'ready' && m.id === choice.model && m.name === choice.name,
+    ) &&
     executionEfforts.includes(choice.effort)
   )
 }
 export async function executionCredential(choice: ExecutionChoice, signal: AbortSignal) {
   check(allowedExecution(choice))
-  if (customRoute(choice.model)) return customCredential(choice.model, signal)
+  if (individualApi(choice.model) === 'text') return customCredential(choice.model, signal)
   const credential = await profileCredential('text', signal, true)
   check(allowedExecution(choice))
   return { ...credential, model: choice.model }
@@ -868,13 +919,15 @@ export async function executionCredential(choice: ExecutionChoice, signal: Abort
 
 // Endpoints for explicit asset operations. A text agent cannot select either protocol as a chat model.
 export async function assetCredential(id: string, kind: 'image' | 'embedding', signal: AbortSignal) {
-  if (customRoute(id) && definitions.some((d) => d.id === id && d.kind === kind))
+  if (customRoute(id)) {
+    check(individualApi(id) === kind)
     return customCredential(id, signal)
+  }
   check(
     availableForUse(id, id) &&
       permitted(id) &&
       config.assetModels?.includes(id) &&
-      definitions.some((d) => d.id === id && d.kind === kind),
+      inferModelApi(id) === kind,
   )
   const credential = await profileCredential('text', signal, true)
   const path = kind === 'embedding' ? 'embeddings' : 'images/generations'
@@ -883,7 +936,7 @@ export async function assetCredential(id: string, kind: 'image' | 'embedding', s
 
 export function decisionEndpoint(id = roleModel('decision')) {
   if (!id || (id === bindingOf('decision')?.model && !approvedRole('decision'))) return
-  if (decisionTargets().includes(id)) return { name: versionedModel(id)!.name }
+  if (decisionTargets().includes(id)) return { name: modelName(id) }
   if (organizationAccess().model) {
     const target = modelCatalog().find((m) => m.id === id && m.kind === 'text' && m.status === 'ready')
     if (target) return { name: target.name }
@@ -891,8 +944,8 @@ export function decisionEndpoint(id = roleModel('decision')) {
 }
 
 export function voiceNameForDisplay() {
-  const target = versionedModel(roleModel('voice') ?? '')
-  if (target?.kind === 'voice' && voiceConfigured()) return target.name
+  const id = roleModel('voice')
+  if (id && voiceConfigured()) return modelName(id)
 }
 
 export function configuredDefaults(): Defaults {
@@ -960,14 +1013,15 @@ export async function aiCredential(kind: Kind, signal?: AbortSignal) {
   if (pin) {
     const id = approvedRole(kind)
     if (!id) throw new Error('切替先の利用許可と承認済みの接続先を確認してください。')
-    const auth = customRoute(id)
-      ? await customCredential(id, signal)
-      : { ...(await profileCredential(kind, signal, true)), model: id }
+    const auth =
+      individualApi(id) === kind
+        ? await customCredential(id, signal)
+        : { ...(await profileCredential(kind, signal, true)), model: id }
     check(approvedRole(kind) === id && pin.binding === actualBinding(id))
     return auth
   }
   const id = kind === 'text' ? textId : (roleModel('voice') ?? liveId)
-  if (customRoute(id)) return customCredential(id, signal)
+  if (individualApi(id) === kind) return customCredential(id, signal)
   return profileCredential(kind, signal)
 }
 
@@ -1006,14 +1060,14 @@ async function profileCredential(
 export async function advisorCredential(model: AdvisorModel, signal?: AbortSignal) {
   const target = approvedAdvisor(model)
   if (!target) throw new Error('承認された高推論モデルを選んでください。')
-  if (customRoute(target.deployment)) return customCredential(target.deployment, signal)
+  if (individualApi(target.deployment) === 'text') return customCredential(target.deployment, signal)
   return { ...(await profileCredential('text', signal, true)), model: target.deployment }
 }
 
 export async function decisionCredential(signal: AbortSignal, id = roleModel('decision')) {
-  if (!id || !decisionEndpoint(id) || versionedModel(id)?.kind !== 'decision')
+  if (!id || !decisionEndpoint(id) || !decisionTargets().includes(id))
     throw new Error('Decision の接続先が未設定です。')
-  if (customRoute(id)) return customCredential(id, signal)
+  if (individualApi(id) === 'decision') return customCredential(id, signal)
   const target = config.decision
   if (!target || id !== decisionId) throw new Error('Decision の接続先が未設定です。')
   check(availableForUse(id, target.deployment))

@@ -9,8 +9,9 @@ import {
   changeGrants,
   legacyGrants,
   withProposedGrants,
+  withSetupConversation,
 } from './ai-config.ts'
-import { textId, protectKey } from './pluginBindings.ts'
+import { connectionDigest, pluginOperation, protectKey } from './pluginBindings.ts'
 import { designDigest, reviewInterval } from './boardPolicy.ts'
 import { currentCatalog, currentRates, publishCatalog } from './modelRegistry.ts'
 import { fetchAzureServices } from './azureServiceCatalog.ts'
@@ -88,7 +89,9 @@ export async function savePlugin(db: DB, cmd: ModelCommand, requestId: string, s
       state.setup.bindings?.[cmd.target] &&
       cmd.operation === 'disable'
     ) {
-      state.setup = {}
+      // Keep the explicitly selected destination pinned even when access
+      // is revoked. A different account requires an explicit reselection.
+      state.setup = state.setup.conversation ? { conversation: state.setup.conversation } : {}
     }
     const changed = withProposedGrants(next, () => {
       const roles = initialVersionBindings(next, state.roleBindings)
@@ -134,9 +137,39 @@ export async function saveSetup(
   seq: number,
   confirmed: boolean,
 ) {
+  const seats = cmd.operation === 'conversation' ? await presetSeats(db.headquarters) : []
   const record = await db.change(requestId, seq, (prev) => {
     check(prev?.setup && !prev.setup.completedAt && prev.modelGrants, '初期設定はすでに完了しています。')
     check(!prev.active && !prev.concurrentChat, '処理が終了してから設定してください。')
+    if (cmd.operation === 'conversation') {
+      check(!prev.roleBindings?.text, '承認済みの会話用モデルは初期設定で変更できません。')
+      const grant = prev.modelGrants.find((g) => g.id === cmd.text)
+      check(
+        grant?.enabled &&
+          grant.connection &&
+          grant.binding &&
+          pluginOperation(grant.id, grant.connection) === 'text' &&
+          connectionDigest(grant.id) === grant.binding,
+        '有効な個別接続のテキストモデルを選んでください。',
+      )
+      const conversation = { model: grant.id, binding: grant.binding }
+      const keep = setupOptions().text === grant.id && prev.setup.bindings?.[grant.id] === grant.binding
+      const state: Session = { ...prev, setup: { ...(keep && prev.setup), conversation } }
+      const changed = withSetupConversation(conversation, () => {
+        check(organizationAccess().model, '会話用の接続と利用許可を確認してください。')
+        return ensurePresetAssignments(state, seats)
+      })
+      return {
+        state,
+        ...(changed && { teamChanges: managed(state) }),
+        event: {
+          action: 'setup',
+          target: 'platform',
+          actor: 'あなた',
+          label: '初期設定の会話用モデルを選択　' + grant.id,
+        },
+      }
+    }
     check(cmd.operation === 'select' || cmd.operation === 'start', '初期設定の操作を確認してください。')
     const start = cmd.operation === 'start'
     const options = setupOptions()
@@ -147,11 +180,11 @@ export async function saveSetup(
     )
     check(
       board && options.board.some((id) => id === board),
-      '経営ボードに使用するSolを有効にしてください。',
+      '経営ボードに使用するテキストモデルを有効にしてください。',
     )
     check(organizationAccess().model, 'ハヤトの会話用モデルを有効にしてください。')
     const bindings: Record<string, string> = {}
-    for (const id of [textId, execution, board]) {
+    for (const id of [options.text, execution, board]) {
       const grant = prev.modelGrants.find((g) => g.id === id && g.enabled)
       check(grant?.binding, '初期設定に使用する配備を確認してください。')
       check(
@@ -160,7 +193,7 @@ export async function saveSetup(
       )
       bindings[id] = grant.binding
     }
-    const state: Session = { ...prev, setup: { execution, board, bindings } }
+    const state: Session = { ...prev, setup: { ...prev.setup, execution, board, bindings } }
     if (start) {
       check(confirmed, '運用開始とモデル利用を確認してください。')
       check(state.narrative && currentCatalog().models.length, '企業の原則とモデル台帳を確認してください。')
