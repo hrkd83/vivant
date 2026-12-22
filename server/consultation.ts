@@ -9,6 +9,7 @@ import {
 import type { openLedger } from './ledger.ts'
 import type { Session } from './schema.ts'
 import { planVoiceTurn, type VoiceChoice } from './voiceRoute.ts'
+import type { VoiceFeedback } from './voiceFeedback.ts'
 import type { consultHayato } from './gateway.ts'
 
 type DB = Awaited<ReturnType<typeof openLedger<Session>>>
@@ -21,6 +22,7 @@ type Conversation = {
   signal: AbortSignal
   planned?: (plan: Decision, action?: VoiceChoice['action']) => Promise<void>
   pendingRoles?: string[]
+  feedback?: VoiceFeedback
   direct?: (signal: AbortSignal) => Promise<string>
   decide?: typeof planAdvice
   consult?: typeof seekAdvice
@@ -39,6 +41,7 @@ export async function askLiaison({
   signal,
   planned,
   pendingRoles,
+  feedback,
   direct,
   decide,
   consult,
@@ -61,7 +64,7 @@ export async function askLiaison({
           if (input.記憶) input.記憶.直近の発言 = history
           input.相談 = question
           if (input.組織情報 && channel === 'voice' && !decide) {
-            spoken = await planVoiceTurn(model, input, operation, judge, pendingRoles)
+            spoken = await planVoiceTurn(model, input, operation, judge, pendingRoles, feedback)
             plan = spoken.plan
           } else if (input.組織情報) plan = await (decide ?? planAdvice)(model, input, channel, operation)
           operation.throwIfAborted()

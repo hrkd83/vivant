@@ -5,10 +5,11 @@ const clamp = (x: number) => Math.max(0, Math.min(1, Number.isFinite(x) ? x : 0)
 const ease = (t: number) => clamp(t) ** 2 * (3 - 2 * clamp(t))
 
 // The same performance drives the browser and the offline animation proof.
-// Angles are degrees, offsets are measured in the 1254px drawing.
+// Angles are degrees. Both portraits share the falcon's 1254-unit motion scale.
 export function createArtMotion() {
   const motion = createHayatoMotion()
   let time = 0,
+    mouth = 0,
     thinking = 0,
     fan = 0,
     crest = 0
@@ -17,7 +18,13 @@ export function createArtMotion() {
   return (seconds: number, activity: Signals) => {
     const dt = Math.min(0.1, clamp(seconds))
     time += dt
-    const m = motion(dt, activity.input, activity.output)
+    const output = clamp(activity.output)
+    const m = motion(dt, activity.input, output)
+    // Output peaks arrive about every 120ms. Vary the syllable length between
+    // samples and close quickly on silence, independently of the reply glow.
+    const voice = Math.sqrt(clamp((output - 0.01) * 8))
+    const syllable = 0.55 + 0.45 * Math.sin(26 * time + Math.sin(7 * time))
+    mouth += (voice * syllable - mouth) * -Math.expm1(-dt / 0.035)
     if (lastReply !== undefined && lastReply !== activity.reply) answer = time
     lastReply = activity.reply
     const age = time - answer
@@ -36,6 +43,9 @@ export function createArtMotion() {
       roll: 0.64 * m.roll - 0.36 * pitch,
       lift: -11 * m.body,
       blink: m.blink,
+      mouth: mouth < 0.005 ? 0 : mouth,
+      listen: m.listening,
+      speaking: m.speaking,
       eyeX: m.gazeX * 15 + 0.77 * m.yaw + 6 * thinking,
       eyeY: m.gazeY * 10 - 0.57 * pitch + 6 * thinking,
       glow,

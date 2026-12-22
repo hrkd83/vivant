@@ -257,11 +257,12 @@ export function createVoiceSession(
       if (signal.aborted) return
       level = Math.min(level, 1)
       inputLevel = Math.min(inputLevel, 1)
-      advisor?.mic(inputLevel)
+      const playing = level > 0.01 || energy - previousEnergy > 0.00001
+      advisor?.mic(inputLevel, playing)
       if (lastLevel !== level || lastInputLevel !== inputLevel) update({ level, inputLevel })
       lastLevel = level
       lastInputLevel = inputLevel
-      if (level > 0.01 || energy - previousEnergy > 0.00001) {
+      if (playing) {
         lastActivity = performance.now()
         if (!audible)
           update({ status: mic ? '通話中・音声受信済み' : mode === 'preview' ? '試聴中' : '音声受信済み' })
@@ -306,7 +307,11 @@ export function createVoiceSession(
       if (advisor?.acknowledge(event.error?.client_event_id, true)) return
       return finish('音声モデルでエラーが発生しました')
     }
-    if (event?.type === 'session.commentary.appended' || event?.type === 'session.instructions.appended')
+    if (
+      event?.type === 'session.thinking.appended' ||
+      event?.type === 'session.commentary.appended' ||
+      event?.type === 'session.instructions.appended'
+    )
       advisor?.acknowledge(event.client_event_id, false)
     if (event?.type === 'session.delegation.created' && event.delegation?.target === 'client')
       advisor?.delegate(event.delegation.id, event.offset_ms)

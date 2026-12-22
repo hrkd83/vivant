@@ -472,6 +472,9 @@ try {
     )
   }
 
+  const silver = process.env.VITE_HAYATO_STYLE === 'silver'
+  const imageSelector = silver ? 'img.hayato-silver' : 'img.hayato-suit'
+  const imageExtension = silver ? 'png' : 'svg'
   const homePortrait = page.locator('.assistant .portrait')
   const liaisonPortrait = page.locator('.signal-art')
   const portrait = liaisonPortrait.locator('img')
@@ -490,7 +493,7 @@ try {
     await image.evaluate((el) => el.decode())
     assert.equal(await image.evaluate((el) => getComputedStyle(el).opacity), '1', '静止画が透明です')
     await expectNoControls(container)
-    assert.equal(await container.locator('img.hayato-silver').count(), 1)
+    assert.equal(await container.locator(imageSelector).count(), 1)
   }
   async function expectArt(container) {
     const canvas = container.locator('canvas[data-ready="true"][data-entrance="complete"]')
@@ -505,7 +508,7 @@ try {
     )
     assert.equal(await canvas.evaluate((el) => getComputedStyle(el).opacity), '1', '動く原画が透明です')
     assert.equal(
-      await container.locator('img.hayato-silver').evaluate((el) => getComputedStyle(el).opacity),
+      await container.locator(imageSelector).evaluate((el) => getComputedStyle(el).opacity),
       '0',
       '動く原画に静止画が重なっています',
     )
@@ -582,7 +585,7 @@ try {
     assert.equal(changed, moving, moving ? 'ハヤトが静止しています' : '非表示でも描画しています')
   }
 
-  // Hold the lazy renderer, leaving the original PNG free to load. Simulate
+  // Hold the lazy renderer, leaving the original image free to load. Simulate
   // a missing Canvas2D context only in the document under test.
   async function delayedArt(hash, container, fail = false) {
     const chunk = '**/assets/hayatoArt-*.js'
@@ -596,10 +599,10 @@ try {
       { times: 1 },
     )
     const [response] = await Promise.all([
-      page.waitForResponse('**/assets/hayato-*.png'),
+      page.waitForResponse('**/assets/hayato-*.' + imageExtension),
       page.waitForRequest(chunk).then(async () => {
         try {
-          await container.locator('img.hayato-silver').evaluate((el) => el.decode())
+          await container.locator(imageSelector).evaluate((el) => el.decode())
           if (fail) {
             await page.evaluate(() => {
               const getContext = HTMLCanvasElement.prototype.getContext
@@ -617,9 +620,9 @@ try {
       }),
       screen(hash),
     ])
-    const src = await container.locator('img.hayato-silver').evaluate((el) => el.currentSrc)
+    const src = await container.locator(imageSelector).evaluate((el) => el.currentSrc)
     assert.equal(response.url(), src)
-    const reference = await readFile(new URL('../src/hayato.png', import.meta.url))
+    const reference = await readFile(new URL('../src/hayato.' + imageExtension, import.meta.url))
     assert.ok((await response.body()).equals(reference), '標準の画像がハヤトの原画と異なります')
     if (fail) {
       await page.locator('html[data-canvas-unavailable="true"]').waitFor({ state: 'attached' })
@@ -799,6 +802,7 @@ try {
 
   await delayedArt('home', homePortrait)
   const original = await homePortrait.locator('img').getAttribute('src')
+  const smallPortrait = silver ? original : original + '#portrait'
   await cockpit(initial)
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -1293,7 +1297,7 @@ try {
   assert.equal((await readState()).state.assignments.length, charter.state.assignments.length)
   assert.deepEqual(dialogs, [], '連絡官へのテキスト送信でダイアログが表示されました')
   await assertNoDraftReplay()
-  assert.equal(await page.locator('.chat-log .ai-text img').first().getAttribute('src'), original)
+  assert.equal(await page.locator('.chat-log .ai-text img').first().getAttribute('src'), smallPortrait)
   await button('引き継ぎ要件を折りたたむ').click()
   await button('引き継ぎ要件を開く').click()
   for (const width of [390, 827, 1440, 1280]) {
@@ -1305,7 +1309,7 @@ try {
   }
   await page.getByRole('button', { name: /会話の記憶.*保存済み/ }).click()
   await page.getByText('資料を確認する', { exact: true }).waitFor()
-  assert.equal(await page.locator('dialog[open] .ai-text img').first().getAttribute('src'), original)
+  assert.equal(await page.locator('dialog[open] .ai-text img').first().getAttribute('src'), smallPortrait)
   await checkWidth('引き継ぎメモ')
   await button('記憶を閉じる').click()
   assert.equal(await portrait.getAttribute('src'), original)
@@ -1845,7 +1849,7 @@ try {
         this.channel.onmessage({
           data: JSON.stringify({
             type: 'session.started',
-            session: { audio: { output: { voice: 'shida' } } },
+            session: { audio: { output: { voice: 'harema' } } },
           }),
         })
       }

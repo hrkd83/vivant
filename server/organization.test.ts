@@ -1,4 +1,4 @@
-import { approvedView } from '../scripts/fixtures/board.ts'
+import { approvedView, fixtureNarrative } from '../scripts/fixtures/board.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { organizationContext, voiceStatus } from './organization.ts'
@@ -64,6 +64,38 @@ test('作戦室と同じ状態と日本時間の日次集計を使い、相談�
   assert.deepEqual(view.業務[0].設計職務順, ['照合', '照合'])
   assert.deepEqual(view.業務[0].前回の回収済み職務順, ['前担当'])
   assert.deepEqual(data, before)
+})
+
+test('標準定例と個別委託を区別し、企業情報の登録を状態にだけ反映する', () => {
+  const data = snapshot(
+    {
+      ...job('routine', '単価更新'),
+      presetId: 'prices',
+      board: undefined,
+      presetApproval: { version: 1, at: result.at, fingerprint: '非公開の指紋', seats: [] },
+    },
+    job('order'),
+  )
+  const initial = JSON.parse(organizationContext(data, { target: 'routine' }))
+  assert.equal(initial.集計.個別委託, 0)
+  assert.equal(initial.業務[0].状態, '承認済み · 企業情報待ち')
+  data.state.narrative = { ...fixtureNarrative, mission: '非公開の企業情報' }
+  const raw = organizationContext(data)
+  assert.doesNotMatch(raw, /非公開/)
+  const view = JSON.parse(raw)
+  assert.equal(view.集計.委託業務, 2)
+  assert.equal(view.集計.標準定例, 1)
+  assert.equal(view.集計.個別委託, 1)
+  assert.equal(view.業務[0].区分, '標準定例')
+  assert.equal(view.業務[0].状態, '実行可能')
+  assert.equal(view.業務[1].区分, '個別委託')
+  const compact = JSON.parse(organizationContext(data, { budget: raw.length - 1 }))
+  assert.equal(compact.省略件数, 1)
+  assert.deepEqual(compact.集計, view.集計)
+  const individual = JSON.parse(organizationContext(data, { target: 'order' }))
+  assert.equal(individual.集計.委託業務, 1)
+  assert.equal(individual.集計.標準定例, undefined)
+  assert.equal(individual.集計.個別委託, undefined)
 })
 
 test('ハヤトは旧業務名で後継を特定し、旧業務を重複集計せず元の相談も渡さない', () => {

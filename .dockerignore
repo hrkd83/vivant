@@ -12,6 +12,7 @@
 !src/*.tsx
 !src/*.css
 !src/hayato.png
+!src/hayato.svg
 !public/preview.wav
 !server/*.ts
 server/legacyCatalog.ts

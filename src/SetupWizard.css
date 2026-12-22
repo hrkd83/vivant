@@ -145,6 +145,11 @@ main:has(.setup-wizard) {
   mix-blend-mode: screen;
   mask-image: radial-gradient(ellipse 52% 48% at 51% 36%, black 50%, transparent 100%);
 }
+.setup-step > header img[src$='#portrait'] {
+  height: 92%;
+  mix-blend-mode: normal;
+  mask-image: none;
+}
 .setup-step h2 {
   font-size: clamp(18px, 2.1vw, 24px);
   margin-top: 8px;

@@ -100,6 +100,8 @@ export function createHayatoMotion() {
       gazeY: 0.54 * y * glance,
       blink,
       glow,
+      listening,
+      speaking,
     }
   }
 }

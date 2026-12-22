@@ -4,7 +4,7 @@
 >
 > ローカル版で、架空の会議メモを使って業務の引き継ぎから成果物の受け取りまでを確認しました。Azure版は1社・1人での試用に向けて構築手順を整備中です。実環境での配備・運用は未検証です。
 
-<a href="art/hayato/README.md"><img src="src/hayato.png" alt="相談窓口のAIハヤト。銀の隼の姿をした連絡官" width="136" align="right" /></a>
+<a href="art/hayato/README.md"><img src="src/hayato.svg" alt="紺色の髪で青いスーツを着たAIハヤト" width="136" align="right" /></a>
 
 Vivantは、**繰り返し発生する仕事をAIのチームに引き継ぎ、成果を確かめながら仕事の進め方を見直せるアプリ**です。
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { IncomingHttpHeaders } from 'node:http'
 import { hayatoDelivery, hayatoInstructions, hayatoStyle, spokenInstructions } from './hayato.ts'
-import { createVoiceService } from './voice.ts'
+import { createVoiceService, negotiateLive } from './voice.ts'
 import { recordCharges } from './usage.ts'
 
 const headers = {
@@ -100,7 +100,7 @@ test('音声の認証前に送信元・同意・設定の上書き・SDP・サ�
 })
 
 const memory = { model: 'vivant-text', epoch: 0 }
-test('ハヤトのマイク通話では Shida で自然に会話し、記憶・台帳・通話権限は送らない', async () => {
+test('ハヤトのマイク通話では Harema で自然に会話し、記憶・台帳・通話権限は送らない', async () => {
   const scope = { ...memory, epoch: 7, target: 'private-job' }
   const advisor = crypto.randomUUID()
   const refs: unknown[] = []
@@ -134,11 +134,17 @@ test('ハヤトのマイク通話では Shida で自然に会話し、記憶・�
   assert.equal(requests.length, 1)
   const body = JSON.parse(requests[0])
   assert.deepEqual(body.transport, { type: 'webrtc', sdp })
-  assert.equal(body.session.audio.output.voice, 'shida')
+  assert.equal(body.session.audio.output.voice, 'harema')
   assert.ok(body.session.instructions.startsWith(hayatoStyle))
   assert.ok(body.session.instructions.includes(hayatoDelivery))
   assert.ok(!body.session.instructions.includes(hayatoInstructions))
+  assert.match(body.session.instructions, /調査中の声かけは、進捗が届いたときだけ一度/)
   assert.match(body.session.instructions, /相槌/)
+  assert.match(body.session.instructions, /今回の依頼に届いた最新の通知だけ/)
+  assert.match(body.session.instructions, /沈黙や相槌で失敗を判断しません/)
+  assert.match(body.session.instructions, /通知にある理由だけ/)
+  assert.match(body.session.instructions, /審議要確認.*会議の処理でエラー/)
+  assert.match(body.session.instructions, /確認できなかった.*依頼は終了.*訂正.*待つようには言いません/)
   assert.match(body.session.instructions, /フィラー/)
   assert.match(body.session.instructions, /その場で応じます/)
   assert.match(body.session.instructions, /自分で専門担当を選びません/)
@@ -291,16 +297,18 @@ test('ハヤトの固定音声と話し方で WebRTC を開始し、SDP だけ�
   assert.ok(spokenInstructions.includes(hayatoDelivery))
   assert.match(hayatoStyle, /一人称は「僕」.*常体.*だね.*だよ/)
   assert.match(hayatoDelivery, /Vivant の読みは「ヴィヴァン」/)
-  assert.match(hayatoDelivery, /元気にハキハキ.*語尾まで声を通して.*分析や報告も声の張りを保ち/)
-  assert.match(hayatoDelivery, /文と文の間は短く.*数字・固有名詞・否定は一音ずつ聞き取れる/)
+  assert.match(hayatoStyle, /少年探偵.*人懐っこく.*冷静に/)
+  assert.match(hayatoStyle, /推測と事実を分け/)
+  assert.match(hayatoDelivery, /中性的な.+のアニメ声.*軽く澄んだ響き.*地声の芯.*言葉の頭をくっきり/)
+  assert.match(hayatoDelivery, /明るく軽やかに、問いかけの語尾は軽く上げ/)
+  assert.match(hayatoDelivery, /肝心な言葉の前に短い間.*結論は語尾を下げ/)
+  assert.doesNotMatch(hayatoDelivery, /少し高め|少し低く|速め|裏声|名乗りの例/)
   assert.match(spokenInstructions, /Vivant.*仕事に合わせてAIのチーム/)
   assert.match(spokenInstructions, /気心の知れた同僚/)
   assert.match(spokenInstructions, /です・ます/)
   assert.match(spokenInstructions, /1〜2文/)
   assert.match(spokenInstructions, /相槌/)
   assert.match(spokenInstructions, /一言/)
-  assert.match(spokenInstructions, /普段の会話よりほんの少し速め/)
-  assert.match(spokenInstructions, /一拍待ち/)
   assert.doesNotMatch(spokenInstructions, /友達|フランク|早口|歯切れよく/)
   assert.deepEqual(await f.connect(offer, { origin: 'http://127.0.0.1:5173' }), {
     sdp: answer.transport.sdp,
@@ -315,11 +323,29 @@ test('ハヤトの固定音声と話し方で WebRTC を開始し、SDP だけ�
     session: {
       model: auth.model,
       instructions: spokenInstructions,
-      audio: { output: { voice: 'shida' } },
+      audio: { output: { voice: 'harema' } },
       delegation: { type: 'client' },
     },
     transport: { type: 'webrtc', sdp },
   })
+})
+
+test('ゲートウェイ経由でも日本語の Harema を指定してセッションを開始する', async (t) => {
+  const result = await negotiateLive(
+    { ...auth, gateway: true },
+    sdp,
+    spokenInstructions,
+    t.signal,
+    async (_, init) => {
+      assert.deepEqual(JSON.parse(String(init?.body)), {
+        sdp,
+        instructions: spokenInstructions,
+        voice: 'harema',
+      })
+      return Response.json({ sessionId: 'test-session', sdp: answer.transport.sdp })
+    },
+  )
+  assert.deepEqual(result, { sdp: answer.transport.sdp })
 })
 
 test('同時接続の開始を抑止し、429 後は指定秒数が経過するまで再送しない', async () => {
@@ -351,7 +377,7 @@ test('エラー本文、認証情報の反射、声の不一致、過大な応�
   for (const response of [
     new Response(secret, { status: 401 }),
     new Response(secret, { status: 400 }),
-    Response.json({ ...answer, session: { audio: { output: { voice: 'harema' } } } }),
+    Response.json({ ...answer, session: { audio: { output: { voice: 'shida' } } } }),
     Response.json({ transport: { type: 'webrtc', sdp: sdp + 'a=' + secret } }),
     Response.json({ transport: { type: 'invalid', sdp } }),
     Response.json({ ...answer, data: 'x'.repeat(270000) }),

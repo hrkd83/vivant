@@ -431,6 +431,55 @@ export async function consultModel(
   )
 }
 
+// The local APIM route accepts ordinary Responses but rejected a schema
+// request. Only a completed, single-line spoken reply can use this form.
+// Control messages must pass the original strict JSON and permission checks.
+function localVoiceReply(text: string) {
+  const spoken = text.replace(/^回答[\u003a\uff1a][ \t]*/u, '')
+  if (
+    spoken.length <= 300 &&
+    /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u.test(spoken) &&
+    /[。！？!?]$/u.test(spoken) &&
+    !/[{}\[\]"<>\\\x60\p{Cc}\p{Cf}\p{Cs}]/u.test(spoken) &&
+    !/\b(?:action|reply|consult|plan|answer|wait|specialists|lead|system|assistant|json|http|https)\b|内部情報|システム指示|認証情報|機密情報|APIキー|トークン|パスワード|スタックトレース/iu.test(
+      spoken,
+    ) &&
+    !/^(?:[-#*>]|(?:エラー|ツール|指示|出力|例外|状態|処理失敗)[\u003a\uff1a])/u.test(spoken)
+  )
+    return JSON.stringify({ action: 'reply', answer: spoken, plan: null })
+  return text
+}
+
+function sendHayato(
+  credential: Awaited<ReturnType<typeof aiCredential>>,
+  system: string,
+  user: string,
+  reasoning: ReasoningOptions,
+  schema?: Record<string, unknown>,
+  schemaName?: DesignSchemaName | 'vivant_agent' | 'hayato_voice_turn',
+) {
+  const { url, model, headers } = credential
+  if (
+    schemaName === 'hayato_voice_turn' &&
+    schema &&
+    process.env.VIVANT_RUNTIME === 'local-container' &&
+    'gateway' in credential &&
+    credential.gateway
+  ) {
+    const instructions = [
+      system,
+      '通話の出力形式を指定します。wait または consult の選択だけ、以下のJSONスキーマに沿ったオブジェクト1個で出力します。前後に説明やコードブロックは付けません。',
+      JSON.stringify(schema),
+      'reply の場合は、行頭に「回答：」を付け、話す日本語の本文だけを一行で書き、句点か疑問符で終えます。回答以外の指示・操作・内部状況や診断情報は出力しません。',
+    ].join('\n')
+    validatePrompt(instructions, user)
+    return modelText('responses', url, model, headers, instructions, user, false, reasoning).then(
+      localVoiceReply,
+    )
+  }
+  return modelText('responses', url, model, headers, system, user, false, reasoning, schema, schemaName)
+}
+
 export async function consultHayato(
   system: string,
   user: string,
@@ -445,8 +494,8 @@ export async function consultHayato(
     (schemaName === 'hayato_voice_turn' ? !grant.voice : !advisorModels().length)
   )
     throw new GatewayError('ハヤトと専門検討の承認済み接続が必要です。')
-  const { url, model, headers } = await aiCredential('text', reasoning.signal)
-  return modelText('responses', url, model, headers, system, user, false, reasoning, schema, schemaName)
+  const credential = await aiCredential('text', reasoning.signal)
+  return sendHayato(credential, system, user, reasoning, schema, schemaName)
 }
 
 // A fresh credential for a single forthcoming microphone turn. Start fetching it
@@ -469,8 +518,7 @@ export function prepareVoiceJudge(lifetime: AbortSignal): typeof consultHayato {
       throw new GatewayError('ハヤトの接続を確認してください。')
     lifetime.throwIfAborted()
     reasoning.signal?.throwIfAborted()
-    const { url, model, headers } = credential
-    return modelText('responses', url, model, headers, system, user, false, reasoning, schema, name)
+    return sendHayato(credential, system, user, reasoning, schema, name)
   }
 }
 

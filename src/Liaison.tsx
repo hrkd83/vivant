@@ -417,7 +417,7 @@ function ConversationView({
                   )
                 ) : selected && voiceLedger ? (
                   <>
-                    ハヤトが発話ごとに{selected.name}で相談の記憶と関連する業務記録を確認し、
+                    ハヤトは業務一覧を台帳から直接答えられます。相談に応じて{selected.name}で記憶と業務記録を確認し、
                     {advisors ? '必要に応じて専門担当に相談します。' : '回答します。'}
                     音声モデルが会話を続けながら、ハヤトの確認結果を伝えます。マイク音声と確認結果を送信します。
                     字幕はVivantの台帳に保存し、{selected.name}で要約します。

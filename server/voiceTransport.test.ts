@@ -181,9 +181,9 @@ test('マイク通話の開始時はSDPと相談範囲だけを送り、指定�
     f.channel.onmessage({
       data: JSON.stringify({ type: 'session.started', session: { audio: { output: { voice } } } }),
     })
-  announce('shida')
-  assert.equal(f.track.stop.mock.callCount(), 0)
   announce('harema')
+  assert.equal(f.track.stop.mock.callCount(), 0)
+  announce('shida')
   assert.equal(f.track.stop.mock.callCount(), 1)
   assert.match(f.state.status ?? '', /声が設定と異なる/)
 })
@@ -329,6 +329,7 @@ test('Liveの委任は判断を開始せず、利用者の字幕が途切れた�
   assert.equal(options?.credentials, 'omit')
   assert.deepEqual(options?.headers, {
     Accept: 'application/x-ndjson',
+    'X-Vivant-Voice-Flow': 'turn-v1',
     'Content-Type': 'application/json',
     'X-Vivant': 'local',
     'X-Vivant-External': 'confirmed',
@@ -337,7 +338,7 @@ test('Liveの委任は判断を開始せず、利用者の字幕が途切れた�
   const { requestId, ...body } = JSON.parse(String(options?.body))
   assert.match(requestId, /^[\da-f-]{36}$/i)
   assert.deepEqual(body, { ...scope, query: '業務と組織を再設計して', turn: 1 })
-  assert.equal(f.state.advisorStatus, '組織デザイナー')
+  assert.equal(f.state.advisorStatus, '組織デザイナー　ハヤトの回答　' + result)
   const sent = f.channel.send.mock.calls.map((call) => JSON.parse(String(call.arguments[0])))
   assert.ok(sent.length > 1)
   for (const event of sent) {
@@ -494,6 +495,41 @@ test('判断中に訂正が入れば先の依頼を即時中断し、後から�
   f.session.stop(true)
 })
 
+test('HTTPエラーの本文を待つ間に依頼を訂正したら古い失敗を通話に送らない', async (t) => {
+  const f = micSession(t)
+  let finish!: () => void
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      finish = () => {
+        controller.enqueue(new TextEncoder().encode('{"issue":"runtime","error":"内部情報"}'))
+        controller.close()
+      }
+    },
+  })
+  f.advice.mock.mockImplementationOnce(
+    async () =>
+      new Response(body, { status: 500, headers: { 'Content-Type': 'application/json; charset=utf-8' } }),
+  )
+  f.advice.mock.mockImplementationOnce(async () => Response.json({ answer: '完了は3件だよ。' }), 1)
+  await f.session.connect()
+  f.message('session.input_transcript.delta', '稼働中は何件？')
+  await f.advance(600)
+  await drain()
+  f.message('session.input_transcript.delta', '訂正、完了した件数を教えて')
+  assert.equal(f.advice.mock.calls[0].arguments[0]?.signal?.aborted, true)
+  finish()
+  await drain()
+  assert.equal(f.channel.send.mock.callCount(), 0)
+  await f.advance(600)
+  await drain()
+  assert.equal(f.state.advisorStatus, 'ハヤトの回答　完了は3件だよ。')
+  assert.deepEqual(
+    f.channel.send.mock.calls.map((call) => JSON.parse(String(call.arguments[0])).content),
+    ['完了は3件だよ。'],
+  )
+  f.session.stop(true)
+})
+
 test('回答の途中で話しかけてもWebRTCは開いたまま、実際に聞こえた字幕は話者ごとに残す', async (t) => {
   const f = micSession(t)
   f.advice.mock.mockImplementationOnce(async () => Response.json({ answer: '最初に予定を調べます。' }))
@@ -550,6 +586,59 @@ test('大きなマイク入力では一時的に音量だけを下げ、訂正�
   assert.equal(f.state.said, '会議は火曜日です。')
   assert.equal(f.track.stop.mock.callCount(), 0)
   assert.equal(f.advice.mock.callCount(), 1)
+  f.session.stop(true)
+})
+
+test('調査中も字幕のない受信音声とマイク入力を待ち、双方が2.5秒静かになったら一度だけ声をかける', async (t) => {
+  const f = micSession(t)
+  let stream!: ReadableStreamDefaultController<Uint8Array>
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      stream = controller
+    },
+  })
+  f.advice.mock.mockImplementationOnce(
+    async () => new Response(body, { headers: { 'Content-Type': 'application/x-ndjson' } }),
+  )
+  const sample = async (count: number) => {
+    for (let i = 0; i < count; i++) await f.advance(120)
+  }
+  const comments = () =>
+    f.channel.send.mock.calls.map((call) => {
+      const event = JSON.parse(String(call.arguments[0]))
+      assert.equal(event.type, 'session.commentary.append')
+      return event.content
+    })
+  await f.session.connect()
+  await sample(25)
+  assert.deepEqual(comments(), [])
+  f.message('session.input_transcript.delta', '遅れの原因を調べて')
+  await f.advance(600)
+  stream.enqueue(new TextEncoder().encode('{"progress":"分析担当に確認中です。"}\n'))
+  await drain()
+
+  f.output.signal = 0.3
+  await sample(25)
+  assert.deepEqual(comments(), [])
+  f.output.signal = 0
+  f.input.audioLevel = 0.15
+  await sample(25)
+  assert.deepEqual(comments(), [])
+  f.input.audioLevel = 0
+  await sample(20)
+  assert.deepEqual(comments(), [])
+  await sample(1)
+  const reminder = '今調べてるから、ちょっと待ってね。'
+  assert.deepEqual(comments(), [reminder])
+  await sample(25)
+  assert.deepEqual(comments(), [reminder])
+
+  stream.enqueue(new TextEncoder().encode('{"answer":"資料の到着が遅れていたよ。"}\n'))
+  stream.close()
+  await drain()
+  assert.deepEqual(comments(), [reminder, '資料の到着が遅れていたよ。'])
+  assert.equal(f.advice.mock.callCount(), 1)
+  assert.equal(f.state.said, undefined)
   f.session.stop(true)
 })
 
@@ -618,7 +707,7 @@ test('判断の保留や失敗時は音声を継続し、ハヤトへの照会�
   await f.advance(600)
   await drain()
   assert.equal(f.state.advisorStatus, '専門検討を完了できませんでした')
-  f.advice.mock.mockImplementationOnce(async () => new Response('', { status: 429 }))
+  f.advice.mock.mockImplementationOnce(async () => new Response('非公開のエラー詳細', { status: 429 }))
   f.message('session.input_transcript.delta', '比較して')
   await f.advance(600)
   await drain()
@@ -626,8 +715,17 @@ test('判断の保留や失敗時は音声を継続し、ハヤトへの照会�
   assert.equal(f.state.advisorStatus, '検討を完了できませんでした')
   assert.equal(f.advice.mock.callCount(), 3)
   assert.equal(f.track.stop.mock.callCount(), 0)
-  assert.equal(f.channel.send.mock.callCount(), 0)
+  assert.equal(f.channel.send.mock.callCount(), 1)
+  const event = JSON.parse(String(f.channel.send.mock.calls[0].arguments[0]))
+  assert.equal(event.type, 'session.commentary.append')
+  assert.equal(event.content, 'ごめん、今回は確認できなかったよ。')
+  assert.equal(f.state.said, undefined)
   f.session.stop(true)
+  const entries = f.fetch.mock.calls
+    .filter(({ arguments: [path] }) => path === '/api/memory')
+    .flatMap(({ arguments: [, options] }) => JSON.parse(String(options?.body)).entries)
+  assert.ok(entries.length > 0)
+  assert.ok(entries.every((entry) => entry.role === 'user'))
 })
 
 test('全発話をハヤトに渡し、遅れて届いた委任と通話終了直前の未確定字幕では呼び出さない', async (t) => {
@@ -688,9 +786,44 @@ for (const state of ['closing', 'open'] as const) {
     assert.equal(f.advice.mock.callCount(), 1)
     assert.equal(f.channel.send.mock.callCount(), state === 'closing' ? 0 : 1)
     assert.equal(f.track.stop.mock.callCount(), 0)
+    f.message('session.input_transcript.delta', 'なんで？')
+    await f.advance(600)
+    await drain()
+    const next = JSON.parse(String(f.advice.mock.calls[1].arguments[0]?.body))
+    assert.deepEqual(next.previous, { turn: 1, delivery: 'rejected' })
     f.session.stop(true)
   })
 }
+
+test('確認失敗をLiveが受け付けても発話済みとせず、次の相談に元の番号と受付状況だけを渡す', async (t) => {
+  const f = micSession(t)
+  f.advice.mock.mockImplementationOnce(async () =>
+    Response.json({ error: '内部情報', issue: 'connection' }, { status: 500 }),
+  )
+  await f.session.connect()
+  f.message('session.input_transcript.delta', '業務は何件？')
+  await f.advance(600)
+  await drain()
+  const notice = JSON.parse(String(f.channel.send.mock.calls[0].arguments[0]))
+  assert.equal(notice.content, 'ごめん、通信がうまくいかなくて、確認できなかったよ。')
+  f.channel.onmessage({
+    data: JSON.stringify({ type: 'session.commentary.appended', client_event_id: notice.event_id }),
+  })
+  assert.equal(f.state.said, undefined)
+  f.message('session.input_transcript.delta', 'なんで？')
+  await f.advance(600)
+  await drain()
+  const { requestId, ...body } = JSON.parse(String(f.advice.mock.calls[1].arguments[0]?.body))
+  assert.ok(requestId)
+  assert.deepEqual(body, {
+    ...scope,
+    turn: 2,
+    query: 'なんで？',
+    previous: { turn: 1, delivery: 'accepted' },
+  })
+  assert.equal(f.state.said, undefined)
+  f.session.stop(true)
+})
 
 test('ハヤトの回答だけを Live に送り、切断時には実際の音声字幕だけを保存する', async (t) => {
   const f = micSession(t)

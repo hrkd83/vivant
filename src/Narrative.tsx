@@ -22,7 +22,7 @@ import { NarrativeSources, SourceLink } from './NarrativeSources'
 import { CompanySite } from './CompanySite'
 import { SelectedResearch } from './CompanyResearch'
 import { ResearchReview } from './ResearchReview'
-import hayato from './hayato.png'
+import { HayatoPortrait } from './Hayato'
 import './Narrative.css'
 
 type Key = keyof NarrativeFields
@@ -282,7 +282,7 @@ function Editor({ data, send, busy, onClose }: NarrativeProps) {
     if (!missing.length) return null
     return (
       <aside className="narrative-unanswered">
-        <img src={hayato} alt="" />
+        <HayatoPortrait decorative />
         <div>
           <b>確認が必要な項目　{missing.length}件</b>
           <p>{missing.map((key) => narrativeRules[key].title).join('、')}</p>
@@ -484,7 +484,7 @@ function Editor({ data, send, busy, onClose }: NarrativeProps) {
                 </ol>
                 <div>
                   <div className="narrative-prompt">
-                    <img src={hayato} alt="" />
+                    <HayatoPortrait decorative />
                     <div>
                       <small>
                         AIハヤトの入力ガイド　{step + 1} / {narrativeKeys.length}

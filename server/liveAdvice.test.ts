@@ -5,8 +5,10 @@ import test, { type TestContext } from 'node:test'
 import { aiTextId, initAIConfig } from './ai-config.ts'
 import { Conflict, openLedger } from './ledger.ts'
 import { createLiveAdvice } from './liveAdvice.ts'
+import { streamVoiceTurn } from './voiceStream.ts'
 import { liaisonScope } from './memory.ts'
 import { initial } from './platform.ts'
+import { ensurePresetAssignments } from './presetAssignments.ts'
 import type { Session } from './schema.ts'
 
 const ref = { model: aiTextId, epoch: 0 }
@@ -188,7 +190,7 @@ test('専門モデル未設定でも音声の最初の判断と即答をハヤ�
     { role: 'user', text: '会議は午前10時です', source: 'text', session: 'chat', index: 0 },
   ])
   const request = turn('会議は何時ですか？')
-  const result = await service.lookup(token, request, t.signal)
+  const result = await service.lookup(token, request, t.signal, () => assert.fail('即答の進捗通知'))
   assert.equal(result && 'answer' in result && result.answer, '午前10時です。')
   assert.equal(db.hayato.status()?.runs, 1)
   assert.equal(calls.length, 1)
@@ -209,7 +211,9 @@ test('聞き取り中はハヤトの判断だけで待機し、専門担当・�
     plan: null,
   })
   assert.ok(token)
-  const waiting = await service.lookup(token, turn('まず、確認したいのが'), t.signal)
+  const waiting = await service.lookup(token, turn('まず、確認したいのが'), t.signal, () =>
+    assert.fail('聞き取り中の進捗通知'),
+  )
   assert.deepEqual(waiting, { speak: false })
   assert.equal(calls.length, 1)
   assert.equal(db.hayato.status()?.runs, 1)
@@ -252,7 +256,16 @@ const proposal = { action: 'propose', value: '件数だけでは判断できま�
 const accepted = { action: 'accept', value: null }
 const conclusion = '期間も比較しましょう。'
 
-async function pendingConsult(t: TestContext, ...steps: ResponseStep[]) {
+function pendingConsult(t: TestContext, ...steps: ResponseStep[]) {
+  return pendingAdvice(t, consult, proposal, ...steps)
+}
+
+async function pendingAdvice(
+  t: TestContext,
+  choice: object,
+  result: string | object,
+  ...steps: ResponseStep[]
+) {
   let release!: () => void
   const blocked = new Promise<void>((done) => {
     release = done
@@ -261,15 +274,57 @@ async function pendingConsult(t: TestContext, ...steps: ResponseStep[]) {
   const context = await fixture(
     t,
     specialists,
-    consult,
+    choice,
     async () => {
       await blocked
-      return proposal
+      return result
     },
     ...steps,
   )
   return { ...context, release }
 }
+
+test('ハヤト単独の検討も一度だけ進捗を伝え、相槌なら継続し、取消なら中断する', async (t) => {
+  const solo = { ...consult, plan: { lead: { model: 'sol', effort: 'high' }, specialists: [] } }
+  const cancelled = '取り消したよ。'
+  const { calls, service, token, release } = await pendingAdvice(
+    t,
+    solo,
+    conclusion,
+    wait,
+    reply(cancelled),
+  )
+  const notices: string[] = []
+  const notify = (text: string) => notices.push(text)
+  const first = service.lookup(token, turn('一人でじっくり考えて。'), t.signal, notify)
+  await t.waitFor(() => assert.equal(calls.length, 2), { timeout: 10000 })
+  assert.deepEqual(notices, ['ハヤトが確認中'])
+  const interject = (query: string, n: number) =>
+    service.lookup(token, { ...turn(query, n), pendingTurn: 1 }, t.signal, notify)
+  assert.deepEqual(await interject('うん、待つよ。', 2), { speak: false, keepPending: true })
+  assert.deepEqual(JSON.parse(calls[2].input).回答待ちの担当, [])
+  assert.equal(calls[1].signal.aborted, false)
+  const result = await interject('やっぱり取り消して。', 3)
+  assert.equal(result && 'answer' in result && result.answer, cancelled)
+  assert.equal(calls[1].signal.aborted, true)
+  release()
+  assert.equal(await first, undefined)
+  assert.deepEqual(notices, ['ハヤトが確認中'])
+})
+
+test('進捗を尋ねた間に元の相談が失敗しても、待機の判断で失敗通知を解放する', async (t) => {
+  const solo = { ...consult, plan: { lead: { model: 'sol', effort: 'high' }, specialists: [] } }
+  const { calls, service, token, release } = await pendingAdvice(t, solo, '', wait, wait)
+  const first = service.lookup(token, turn('調べて。'), t.signal, () => {})
+  await t.waitFor(() => assert.equal(calls.length, 2), { timeout: 10000 })
+  release()
+  await assert.rejects(first)
+  const status = await service.lookup(token, { ...turn('本当に調べてる？', 2), pendingTurn: 1 }, t.signal)
+  assert.deepEqual(status, { speak: false, keepPending: true })
+  assert.deepEqual(JSON.parse(calls[2].input).回答待ちの担当, [])
+  assert.deepEqual(await service.lookup(token, turn('うん。', 3), t.signal), { speak: false })
+  assert.equal(JSON.parse(calls[3].input).回答待ちの担当, undefined)
+})
 
 test('通話の認証期限や別通話の開始で受付済みの照会を中止しない。期限後の新規照会は拒否する', async (t) => {
   const { calls, service, token, release } = await pendingConsult(t, accepted, conclusion)
@@ -398,6 +453,132 @@ test('割り込みは旧判断を中断し、遅れた専門招集・同じ発�
   assert.equal(await service.lookup(token, turn('同じ番号', 3), t.signal), undefined)
   assert.equal(await service.lookup(token, { ...corrected, turn: 4 }, t.signal), undefined)
   assert.equal(calls.length, 2)
+})
+
+test('形式失敗後の「なん、なんで」は同じ通話の失敗理由を返し、台帳を再推論しない', async (t) => {
+  const { service, token, calls } = await fixture(t, approved, '{"action":', reply('新しい回答'))
+  await assert.rejects(service.lookup(token, turn('報告書の予定は？'), t.signal), /通話判断/)
+  const previous = { turn: 1, delivery: 'accepted', reason: '非公開の理由' }
+  const result = await service.lookup(token, { ...turn('なん、なんで', 2), previous }, t.signal)
+  assert.ok(result && 'answer' in result)
+  assert.equal(result.answer, 'ごめん、回答の形式が合わなくて、内容を確認できなかったよ。')
+  assert.equal(calls.length, 1)
+  await service.lookup(token, { ...turn('なんで？', 3), previous }, t.signal)
+  assert.equal(calls.length, 2)
+  assert.equal(JSON.parse(calls[1].input).直前の通知, undefined)
+})
+
+test('音声側の受付状況と固定の失敗理由を一度だけ同じ通話へ返す', async (t) => {
+  const { service, token, calls } = await fixture(
+    t,
+    approved,
+    '非公開の応答',
+    reply('別通話です。'),
+    reply('形式が合わなかったよ。'),
+    reply('次の相談です。'),
+    reply('新しい相談です。'),
+  )
+  const other = service.issue(ref)
+  await assert.rejects(service.lookup(token, turn('案件を確認して'), t.signal), /通話判断/)
+  const previous = { turn: 1, delivery: 'sent', reason: '非公開の理由' }
+  await service.lookup(other, { ...turn('なぜ？', 2), previous }, t.signal)
+  assert.equal(JSON.parse(calls[1].input).直前の通知, undefined)
+  await service.lookup(token, { ...turn('さっきの確認が失敗した理由は？', 2), previous }, t.signal)
+  assert.deepEqual(JSON.parse(calls[2].input).直前の通知, {
+    結果: '確認失敗',
+    終了理由: 'ごめん、回答の形式が合わなくて、内容を確認できなかったよ。',
+    音声側への通知: '送信済み・受付未確認',
+  })
+  assert.doesNotMatch(calls[2].input, /非公開の理由|非公開の応答/)
+  await service.lookup(
+    token,
+    { ...turn('次の相談', 3), previous: { turn: 2, delivery: 'rejected' } },
+    t.signal,
+  )
+  assert.deepEqual(JSON.parse(calls[3].input).直前の通知, { 結果: '回答', 音声側への通知: '受付失敗' })
+  await service.lookup(
+    token,
+    { ...turn('続き', 4), previous: { turn: 3, delivery: ['accepted'] } },
+    t.signal,
+  )
+  assert.equal(JSON.parse(calls[4].input).直前の通知, undefined)
+})
+
+test('現在の台帳で答えられる一覧は実行環境を通り、外部照会が発生しない', async (t) => {
+  const { service, token, calls, db } = await fixture(t, approved)
+  const result = await service.lookup(token, turn('業務の一覧を教えて'), t.signal)
+  assert.ok(result && 'answer' in result)
+  assert.match(result.answer ?? '', /まだない/)
+  const { state } = await db.change('add-presets', 1, () => {
+    const mutation = initial()
+    ensurePresetAssignments(mutation.state)
+    return mutation
+  })
+  assert.equal(state.assignments.length, 6)
+  const list = await service.lookup(
+    token,
+    turn('えっと、今ビヴァンにどういう業務が実装されているか、教えてほ', 2),
+    t.signal,
+  )
+  assert.ok(list && 'answer' in list && list.answer)
+  assert.match(list.answer, /標準定例の6件/)
+  for (const job of state.assignments) assert.ok(job.title && list.answer.includes(job.title))
+  assert.doesNotMatch(list.answer, /実行中|事実照合|企業情報待ち/)
+  assert.equal(calls.length, 0)
+  assert.equal(db.hayato.status()?.runs, 2)
+})
+
+test('発話ごとに受付と終端が対応し、台帳の回答と形式失敗を混ぜず、聞き返しでも再推論しない', async (t) => {
+  const { service, token, calls, db } = await fixture(t, approved, '未完のモデル応答')
+  await db.change('add-presets', 1, () => {
+    const mutation = initial()
+    ensurePresetAssignments(mutation.state)
+    return mutation
+  })
+  const log = t.mock.method(console, 'error', () => {})
+  const run = async (
+    input: Omit<ReturnType<typeof turn>, 'requestId'> & { requestId: string; previous?: object },
+    grant: unknown = token,
+  ) => {
+    const frames: Record<string, unknown>[] = []
+    const handled = await streamVoiceTurn(
+      service,
+      grant,
+      input,
+      t.signal,
+      { startedAt: performance.now(), turn: input.turn },
+      (line) => frames.push(JSON.parse(line)),
+    )
+    for (const frame of frames) {
+      assert.equal(frame.requestId, input.requestId)
+      assert.equal(frame.turn, input.turn)
+      assert.ok(!JSON.stringify(frame).includes('未完のモデル応答'))
+    }
+    if (!handled) assert.equal(frames.length, 0)
+    else {
+      assert.equal(frames.length, 2)
+      assert.equal(frames[0].checking, true)
+    }
+    return frames[1]
+  }
+  const question = turn(
+    'ねえ、いまこのビバンの中。に定義されている業務、なんか、委託を受けている業務って何があるか、調べてくれる？',
+  )
+  assert.equal(await run(question, 'invalid'), undefined)
+  assert.equal(await run({ ...question, requestId: '-'.repeat(36) }), undefined)
+  const a = await run(question)
+  assert.match(String(a.answer), /個別の委託は0件.*標準定例の6件/)
+  assert.equal(await run(question), undefined)
+  assert.equal(calls.length, 0)
+  const b = await run(turn('星空会議は何時から？', 2))
+  assert.equal(b.error, true)
+  assert.equal(b.issue, 'response')
+  assert.equal(b.answer, undefined)
+  const c = await run({ ...turn('なんで？', 3), previous: { turn: 2, delivery: 'accepted' } })
+  assert.match(String(c.answer), /形式/)
+  assert.equal(calls.length, 1)
+  assert.equal(log.mock.callCount(), 1)
+  assert.doesNotMatch(JSON.stringify(log.mock.calls[0].arguments), /未完|星空|会議/)
 })
 
 test('台帳の参照中に訂正が届いた場合は新しい発話だけを推論に渡す', async (t) => {

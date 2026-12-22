@@ -715,7 +715,8 @@ test('連絡官は旧設定を拒否し、テキストでも音声と共通の�
   assert.match(calls[0].instructions!, /相槌/)
   assert.match(calls[0].instructions!, /一言/)
   assert.doesNotMatch(calls[0].instructions!, /友達|フランク|早口|歯切れよく|別の人格/)
-  assert.doesNotMatch(calls[0].instructions!, /ハキハキ|ほんの少し速め|声の張り|一拍待ち/)
+  assert.match(calls[0].instructions!, /少年探偵/)
+  assert.doesNotMatch(calls[0].instructions!, /アニメ声|地声の芯|問いかけの語尾|短い間を置き/)
   assert.doesNotMatch(JSON.stringify(result), /1〜2文|別の人格/)
 })
 
