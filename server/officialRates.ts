@@ -10,7 +10,10 @@ const products = [
   "(productName eq 'Microsoft Decision Models' and contains(meterName, ' Gl 1M Tokens'))",
   "(productName eq 'Azure OpenAI' and contains(meterName, 'text-embedding-3-'))",
   "(productName eq 'Azure OpenAI Media' and (contains(meterName, 'Image-2.5-') or contains(meterName, ' Gl Unit')))",
-  "(productName eq 'Azure Speech' and (meterName eq 'S1 Speech To Text' or meterName eq 'S1 Neural Text To Speech Characters'))",
+  // Adding both sets of meter predicates exceeds the API's OData complexity
+  // limit (HTTP 400). Match the individual S0/S1 meters in identify instead.
+  "productName eq 'Azure Speech'",
+  "productName eq 'Azure Document Intelligence'",
   "(productName eq 'Microsoft Web IQ' and meterName eq 'Web Transactions')",
 ]
 const filter =
@@ -50,6 +53,15 @@ function identify(row: Record<string, unknown>): { model: string; kind: Official
       return { model: 'speech:tts', kind: 'other' }
     if (meter === 'S1 Speech To Text' && unit === '1 Hour') return { model: 'speech:stt', kind: 'other' }
   }
+  if (
+    serviceName === 'Foundry Tools' &&
+    productName === 'Azure Document Intelligence' &&
+    sku === 'S0' &&
+    row.armRegionName === 'eastus2' &&
+    (meter === 'S0 Read Pages' || meter === 'S0 Pre-built Pages') &&
+    unit === '1K'
+  )
+    return { model: 'azure:document-read', kind: 'other' }
   if (serviceName !== 'Foundry Models') return
   if (productName === 'Azure OpenAI Media' && meter === sku + ' Unit' && unit === '1 Hour') {
     const match = /^Live (\d+(?:\.\d+)?) Gl$/.exec(sku)

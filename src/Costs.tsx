@@ -36,11 +36,11 @@ function money(total?: CostTotal) {
 
 function CostStatus({ total, detailed = false }: { total?: CostTotal; detailed?: boolean }) {
   if (!total) return null
-  const { initialEstimate, unsupported = 0, awaitingRates = 0, unpriced } = total
+  const { initialEstimate, unsupported = 0, awaitingRates = 0, missingDocumentPages = 0, unpriced } = total
   if (!unpriced && !initialEstimate?.calls) return null
-  // Initial estimates are already in the displayed amount. Only the two
-  // known reasons for missing prices are subsets of the unpriced count.
-  const remaining = unpriced - unsupported - awaitingRates
+  // Initial estimates are already in the displayed amount. The other
+  // statuses partition the unpriced count.
+  const remaining = unpriced - unsupported - awaitingRates - missingDocumentPages
   return (
     <span className="cost-status">
       {!!initialEstimate?.calls && (
@@ -50,6 +50,7 @@ function CostStatus({ total, detailed = false }: { total?: CostTotal; detailed?:
         </span>
       )}
       {awaitingRates > 0 && <span>初回単価待ち {count(awaitingRates)}件</span>}
+      {missingDocumentPages > 0 && <span>ページ数不明 {count(missingDocumentPages)}件</span>}
       {unsupported > 0 && <span>単価未対応 {count(unsupported)}件</span>}
       {remaining > 0 && <span>未算出 {count(remaining)}件</span>}
     </span>
@@ -74,6 +75,8 @@ function Usage({ total }: { total: CostTotal }) {
         </span>
       )}
       {!!total.seconds && <span>音声 {count(total.seconds)}秒</span>}
+      {!!total.documentReadPages && <span>Read {count(total.documentReadPages)}ページ</span>}
+      {!!total.documentLayoutPages && <span>Layout {count(total.documentLayoutPages)}ページ</span>}
       <CostStatus total={total} detailed />
     </small>
   )
@@ -184,7 +187,7 @@ function CostDetails({
         計測開始　{time.format(new Date(costs.since))}（日本時間）
         {!!estimate?.calls && (
           <span>
-            初回の単価更新前の利用分は、初期設定か初回更新で取得した公開単価が利用時点で有効な場合に限り、
+            対象の単価が初めて台帳に載る前の利用分は、初期設定か初回掲載時の単価が利用時点で有効な場合に限り、
             推定額に含めています。画面上の参考額で、予算判定には使いません。
             {estimate.assumedUncached > 0 &&
               'このうち' +
@@ -193,8 +196,19 @@ function CostDetails({
           </span>
         )}
         {!!total?.awaitingRates && <span>初回単価待ちの分は、単価を確認できるまで金額に含めません。</span>}
+        {!!(total?.documentReadPages || total?.documentLayoutPages) && (
+          <span>
+            Azure Document Intelligence は、Read と Layout それぞれの解析ページ数から概算します。 Read
+            には月100万ページまでの基本単価を使います。接続確認は集計対象外です。
+          </span>
+        )}
+        {!!total?.missingDocumentPages && (
+          <span>
+            Document Intelligence の旧履歴や解析失敗でページ数を確認できない分は、金額に含めません。
+          </span>
+        )}
         {!!total?.unsupported && (
-          <span>Document Intelligence と Language は単価未対応のため、呼び出し件数だけを表示します。</span>
+          <span>Azure Language は単価未対応のため、呼び出し件数だけを表示します。</span>
         )}
         <span>
           テキストは短文単価、通話は記録できた接続時間で計算した概算です。

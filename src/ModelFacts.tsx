@@ -129,9 +129,17 @@ const kindNames = {
   other: '従量課金',
 }
 const yen = new Intl.NumberFormat('ja-JP', { maximumFractionDigits: 10 })
+function priceName(rate: OfficialRate) {
+  if (rate.model === 'azure:document-read') {
+    if (rate.meter === 'S0 Read Pages') return 'Read（月100万ページまで）'
+    if (rate.meter === 'S0 Pre-built Pages') return 'Layout'
+  }
+  return kindNames[rate.kind]
+}
 function priceUnit(rate: OfficialRate) {
   if (rate.unit === '1 Hour') return '時間'
   if (rate.unit === '1M' && rate.model === 'speech:tts') return '100万文字'
+  if (rate.unit === '1K' && rate.model === 'azure:document-read') return '1,000ページ'
   if (rate.perMillion !== undefined && rate.unit === '1M') return '100万トークン'
   if (rate.perMillion !== undefined && rate.unit === '1K') return '1,000トークン'
   return rate.unit
@@ -152,7 +160,7 @@ function RateList({ rates, index }: { rates: OfficialRate[]; index: CatalogIndex
           {rates.map((r) => (
             <div className="catalog-rate" key={r.meterId}>
               <div>
-                <b>{kindNames[r.kind]}</b>
+                <b>{priceName(r)}</b>
                 <small title={r.meterId}>{r.meter}</small>
                 <small>
                   {r.region}　·　{r.effective.slice(0, 10)} 適用

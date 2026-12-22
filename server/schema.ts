@@ -618,6 +618,9 @@ export type CostTotal = {
   initialEstimate?: { calls: number; yen: number; assumedUncached: number }
   unsupported?: number
   awaitingRates?: number
+  documentReadPages?: number
+  documentLayoutPages?: number
+  missingDocumentPages?: number
   webSearchRequests?: number
   webSearchUnpriced?: number
   webSearchYen?: number

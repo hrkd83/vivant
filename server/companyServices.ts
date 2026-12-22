@@ -1,7 +1,8 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import { customCredential, connectionDigest } from './pluginBindings.ts'
 import { serviceOperations } from './azureServices.ts'
-import { captureUsage } from './usage.ts'
+import { captureDocument, captureUsage } from './usage.ts'
+import { analyzedPages, firstPages, type DocumentPlan } from './documentCharge.ts'
 import { limits } from './limits.ts'
 import { documentURL } from './pluginRoute.ts'
 import { gatewayTransport } from './gatewayTransport.ts'
@@ -63,10 +64,7 @@ export function ocrText(content: string, pages: unknown) {
   return body.trim() && body.length <= limits.company.pdfCharacters ? body : fallback
 }
 
-type Analysis = { model: 'read' | 'layout'; pages: string }
-const firstPages = '1-' + limits.company.ocrPages
-
-function documentText(result: unknown, plan: Analysis) {
+function documentText(result: unknown, plan: DocumentPlan) {
   const data = result as { modelId?: unknown; pages?: unknown; content?: unknown } | undefined
   if (!data || (data.modelId !== undefined && data.modelId !== 'prebuilt-' + plan.model))
     throw Error('文書解析のモデルを確認できません。')
@@ -96,6 +94,18 @@ function documentText(result: unknown, plan: Analysis) {
   return content
 }
 
+// One entry per accepted analysis, even if polling fails or OCR returns no
+// readable text. Never charge for the individual polling requests.
+async function readAccepted(plan: DocumentPlan, poll: () => Promise<unknown>) {
+  let result: unknown
+  try {
+    result = await poll()
+  } finally {
+    captureDocument(plan.model, analyzedPages(result, plan))
+  }
+  return documentText(result, plan)
+}
+
 export function documentReader() {
   const id = serviceOperations.read.id
   const permitted = authorize(id)
@@ -103,7 +113,7 @@ export function documentReader() {
   return async (
     bytes: Buffer,
     owner: AbortSignal,
-    plan: Analysis = { model: 'read', pages: firstPages },
+    plan: DocumentPlan = { model: 'read', pages: firstPages },
   ) => {
     const signal = AbortSignal.any([owner, AbortSignal.timeout(90_000)])
     permitted(signal)
@@ -133,41 +143,44 @@ export function documentReader() {
     })
     if (gateway) {
       const receipt = await documentReceipt(endpoint, response)
-      captureUsage(id, undefined)
-      const result = await gatewayDocumentResult(receipt, headers, signal, send, () => permitted(signal))
-      return documentText(result, plan)
+      return readAccepted(plan, () =>
+        gatewayDocumentResult(receipt, headers, signal, send, () => permitted(signal)),
+      )
     }
     await response.body?.cancel()
     if (response.status !== 202) throw Error('OCRの処理を開始できませんでした。')
-    captureUsage(id, undefined)
-    const location = URL.parse(response.headers.get('operation-location') ?? '', endpoint)
-    const prefix = endpoint.pathname.replace(/:analyze$/, '/analyzeResults/')
-    const key = location?.pathname.slice(prefix.length)
-    if (
-      !location ||
-      location.origin !== endpoint.origin ||
-      location.username ||
-      location.password ||
-      !location.pathname.startsWith(prefix) ||
-      !key ||
-      !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(key)
-    )
-      throw Error()
-    // Reconstruct the URI with the original host, API version and no extra query.
-    endpoint.pathname = prefix + key
-    endpoint.searchParams.delete('pages')
-    while (true) {
-      const retry = response.headers.get('retry-after')
-      const wait = retry && !/^\d+$/.test(retry) ? Date.parse(retry) - Date.now() : Number(retry) * 1000
-      await sleep(Math.max(2000, Number.isFinite(wait) ? Math.min(wait, 90000) : 0), undefined, { signal })
-      permitted(signal)
-      response = await fetch(endpoint.href, { ...options, signal, headers })
-      const data = await json(response)
-      if (data?.status === 'running' || data?.status === 'notStarted') continue
-      if (data?.status !== 'succeeded') throw Error('文書解析を完了できませんでした。')
-      permitted(signal)
-      return documentText(data.analyzeResult, plan)
-    }
+    return readAccepted(plan, async () => {
+      const location = URL.parse(response.headers.get('operation-location') ?? '', endpoint)
+      const prefix = endpoint.pathname.replace(/:analyze$/, '/analyzeResults/')
+      const key = location?.pathname.slice(prefix.length)
+      if (
+        !location ||
+        location.origin !== endpoint.origin ||
+        location.username ||
+        location.password ||
+        !location.pathname.startsWith(prefix) ||
+        !key ||
+        !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(key)
+      )
+        throw Error()
+      // Reconstruct the URI with the original host, API version and no extra query.
+      endpoint.pathname = prefix + key
+      endpoint.searchParams.delete('pages')
+      while (true) {
+        const retry = response.headers.get('retry-after')
+        const wait = retry && !/^\d+$/.test(retry) ? Date.parse(retry) - Date.now() : Number(retry) * 1000
+        await sleep(Math.max(2000, Number.isFinite(wait) ? Math.min(wait, 90000) : 0), undefined, {
+          signal,
+        })
+        permitted(signal)
+        response = await fetch(endpoint.href, { ...options, signal, headers })
+        const data = await json(response)
+        if (data?.status === 'running' || data?.status === 'notStarted') continue
+        if (data?.status !== 'succeeded') throw Error('文書解析を完了できませんでした。')
+        permitted(signal)
+        return data.analyzeResult
+      }
+    })
   }
 }
 

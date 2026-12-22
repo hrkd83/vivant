@@ -19,6 +19,7 @@ import { gatewayOrigin } from './modelGateway.ts'
 import { checkModelConnection } from './modelConnectionCheck.ts'
 import { documentURL, requestURL } from './pluginRoute.ts'
 import { documentReader } from './companyServices.ts'
+import { recordCharges } from './usage.ts'
 import timers from 'node:timers/promises'
 import { registerKeyStore, routeHash } from './pluginBindings.ts'
 import { nextGrants, plugins } from './modelPlugins.ts'
@@ -546,9 +547,15 @@ test('Document Intelligenceの1接続で3種類の確認先を切り替え、選
     })
   })
   const read = documentReader()
+  const measurements: unknown[] = []
+  recordCharges(async ({ documentModel, documentPages }) => {
+    measurements.push([documentModel, documentPages])
+  })
+  t.after(() => recordCharges())
   assert.equal(await read(bytes, t.signal, { model: 'layout', pages: '2' }), '\f計画\n目標 | 10件')
   await assert.rejects(read(bytes, t.signal, { model: 'read', pages: '11' }))
   assert.equal(request.mock.callCount(), 2)
+  assert.deepEqual(measurements, [['layout', 1]])
 })
 
 test('許可されたAPIMを有効にしたモデルだけで初期設定・業務実行・経営ボードと音声を利用できる', async (t) => {

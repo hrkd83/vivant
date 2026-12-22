@@ -1,11 +1,13 @@
 import { serviceOperations } from './azureServices.ts'
 import { definitions } from './modelCatalog.ts'
+import { documentCharge, type DocumentModel } from './documentCharge.ts'
 import { charge } from './modelRegistry.ts'
 import type { Query } from './ledger.ts'
 import type { CostSummary, CostTotal, OfficialRate, Session } from './schema.ts'
 
 const textModels = new Set(definitions.filter((m) => m.kind === 'text').map((m) => m.id))
-const unsupported: string[] = [serviceOperations.read.id, serviceOperations.language.id]
+const documents = serviceOperations.read.id
+const language = serviceOperations.language.id
 
 // Only retain metering quantities. False distinguishes an invalid measurement
 // from a legacy row, for which there was no cache breakdown column at all.
@@ -38,12 +40,15 @@ type Row = {
   output: number
   seconds: number
   characters: number
+  documentModel: DocumentModel | null
+  documentPages: number | null
   tokens: InitialTokens | null
 }
 
 function estimate(row: Row, rates: OfficialRate[]) {
   const at = new Date(row.at).getTime()
   const { model, seconds, characters, tokens } = row
+  if (model === documents) return documentCharge(row.documentModel, row.documentPages, rates, at)
   if (textModels.has(model)) {
     // Earlier versions also mapped missing output to zero. Don't guess which
     // of those rows represented a genuine zero-token completion.
@@ -72,28 +77,39 @@ function estimate(row: Row, rates: OfficialRate[]) {
 // This projection is exclusively for the dashboard. Budget guards, model
 // selection and board comparisons still see the original, immutable ledger.
 export async function addInitialEstimates(q: Query, costs: CostSummary, state: Session) {
-  const first = state.assignments
+  const reviews = state.assignments
     .find((j) => j.presetId === 'prices')
-    ?.results.find(
-      (r) =>
-        r.priceReview?.initial && r.quality?.length === 2 && r.quality.every((c) => c.status === 'pass'),
+    ?.results.filter(
+      (r) => r.priceReview && r.quality?.length === 2 && r.quality.every((c) => c.status === 'pass'),
     )
-  const rates = first?.priceReview?.rows.map((r) => r.current) ?? state.setupRates?.data
-  const until = first ? Date.parse(first.at) : Infinity
+  const first = reviews?.find((r) => r.priceReview!.initial)
+  // An existing installation can have an older price list without page
+  // meters. Use only the first accepted list that actually includes them.
+  const firstDocument = reviews?.findLast((r) =>
+    r.priceReview!.rows.some((entry) => entry.current.model === documents),
+  )
+  const initialRates = first?.priceReview?.rows.map((r) => r.current) ?? state.setupRates?.data
+  const documentRates = (
+    firstDocument?.priceReview?.rows.map((r) => r.current) ?? state.setupRates?.data
+  )?.filter((rate) => rate.model === documents)
   const { rows } = await q<Row>(
     `
     SELECT model,target,phase,reference,at,seconds,characters::float8 AS characters,
+           document_model AS "documentModel",document_pages AS "documentPages",
            input_tokens::float8 AS input,output_tokens::float8 AS output,initial_tokens AS tokens,
            at >= (date_trunc('month',now() AT TIME ZONE 'Asia/Tokyo') AT TIME ZONE 'Asia/Tokyo') AS month
       FROM vivant_usage
      WHERE yen IS NULL AND web_requests=0 AND web_yen IS NULL
-       AND (rate_date='' OR model IN ($1,$2))`,
-    unsupported,
+       AND (rate_date='' OR model IN ($1,$2))
+       AND (model<>$1 OR document_pages IS NOT NULL)`,
+    [documents, language],
   )
   const references = new Map(costs.byReference?.map((group) => [group.key, group]))
   for (const row of rows) {
-    const notSupported = unsupported.includes(row.model)
-    if (!notSupported && !(new Date(row.at).getTime() <= until)) continue
+    const notSupported = row.model === language
+    const review = row.model === documents ? firstDocument : first
+    const rates = row.model === documents ? documentRates : initialRates
+    if (!notSupported && review && !(new Date(row.at).getTime() <= Date.parse(review.at))) continue
     const yen = rates && !notSupported ? estimate(row, rates) : undefined
     const groups: (CostTotal | undefined)[] = [
       costs.total,
@@ -107,7 +123,12 @@ export async function addInitialEstimates(q: Query, costs: CostSummary, state: S
       ),
     ]
     for (const group of groups) {
-      if (!group || group.unpriced <= (group.unsupported ?? 0) + (group.awaitingRates ?? 0)) continue
+      if (
+        !group ||
+        group.unpriced <=
+          (group.unsupported ?? 0) + (group.awaitingRates ?? 0) + (group.missingDocumentPages ?? 0)
+      )
+        continue
       if (notSupported) group.unsupported = (group.unsupported ?? 0) + 1
       else if (!rates?.length) group.awaitingRates = (group.awaitingRates ?? 0) + 1
       else if (yen !== undefined && Number.isFinite(yen) && yen > 0) {

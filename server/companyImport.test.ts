@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import { recordCharges } from './usage.ts'
+import { analyzedPages } from './documentCharge.ts'
 import test, { type TestContext } from 'node:test'
 import { excerpts } from './companyImport.ts'
 import { languageReader, documentReader } from './companyServices.ts'
@@ -82,6 +84,11 @@ function configure(t: TestContext) {
 }
 
 test('OCRは利用許可済みの固定パスだけを使い、リダイレクトと別サイトの結果URLを拒否する', async (t) => {
+  const measurements: unknown[] = []
+  recordCharges(async ({ documentModel, documentPages }) => {
+    measurements.push([documentModel, documentPages])
+  })
+  t.after(() => recordCharges())
   assert.throws(() => documentReader())
   configure(t)
   const read = documentReader()
@@ -93,7 +100,13 @@ test('OCRは利用許可済みの固定パスだけを使い、リダイレク�
     assert.equal((init.headers as Record<string, string>)['Ocp-Apim-Subscription-Key'], key)
     if (calls.length === 3) {
       assert.equal(url, operation)
-      return Response.json({ status: 'succeeded', analyzeResult: { content: '企業理念' } })
+      return Response.json({
+        status: 'succeeded',
+        analyzeResult: {
+          content: '企業理念',
+          pages: [{ pageNumber: 1 }, { pageNumber: 2 }],
+        },
+      })
     }
     assert.ok(url.includes('/prebuilt-read:analyze?api-version=2024-11-30&pages=1-10'))
     assert.deepEqual(JSON.parse(String(init.body)), { base64Source: data.toString('base64') })
@@ -111,6 +124,33 @@ test('OCRは利用許可済みの固定パスだけを使い、リダイレク�
   await assert.rejects(read(data, t.signal))
   undo()
   assert.equal(calls.length, 3)
+  assert.deepEqual(measurements, [
+    ['read', undefined],
+    ['read', 2],
+  ])
+})
+
+test('解析済みのページだけを数え、範囲外・重複・異なるモデルを請求対象にしない', () => {
+  const plan = { model: 'layout', pages: '2,5' } as const
+  const result = (...numbers: unknown[]) => ({
+    modelId: 'prebuilt-layout',
+    pages: numbers.map((pageNumber) => ({ pageNumber })),
+  })
+  assert.equal(analyzedPages(result(2, 5), plan), 2)
+  assert.equal(analyzedPages(result(5), plan), 1)
+  for (const reply of [
+    undefined,
+    {},
+    result(),
+    result(2, 2),
+    result(1),
+    result(5, 2),
+    result('2'),
+    { ...result(2), modelId: 'prebuilt-read' },
+  ])
+    assert.equal(analyzedPages(reply, plan), undefined)
+  for (const n of [0, 11, 1.2, null])
+    assert.equal(analyzedPages(result(n), { ...plan, pages: '1-10' }), undefined)
 })
 test('Languageは承認済みの接続で、抜粋にある語だけを利用する', async (t) => {
   configure(t)

@@ -1,6 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { charge, currentRates, pricedAt } from './modelRegistry.ts'
 import { assetCharge } from './assetCharge.ts'
+import { documentCharge, type DocumentModel } from './documentCharge.ts'
+import { serviceOperations } from './azureServices.ts'
 import { addInitialEstimates, initialTokens, type InitialTokens } from './initialCosts.ts'
 import type { Command, CostSummary, CostTotal, Session } from './schema.ts'
 import type { Database, Query } from './ledger.ts'
@@ -14,6 +16,8 @@ type Entry = Context & {
   output: number
   seconds: number
   characters: number
+  documentModel?: DocumentModel
+  documentPages?: number
   initialTokens?: InitialTokens
   // Undefined for non-search calls. Null means a provider search was
   // observed without a trustworthy billable request count.
@@ -73,7 +77,18 @@ export function commandPhase(cmd: Command) {
 }
 
 type Metering = Partial<
-  Pick<Entry, 'input' | 'output' | 'seconds' | 'characters' | 'webRequests' | 'webYen' | 'initialTokens'>
+  Pick<
+    Entry,
+    | 'input'
+    | 'output'
+    | 'seconds'
+    | 'characters'
+    | 'documentModel'
+    | 'documentPages'
+    | 'webRequests'
+    | 'webYen'
+    | 'initialTokens'
+  >
 >
 function save(model: string, yen: number | undefined, metering: Metering, voice?: Context) {
   if (!sink) return
@@ -128,6 +143,10 @@ export function captureUsage(model: string, raw: unknown, webRequests?: number |
   const webYen = price && webRequests !== null ? (price.yen * webRequests) / 1000 : undefined
   return save(model, yen, { ...metering, webRequests, webYen })
 }
+export function captureDocument(documentModel: DocumentModel, documentPages?: number) {
+  const yen = documentCharge(documentModel, documentPages, currentRates(), Date.now())
+  return save(serviceOperations.read.id, yen, { documentModel, documentPages })
+}
 export function captureSpeech(model: 'speech:tts' | 'speech:stt', quantity?: number) {
   if (!quantity || quantity <= 0 || !Number.isFinite(quantity)) quantity = undefined
   const audio = model === 'speech:stt'
@@ -162,6 +181,9 @@ export async function initializeUsage(q: Query) {
   await q(
     'ALTER TABLE vivant_usage ADD COLUMN IF NOT EXISTS web_requests bigint DEFAULT 0, ADD COLUMN IF NOT EXISTS web_yen numeric, ADD COLUMN IF NOT EXISTS initial_tokens jsonb',
   )
+  await q(
+    'ALTER TABLE vivant_usage ADD COLUMN IF NOT EXISTS document_model text, ADD COLUMN IF NOT EXISTS document_pages integer',
+  )
   await q('CREATE INDEX IF NOT EXISTS vivant_usage_ref ON vivant_usage(reference,phase)')
   await q('CREATE INDEX IF NOT EXISTS vivant_usage_target ON vivant_usage(target,at DESC)')
 }
@@ -173,6 +195,9 @@ const sum = `(COALESCE(SUM(yen),0)+COALESCE(SUM(web_yen),0))::float8 AS yen,COUN
   COUNT(*) FILTER (WHERE ${webUnknown})::int AS "webSearchUnpriced",
   COALESCE(SUM(web_requests),0)::float8 AS "webSearchRequests",
   COALESCE(SUM(web_yen),0)::float8 AS "webSearchYen",
+  COALESCE(SUM(document_pages) FILTER (WHERE document_model='read'),0)::float8 AS "documentReadPages",
+  COALESCE(SUM(document_pages) FILTER (WHERE document_model='layout'),0)::float8 AS "documentLayoutPages",
+  COUNT(*) FILTER (WHERE model='${serviceOperations.read.id}' AND document_pages IS NULL AND yen IS NULL)::int AS "missingDocumentPages",
   COALESCE(SUM(input_tokens),0)::float8 AS "inputTokens",COALESCE(SUM(output_tokens),0)::float8 AS "outputTokens",
   COALESCE(SUM(seconds),0)::float8 AS seconds`
 export function usageStore(db: Database) {
@@ -180,8 +205,8 @@ export function usageStore(db: Database) {
     write: (e: Entry) =>
       db.transaction(async (q) => {
         await q(
-          `INSERT INTO vivant_usage(event,at,reference,target,phase,model,yen,input_tokens,output_tokens,seconds,characters,rate_date,web_requests,web_yen,initial_tokens)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb) ON CONFLICT DO NOTHING`,
+          `INSERT INTO vivant_usage(event,at,reference,target,phase,model,yen,input_tokens,output_tokens,seconds,characters,rate_date,web_requests,web_yen,initial_tokens,document_model,document_pages)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb,$16,$17) ON CONFLICT DO NOTHING`,
           [
             e.event,
             e.at,
@@ -198,6 +223,8 @@ export function usageStore(db: Database) {
             e.webRequests === undefined ? 0 : e.webRequests,
             e.webYen ?? null,
             e.initialTokens === undefined ? null : JSON.stringify(e.initialTokens),
+            e.documentModel ?? null,
+            e.documentPages ?? null,
           ],
         )
       }),
