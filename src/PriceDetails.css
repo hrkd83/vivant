@@ -42,6 +42,32 @@
   padding: 12px 6px;
   border-top: 1px solid var(--line);
 }
+.price-matching {
+  margin-top: 10px;
+  padding: 9px 12px;
+  background: #14243e;
+  border-radius: 7px;
+  font-variant-numeric: tabular-nums;
+}
+.price-matching > .row {
+  justify-content: flex-start;
+  gap: 4px 14px;
+}
+.price-matching p,
+.price-pending b {
+  color: #ffcc85;
+}
+.price-matching ul {
+  max-height: min(24vh, 175px);
+  margin-top: 5px;
+}
+.price-pending li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  padding: 5px 0;
+  font-size: 12px;
+}
 .price-details dl {
   display: grid;
   grid-template-columns: 1fr 1fr 0.7fr;

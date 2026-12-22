@@ -544,6 +544,12 @@ export type ThreadActivity = { at: string; draft?: string; model: string; firstT
 export type PriceReview = {
   asOf: string
   initial: boolean
+  matching?: {
+    accepted: number
+    reused: number
+    pending: { name: string; reason: string }[]
+    failed?: boolean
+  }
   rows: {
     ref: string
     current: OfficialRate
@@ -558,6 +564,7 @@ export type OfficialRate = {
   meterId: string
   meter: string
   skuMismatch?: true
+  match?: { sku: string; product: string; reason: string }
   region: string
   unit: string
   yen: number

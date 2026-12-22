@@ -473,6 +473,154 @@ test('単価更新は伏字のある資料でも検証済みの範囲で判断�
   assert.deepEqual(next.results[1], result.results[0])
 })
 
+test('単価定例は未照合の画像モデルだけを実行モデルで突合し、品質合格後の対応を価格変更時にも再利用する', async (t) => {
+  const { db, seeded, chosen, grants } = await install(t)
+  const { currentCatalog, currentRates, pricedAt, publishCatalog, publishRates } =
+    await import('./modelRegistry.ts')
+  const catalog = currentCatalog()
+  const rates = currentRates()
+  const asOf = pricedAt()
+  t.after(() => {
+    publishCatalog(catalog)
+    publishRates(rates, asOf)
+  })
+  const model = 'gpt-image-2.6-flare'
+  publishCatalog({
+    source: 'test',
+    region: 'global',
+    asOf: new Date().toISOString(),
+    models: [
+      { id: model, provider: 'OpenAI', purpose: '画像生成', regions: ['eastus2'], globalStandard: true },
+    ],
+  })
+  publishRates([], '')
+  const target = seeded.state.assignments.find((j) => j.presetId === 'prices')!.id
+  const run = async () =>
+    apply(db, { action: 'run', target, text: '' }, crypto.randomUUID(), (await db.read())!.seq, true)
+  const job = async () => (await db.read())!.state.assignments.find((j) => j.id === target)!
+  const published = async () => (await db.presets.read()).feeds.find((f) => f.id === 'prices')?.data
+  const effective = '2023-04-07T00:00:00Z'
+  const meter = (productName: string, skuName: string, retailPrice: number) => ({
+    serviceName: 'Foundry Models',
+    productName,
+    skuName,
+    meterName: skuName + ' 1M Tokens',
+    meterId: crypto.randomUUID(),
+    armRegionName: 'eastus2',
+    currencyCode: 'JPY',
+    unitOfMeasure: '1M',
+    retailPrice,
+    effectiveStartDate: effective,
+    tierMinimumUnits: 0,
+    type: 'Consumption',
+  })
+  const known = meter('Azure OpenAI GPT6', '6-luna ShortCo Inp Std Gl', 123.456789)
+  const image = meter('Azure OpenAI Media', 'Image-2.6-flare img inp Gl', 345.678912)
+  let hold = false
+  let matches = 0
+  let checks = 0
+  const requests: string[] = []
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (url.startsWith('https://prices.azure.com/'))
+      return Response.json({ NextPageLink: null, Items: [known, image] })
+    assert.equal(url, grants[0].connection.endpoint + '/openai/v1/responses')
+    requests.push(String(init.body))
+    const body = JSON.parse(String(init.body))
+    const task = JSON.parse(body.input)
+    assert.equal(body.model, 'staff')
+    assert.equal(body.reasoning.effort, chosen.effort)
+    let answer
+    if (task.groups) {
+      matches++
+      assert.equal(task.groups.length, 1)
+      answer = { matches: [{ group: 1, model: 1, evidence: 1 }] }
+    } else if (task.品質確認) {
+      checks++
+      const rows = JSON.parse(task.品質確認.今回の入力).検証済み明細
+      assert.equal(rows.length, 2)
+      assert.ok(rows.some((row: string[]) => row[1] === model && row[2] === image.meterName))
+      answer = hold
+        ? { status: 'insufficient', reason: '照合根拠を確認できない' }
+        : { status: 'pass', reason: '検証済み明細と照合' }
+    } else {
+      answer =
+        task.turn === 1
+          ? { action: 'propose', value: JSON.parse(task.今回の入力).検証結果.単価変更の影響 }
+          : { action: 'accept', value: null }
+    }
+    return Response.json({
+      output: [
+        {
+          type: 'message',
+          role: 'assistant',
+          content: [{ type: 'output_text', text: JSON.stringify(answer) }],
+        },
+      ],
+    })
+  })
+
+  await run()
+  const first = (await job()).results[0]
+  assert.equal(matches, 1)
+  assert.equal(checks, 2)
+  assert.equal(first.priceReview?.matching?.accepted, 1)
+  assert.deepEqual(
+    first.quality?.map((q) => [q.agent.model, q.status]),
+    [
+      [executionLabel(chosen), 'pass'],
+      [executionLabel(chosen), 'pass'],
+    ],
+  )
+  const accepted = first.priceReview!.rows.find((r) => r.current.meterId === image.meterId)!.current
+  assert.equal(accepted.model, model)
+  assert.equal(accepted.match?.sku, image.skuName)
+  assert.equal(accepted.match?.product, image.productName)
+  assert.equal(accepted.yen, image.retailPrice)
+  assert.equal(accepted.effective, effective)
+  assert.deepEqual(
+    currentRates().find((r) => r.model === model),
+    accepted,
+  )
+  assert.deepEqual(await published(), currentRates())
+
+  image.retailPrice = 456.789123
+  await run()
+  const second = (await job()).results[0].priceReview!
+  assert.equal(matches, 1)
+  assert.equal(checks, 4)
+  assert.equal(second.matching?.reused, 1)
+  const changed = second.rows.find((r) => r.current.meterId === image.meterId)!
+  assert.equal(changed.change, 'increase')
+  assert.equal(changed.previous?.yen, accepted.yen)
+  assert.equal(changed.current.yen, image.retailPrice)
+  assert.deepEqual(
+    currentRates().find((r) => r.model === model),
+    changed.current,
+  )
+  const approved = await published()
+  assert.deepEqual(approved, currentRates())
+
+  hold = true
+  image.retailPrice = 567.891234
+  await assert.rejects(run(), Invalid)
+  const held = await job()
+  assert.equal(held.lastQualityHold?.quality[0].status, 'insufficient')
+  assert.equal(held.results.length, 2)
+  assert.equal(matches, 1)
+  assert.deepEqual(await published(), approved)
+  assert.deepEqual(currentRates(), approved)
+  for (const raw of [
+    known.meterId,
+    image.meterId,
+    known.retailPrice,
+    accepted.yen,
+    changed.current.yen,
+    image.retailPrice,
+    effective.slice(0, 10),
+  ])
+    assert.ok(requests.every((request) => !request.includes(String(raw))))
+})
+
 test('標準定例の担当には現行の指示を登録し、異なる指示を再起動で自動承認しない', async (t) => {
   const { db, seeded } = await install(t)
   const state = structuredClone(seeded.state)

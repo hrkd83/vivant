@@ -130,21 +130,50 @@ const kindNames = {
   other: '従量課金',
 }
 const yen = new Intl.NumberFormat('ja-JP', { maximumFractionDigits: 10 })
-function priceName(rate: OfficialRate) {
+export function priceName(rate: OfficialRate) {
   const service = serviceMeter(rate)
   if (service) return service.label
-  const context = / (ShortCo|ShCo|LongCo|LoCo) (Inp|Opt|Cd Inp|Cd Wr) /i.exec(rate.meter)
+  if (rate.unit === '1 Hour' && /^gpt-(live|transcribe)/i.test(rate.model)) return '音声・利用時間'
+  const context = / (ShortCo|ShCo|LongCo|LoCo|img|image|txt|text|audio) (Inp|Opt|Cd Inp|Cd Wr) /i.exec(
+    rate.meter,
+  )
   if (context) {
+    const category = {
+      shortco: '短文',
+      shco: '短文',
+      longco: '長文',
+      loco: '長文',
+      img: '画像',
+      image: '画像',
+      txt: 'テキスト',
+      text: 'テキスト',
+      audio: '音声',
+    }[context[1].toLowerCase()]
     const mode = {
       inp: '入力',
       opt: '出力',
       'cd inp': 'キャッシュ読み取り',
       'cd wr': 'キャッシュ書き込み',
     }[context[2].toLowerCase()]
-    return (/^s/i.test(context[1]) ? '短文・' : '長文・') + mode
+    if (category && mode) return category + '・' + mode
   }
   return kindNames[rate.kind]
 }
+
+export function RateMatch({ match }: Pick<OfficialRate, 'match'>) {
+  if (!match) return null
+  return (
+    <>
+      <small>
+        <b>AI突合</b>　Vivantの照合根拠　{match.reason}
+      </small>
+      <small>
+        製品　{match.product}　／　SKU　{match.sku}
+      </small>
+    </>
+  )
+}
+
 function priceUnit(rate: OfficialRate) {
   const service = serviceMeter(rate)
   if (service) return service.quantity
@@ -196,6 +225,7 @@ function RateList({ rates, index }: { rates: OfficialRate[]; index: CatalogIndex
                 <small>
                   {r.region}　·　{r.effective.slice(0, 10)} 適用
                 </small>
+                <RateMatch match={r.match} />
               </div>
               <div>
                 <b>

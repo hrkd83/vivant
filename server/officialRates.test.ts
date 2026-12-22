@@ -77,7 +77,7 @@ test('公開料金に認証なしで問い合わせ、ページを跨いで最�
       'eastus2',
       'global',
       'Consumption',
-      'Azure OpenAI GPT6',
+      'Azure OpenAI GPT',
       'Microsoft Decision Models',
       'Azure OpenAI Media',
       'Azure OpenAI',

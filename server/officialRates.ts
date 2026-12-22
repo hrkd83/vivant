@@ -1,5 +1,6 @@
 import { identifyFoundryRate, pricedTextModels } from './foundryRates.ts'
 import { meterKey } from './foundryCatalog.ts'
+import { candidate, matchPrices, type Candidate, type MatchOptions } from './priceMatching.ts'
 import { identifyServiceRate, serviceProducts } from './serviceRates.ts'
 import type { OfficialCatalog, OfficialRate } from './schema.ts'
 
@@ -7,15 +8,10 @@ import type { OfficialCatalog, OfficialRate } from './schema.ts'
 // Azure limits the complexity of the OData filter. Request products only and
 // check individual SKUs, meters and tiers locally. Some regional meters are non-primary.
 const endpoint = new URL('https://prices.azure.com/api/retail/prices')
-const products = [
-  'Azure OpenAI GPT6',
-  'Microsoft Decision Models',
-  'Azure OpenAI',
-  'Azure OpenAI Media',
-  ...serviceProducts,
-]
+const products = ['Microsoft Decision Models', 'Azure OpenAI', 'Azure OpenAI Media', ...serviceProducts]
 const filter =
   "(armRegionName eq 'eastus2' or armRegionName eq 'global' or armRegionName eq 'Global') and priceType eq 'Consumption' and (" +
+  "contains(productName, 'Azure OpenAI GPT') or " +
   products.map((name) => "productName eq '" + name + "'").join(' or ') +
   ')'
 const currency = "'JPY'"
@@ -24,6 +20,7 @@ function parseRate(
   row: Record<string, unknown>,
   now: number,
   textModels: Set<string>,
+  pending: Map<string, Candidate>,
 ): OfficialRate | undefined {
   const {
     armRegionName,
@@ -55,11 +52,9 @@ function parseRate(
         ? identifyFoundryRate(row, textModels)
         : undefined
       : identifyServiceRate(row)
-  if (!target) return
   // The unit '1M' can also mean characters. Only token rates get a normalized token price.
   const perMillion = meter.endsWith(' Tokens') ? yen * (unit === '1K' ? 1000 : 1) : undefined
-  return {
-    ...target,
+  const source = {
     meterId,
     meter,
     region,
@@ -68,9 +63,24 @@ function parseRate(
     effective,
     ...(perMillion !== undefined && { perMillion }),
   }
+  if (target) return { ...target, ...source }
+  const item = candidate(row, source)
+  if (item) {
+    const key = item.product + '|' + meter
+    if (prefer(source, pending.get(key)?.source)) pending.set(key, item)
+  }
 }
 
 const invalid = () => Error('Azure 公開料金の応答形式を確認できません。')
+type Quote = Pick<OfficialRate, 'region' | 'effective' | 'meterId' | 'yen'>
+function prefer(rate: Quote, saved?: Quote) {
+  if (!saved) return true
+  if (rate.region !== saved.region) return rate.region === 'eastus2'
+  const diff = Date.parse(rate.effective) - Date.parse(saved.effective)
+  if (!diff && (saved.meterId !== rate.meterId || saved.yen !== rate.yen)) throw invalid()
+  return diff > 0
+}
+
 // Rebuild each page from our fixed URL. Never follow arbitrary links or forward credentials.
 function nextOffset(link: unknown, previous: number) {
   const next = typeof link === 'string' ? URL.parse(link) : null
@@ -99,8 +109,10 @@ function nextOffset(link: unknown, previous: number) {
 export async function fetchOfficialRates(
   signal: AbortSignal,
   catalog?: Pick<OfficialCatalog, 'models'>,
+  options?: MatchOptions,
 ): Promise<OfficialRate[]> {
   const now = Date.now()
+  const pending = new Map<string, Candidate>()
   const textModels = pricedTextModels(catalog)
   const selected = new Map<string, OfficialRate>()
   let offset = 0
@@ -134,27 +146,19 @@ export async function fetchOfficialRates(
       throw invalid()
     for (const item of page.Items) {
       if (!item || typeof item !== 'object') throw invalid()
-      const rate = parseRate(item, now, textModels)
+      const rate = parseRate(item, now, textModels, pending)
       if (!rate) continue
       const key = rate.model + '|' + meterKey(rate)
-      const saved = selected.get(key)
-      if (saved) {
-        if (rate.region !== saved.region) {
-          if (saved.region === 'eastus2') continue
-        } else {
-          const diff = Date.parse(rate.effective) - Date.parse(saved.effective)
-          if (diff < 0) continue
-          if (!diff && (saved.meterId !== rate.meterId || saved.yen !== rate.yen)) throw invalid()
-        }
-      }
-      selected.set(key, rate)
+      if (prefer(rate, selected.get(key))) selected.set(key, rate)
     }
     if (page.NextPageLink === null || page.NextPageLink === '') break
     if (!page.Items.length) throw invalid()
     offset = nextOffset(page.NextPageLink, offset)
   }
-  if (!selected.size) throw Error('該当するAzureの公開料金を確認できません。')
+  signal.throwIfAborted()
   const rates = [...selected.values()]
+  if (options && catalog && pending.size) await matchPrices([...pending.values()], catalog, rates, options)
+  if (!rates.length) throw Error('該当するAzureの公開料金を確認できません。')
   if (new Set(rates.map((r) => r.meterId)).size !== rates.length) throw invalid()
   return rates.sort((a, b) => a.model.localeCompare(b.model) || a.meter.localeCompare(b.meter))
 }
