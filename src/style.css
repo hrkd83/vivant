@@ -149,10 +149,6 @@ a:has(> svg) {
   letter-spacing: -0.045em;
   gap: 8px;
 }
-.brand svg {
-  width: 34px;
-  height: 34px;
-}
 .mast nav {
   gap: clamp(8px, 1.5vw, 32px);
   align-self: stretch;
@@ -801,8 +797,9 @@ dialog h2 {
     font-size: 22px;
     gap: 6px;
   }
-  .brand svg {
+  .brand img {
     width: 29px;
+    height: 29px;
   }
 }
 @media (max-width: 852px) {

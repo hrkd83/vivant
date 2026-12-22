@@ -31,6 +31,7 @@ import { selectedThread, threadHref, threadTitle } from './threadList'
 import { dashboardInterval, watchActivity, type Activity } from './idle'
 import { appCredentials, readTimeout } from './appRequest'
 import { cancelCommand, commandName, submitCommand } from './commandRequest'
+import manju from './manju.svg'
 import './style.css'
 import './cockpit.css'
 import './liaison.css'
@@ -50,11 +51,7 @@ const nav = [
 function Brand() {
   return (
     <a className="brand" href="#home" aria-label="Vivant ホーム">
-      <svg viewBox="0 0 32 32" fill="none">
-        <path fill="#5de2ff" d="M0 4h7.7l9 16.5L13 28z" />
-        <path fill="#5389ff" d="M13 28 24.7 4H32L19 28z" />
-        <path fill="#a6aeff" d="M11 4h10l-5 10z" />
-      </svg>
+      <img src={manju} alt="" width="34" height="34" />
       Vivant
     </a>
   )
