@@ -143,7 +143,12 @@ export async function reviewWithCorrections(args: Cycle) {
         throw Error('修正担当の登録が変更されました。')
       return current
     }
-    const runtime = createAgents(signal, binding)
+    // A correction starts a fresh session on the original worker or trial
+    // deployment. Keep the role restriction above as an independent check.
+    const runtime = createAgents(
+      signal,
+      Object.assign(binding, { worker: resolveStep.worker, workers: resolveStep.workers }),
+    )
     try {
       const revised = await executeWorkflow({
         runtime,
@@ -187,6 +192,12 @@ export async function reviewWithCorrections(args: Cycle) {
       history.rounds.push(round)
       if (previous.has(fingerprint(normalize(updated)))) return done('unchanged')
       outputs = revised
+    } catch (error) {
+      // A correction has its own runtime. Preserve the failed session and
+      // its sanitized issue for the interrupted run, never the rejected draft.
+      const failed = runtime.snapshots().find((view) => view.outcome === 'failed')
+      if (failed) history.revisions.push(failed)
+      throw error
     } finally {
       await runtime.close()
     }

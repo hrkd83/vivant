@@ -89,7 +89,7 @@ git push https://github.com/hrkd83/vivant.git "refs/tags/$tag"
 
 ## ライセンス
 
-検査スクリプトと試験は [pi-po](https://github.com/hrkd83/pi-po) の MIT ライセンスのコードを Vivant 向けに調整しています。
+検査スクリプトと試験は [pi-po](https://github.com/hrkd83/pi-po) の MIT ライセンスのコードを VIVANT 向けに調整しています。
 
 ```text
 MIT License

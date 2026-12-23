@@ -31,7 +31,7 @@ const questions = [
 ]
 
 const activityScope =
-  '経営ブログと再編前の業務を除くVivantの業務台帳。件数は前日の成果物以外は執筆時点の値。'
+  '経営ブログと再編前の業務を除くVIVANTの業務台帳。件数は前日の成果物以外は執筆時点の値。'
 const period = '執筆時点。成果物は日本時間で前の暦日の集計。'
 
 function activity(state: Session, day: string) {

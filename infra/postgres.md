@@ -1,4 +1,4 @@
-# Vivant の台帳用 PostgreSQL
+# VIVANT の台帳用 PostgreSQL
 
 [postgres.bicep](modules/services/postgres.bicep) は、環境ごとに専用の Azure Database for PostgreSQL Flexible Server 17 とデータベース `vivant` を新設する設計です。既存のモデル提供用 Foundry とはリソースグループも認証も分けます。ローカルの PGlite はそのまま利用できます。
 

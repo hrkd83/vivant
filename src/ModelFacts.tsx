@@ -195,7 +195,7 @@ export function RateMatch({ match }: Pick<OfficialRate, 'match'>) {
   return (
     <>
       <small>
-        <b>AI突合</b>　Vivantの照合根拠　{match.reason}
+        <b>AI突合</b>　VIVANTの照合根拠　{match.reason}
       </small>
       <small>
         製品　{match.product}　／　SKU　{match.sku}

@@ -89,7 +89,7 @@ try {
   setup(id)
   assert.throws(() => setup(crypto.randomUUID()), /Unexpected identity/)
   db = await openLedger(config)
-  await assert.rejects(openLedger(config), /別のVivant/)
+  await assert.rejects(openLedger(config), /別のVIVANT/)
   await db.change('init', 0, initial)
   const mutate = async (cmd) =>
     db.change(crypto.randomUUID(), (await db.read()).seq, (state) => change(state, cmd))

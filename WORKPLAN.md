@@ -1,4 +1,4 @@
-# Vivant 作業計画
+# VIVANT 作業計画
 
 2026年12月23日更新　[稼働ロードマップ](ROADMAP.md) · [Azureでの試用手順](infra/README.md)
 
@@ -10,7 +10,7 @@
 
 ## 追加の作業　ゲートウェイ接続と自律運用
 
-ローカル版はEntra Agent IDの発行を前提とせず、APIMの購読キーで稼働を確認する。AzureではFoundryへの配備後も購読キーを使い、個別のIDを管理できるようになってから認証を移行する。Vivantの台帳上のIDとEntra Agent IDの対応を確認できることが移行の条件となる。
+ローカル版はEntra Agent IDの発行を前提とせず、APIMの購読キーで稼働を確認する。AzureではFoundryへの配備後も購読キーを使い、個別のIDを管理できるようになってから認証を移行する。VIVANTの台帳上のIDとEntra Agent IDの対応を確認できることが移行の条件となる。
 
 | ID | 状態 | 作業 | 完了と判断する条件 |
 | --- | --- | --- | --- |
@@ -18,9 +18,9 @@
 | 41 | 一部完了 | [定期実行と復旧](ROADMAP.md#autonomy) | Azureで停止状態からの起動、連続2回の入力と成果、停止・再開、重複防止、工程再開と照合待ちを実測する。[台帳と中断の試験](server/recurring.test.ts)を追加した。 |
 | 42 | 一部完了 | [Foundry Hosted Agent](infra/hosted.md) と Entra Agent ID の管理 | [Azure試用](ROADMAP.md#azure)では本部12人を個別に配備し、社員台帳のIDと各エージェントの固有のプリンシパルIDを照合する。起動・停止、再配備と退役時の対応を確認する。[委託チーム](ROADMAP.md#release)も配備・照合を終えた人から移行対象とする。 |
 | 43 | 未着手 | 42の後にゲートウェイのEntra認証を整備する | API用Entraアプリに必要なモデル操作のアプリケーション権限を定義し、対象IDだけに割り当てる。APIMで本人委任とアプリ単独を区別し、ID別の利用枠、監査、権限外の拒否と失効を確認する。 |
-| 44 | 未着手 | 42・43の後にVivantを購読キーからEntra認証へ移行する | 実行するHosted Agent自身のIDで対象APIのトークンを取得・更新する。既存の業務・予定を保持し、権限を再確認して段階的に切り替える。ゲートウェイの記録で本人性を照合し、失効時にキーへ自動で戻らないことを確認後、不要な購読キーを撤去する。 |
+| 44 | 未着手 | 42・43の後にVIVANTを購読キーからEntra認証へ移行する | 実行するHosted Agent自身のIDで対象APIのトークンを取得・更新する。既存の業務・予定を保持し、権限を再確認して段階的に切り替える。ゲートウェイの記録で本人性を照合し、失効時にキーへ自動で戻らないことを確認後、不要な購読キーを撤去する。 |
 | 45 | 未着手 | [Azure Languageの重要語句抽出をTool Gatewayの標準APIに追加](#gateway-key-phrases) | Tool Gateway担当が既存リソースへの影響と追加費用を調査し、APIとポータルでの試用機能を整備する。両認証方式で日本語・英語の一括抽出を実環境で確認し、通常の監査ログに本文や抽出結果が残らないことを検証する。 |
-| 46 | 未着手 | [Tool Gateway に Azure AI 7サービスの標準 API を依頼](#gateway-services) | ID 45 と併せて公開仕様と費用を確認する。ゲートウェイ側の提供後、Vivant で APIM を選択して接続確認・許可・実行・停止を検証する。 |
+| 46 | 未着手 | [Tool Gateway に Azure AI 7サービスの標準 API を依頼](#gateway-services) | ID 45 と併せて公開仕様と費用を確認する。ゲートウェイ側の提供後、VIVANT で APIM を選択して接続確認・許可・実行・停止を検証する。 |
 | 47 | 未着手 | [任意のモデル・外部情報源・Hosted Agent の標準 API と個別設定を確認](#gateway-services) | Claude・Gemini・A2A・Hosted Agent の不足分と REST・MCP の設定条件について回答を受け、提供対象と両リポジトリの分担を確定する。 |
 
 ## 未完了の作業
@@ -56,7 +56,7 @@
 | 11 | 完了 | 4件とも通常の委託業務に登録。専用スレッドと2段階の開始審議、AIシオリとAIリツの必須検査を付ける | 登録・メイン・画面 | 当初の4件に専用スレッド、二段階審議、品質確認を導入。初期承認はID 24で改定。試行時に台帳を更新せず、通常実行の合格後に保存する。 [試験](server/presetAssignments.test.ts) |
 | 12 | 完了 | プリセットは削除不可。日次の改善案は試行し、承認後に反映。週次の統廃合・異動の対象から4件すべてを除外 | 登録・審議・メイン | 初期の4件で削除禁止、日次改善後の工程変更、品質保留時の現状維持と週次対象外を確認。現行の対象は定例6件。 [試験](server/presets.test.ts) |
 | 13 | 完了 | 中断した審議を未承認のまま記録し、欠票と有効な投票を区別 | メイン | 欠票や通信障害による中断時に、有効な票を保存し未承認のまま維持する回帰試験を実装。 [試験](server/board.test.ts) |
-| 14 | 完了 | 提供価値で業務を束ね、作戦室と委託業務に担当と成果を表示。4件の個別管理を維持 | メイン・作戦室 | 「Vivantの安定運用と継続改善」に当初の4業務をまとめ、各業務の承認・成果物・配置を維持したままチームを登録・選択・解除できることを確認。 [試験](server/portfolio.test.ts) |
+| 14 | 完了 | 提供価値で業務を束ね、作戦室と委託業務に担当と成果を表示。4件の個別管理を維持 | メイン・作戦室 | 「VIVANTの安定運用と継続改善」に当初の4業務をまとめ、各業務の承認・成果物・配置を維持したままチームを登録・選択・解除できることを確認。 [試験](server/portfolio.test.ts) |
 | 15 | 完了 | 外部接続のAIモデルとツールを別ページにする | 接続・画面 | モデルとツールの独立画面、API・MCP・A2Aの表示とタグ編集を検証。 [試験](server/connectionPages.test.ts) |
 | 16 | 完了 | 固定12人を経営ボード5人・本部7人に分け、AI社員名簿を動的な業務担当だけにする | 名簿・作戦室 | 本部7人と経営ボード5人を独立表示し、動的社員名簿と配備情報の表示を検証。 [試験](server/directory.test.ts) |
 | 17 | 完了 | 5つ目の定例業務と「経営ブログ」を追加し、役員別に毎日1記事を社内掲載する | 執筆・定例・画面・メイン | [執筆・掲載・閲覧](docs/board.md#blog)を実装。試行と検査不合格では掲載せず、日本時間で1日1本。初回の保留後、再審議で承認・掲載済み（項目26） [試験](server/blogAuthor.test.ts) |
@@ -102,20 +102,20 @@
 
 | 区分 | 照合結果と次の作業 |
 | --- | --- |
-| ID 45・46　標準 API の不足 | [Vivant の直接接続](server/azureServices.ts)のうち、Azure Language の重要語句抽出と、従来「接続未対応」だった7サービスの計8件。7件は[呼び出し](server/azureServiceCall.ts)と[模擬試験](server/azureServiceCall.test.ts)を実装済み。ID 45 の依頼を下記に統合した。 |
+| ID 45・46　標準 API の不足 | [VIVANT の直接接続](server/azureServices.ts)のうち、Azure Language の重要語句抽出と、従来「接続未対応」だった7サービスの計8件。7件は[呼び出し](server/azureServiceCall.ts)と[模擬試験](server/azureServiceCall.test.ts)を実装済み。ID 45 の依頼を下記に統合した。 |
 | 既存 API の利用 | [APIM の8操作](server/modelGateway.ts)と[文書解析の結果取得](server/documentGateway.ts)は標準定義と経路が一致する。配備先での確認は ID 40、企業調査での実接続と費用確認は ID 36 で行う。 |
 | ID 47　追加の確認 | [任意のモデル形式](server/model.ts)、[外部情報源](server/gateway.ts)、[Hosted Agent](server/hostedSessions.ts)について、標準 API がないものと個別設定が必要なものを区別する。利用先と公開範囲を決めてから個別に着手する。 |
 
 標準 API の定義、モデルの公開条件、文書解析と Web 検索の仕様を確認した。利用できるモデルは、実際に公開されている配備によって変わる。
 
-Vivant では API 仕様の確定後に[接続経路](server/modelGateway.ts)・[認証](server/pluginAuth.ts)・[設定画面](src/ModelPlugin.tsx)・[接続確認](server/checkModelOperation.ts)・実行処理を更新する。直接接続の設定と利用許可を維持し、APIM 経由への切替時は送信先を改めて確認する。
+VIVANT では API 仕様の確定後に[接続経路](server/modelGateway.ts)・[認証](server/pluginAuth.ts)・[設定画面](src/ModelPlugin.tsx)・[接続確認](server/checkModelOperation.ts)・実行処理を更新する。直接接続の設定と利用許可を維持し、APIM 経由への切替時は送信先を改めて確認する。
 
 #### Tool Gateway 側に渡す依頼文
 
 ```markdown
 Tool Gateway 担当の方へ
 
-Vivant の「外部接続」で利用する Azure AI サービスを、社内のゲートウェイ経由でも利用できるようにしたいと考えています。以下の8件について、既存の標準 API と同じ方法で登録・配備・試用できるよう、Tool Gateway の整備をお願いします。今回の作業対象は Tool Gateway 側です。Vivant 側の接続設定と呼び出し処理の変更は、確定した仕様を受けてこちらで行います。
+VIVANT の「外部接続」で利用する Azure AI サービスを、社内のゲートウェイ経由でも利用できるようにしたいと考えています。以下の8件について、既存の標準 API と同じ方法で登録・配備・試用できるよう、Tool Gateway の整備をお願いします。今回の作業対象は Tool Gateway 側です。VIVANT 側の接続設定と呼び出し処理の変更は、確定した仕様を受けてこちらで行います。
 
 ## 着手前の確認
 
@@ -123,9 +123,9 @@ Vivant の「外部接続」で利用する Azure AI サービスを、社内の
 
 ## 標準 API としてお願いしたい8件
 
-以下は公開パスの案です。既存の命名規則に合わせて調整いただけます。Vivant が現在送っている形式と、結果の中で利用する項目を添えました。変更が必要な場合は対応表をお願いします。
+以下は公開パスの案です。既存の命名規則に合わせて調整いただけます。VIVANT が現在送っている形式と、結果の中で利用する項目を添えました。変更が必要な場合は対応表をお願いします。
 
-1. **Azure Language の重要語句抽出**（Vivant の作業計画 ID 45）
+1. **Azure Language の重要語句抽出**（VIVANT の作業計画 ID 45）
    `azure-language-v1` の `POST /tools/language/v1/key-phrases` をお願いします。企業サイトや IR 資料、PDF から取り出した日本語・英語の文章を、最大5文書、各3,000文字で一括分析します。`KeyPhraseExtraction`、`analysisInput.documents`、`parameters.loggingOptOut=true` を使い、文書 ID、`results.documents[].keyPhrases`、文書ごとのエラーを保持してください。既存の `pii-v1` は個人情報の検出・マスキング用です。接続構成の再利用可否を確認し、将来の固有表現抽出・言語検出・感情分析も別操作として追加できる形を希望します。
 
 2. **Translator**
@@ -159,7 +159,7 @@ Vivant の「外部接続」で利用する Azure AI サービスを、社内の
 下記は8件と分け、標準提供の可否、個別設定で対応できる範囲、残る作業をお知らせください。対象の契約や接続先が決まってから実装範囲を相談させてください。
 
 - **Claude Messages** は手動での公開例を確認しました。`POST /models/claude/v1/messages` の標準定義化と `anthropic-version`（現行 `2023-06-01`）の引き継ぎをご検討ください。
-- **Gemini Interactions** は標準の公開操作を確認できませんでした。Google への送信条件、認証と費用を確認し、`Api-Revision`（現行 `2026-05-20`）と `store=false` を維持した専用 POST の提供可否をお知らせください。Claude と Gemini を採用する際は、Vivant 側で認証ヘッダーをゲートウェイ仕様に合わせます。
+- **Gemini Interactions** は標準の公開操作を確認できませんでした。Google への送信条件、認証と費用を確認し、`Api-Revision`（現行 `2026-05-20`）と `store=false` を維持した専用 POST の提供可否をお知らせください。Claude と Gemini を採用する際は、VIVANT 側で認証ヘッダーをゲートウェイ仕様に合わせます。
 - **A2A と Hosted Agent** は標準の公開操作を確認できませんでした。A2A は v0.3.0 の `tasks/get`（`historyLength=0`）で許可済みタスクの完了結果だけを取得します。Foundry Hosted Agent は専用プロジェクトのセッション作成・状態取得・停止と `invocations_ws` を使います。それぞれ標準経路の提供可否と本人・権限の照合方法をご確認ください。
 - **外部 REST・MCP** は登録先ごとの対応を希望します。既存の固定転送と外部 MCP の仕組みで、読み取り専用の GET・固定 JSON の POST、セッション ID が不要で JSON 応答を返す MCP での `resources/read` または `tools/list` と `tools/call` を扱えるかご確認ください。任意 URL への中継は不要です。
 

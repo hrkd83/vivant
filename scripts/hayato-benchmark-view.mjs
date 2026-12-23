@@ -122,7 +122,7 @@ export function renderReport(data) {
 <html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>${title} | Vivant</title>
+<title>${title} | VIVANT</title>
 <style>
 *{box-sizing:border-box}
 :root{--fg:#f3f7ff;--muted:#aabaD1;--cyan:#69e5ec;--line:#253951;--panel:#101d31;--amber:#ffcc8e;--ink:#0a1424;color-scheme:dark}

@@ -1,4 +1,4 @@
-name: Vivant CI
+name: VIVANT CI
 
 on:
   workflow_dispatch:

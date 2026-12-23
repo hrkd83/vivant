@@ -12,6 +12,7 @@ export type ScheduledWork = {
   phase: 'ready' | 'sending'
   stage?: string
   input?: {
+    knowledge?: { source: string; text: string }[]
     references: { source: string; text: string }[]
     webSources: NonNullable<Result['webSources']>
     digest: string

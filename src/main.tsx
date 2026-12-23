@@ -16,12 +16,14 @@ import {
   X,
 } from 'lucide-react'
 import { type Command, type Dashboard } from '../server/schema'
+import { previousProductName, productName } from '../server/productName.ts'
 import { headquartersName } from '../server/headquarters'
 import { Approvals } from './ApprovalCenter'
 import { pendingApprovalCount } from './approvals'
 import { Connections, Job, Tools, type Props } from './Studio'
 import { Cockpit } from './Cockpit'
 import { Narrative } from './Narrative'
+import { KnowledgePanel } from './KnowledgeHealth'
 import { Jobs } from './Jobs'
 import { SetupWizard } from './SetupWizard'
 import { BoardBlog } from './BoardBlog'
@@ -32,6 +34,7 @@ import { dashboardInterval, watchActivity, type Activity } from './idle'
 import { appCredentials, readTimeout } from './appRequest'
 import { cancelCommand, commandName, submitCommand } from './commandRequest'
 import manju from './manju.svg'
+import wordmark from './vivant.svg'
 import './style.css'
 import './cockpit.css'
 import './liaison.css'
@@ -50,9 +53,9 @@ const nav = [
 
 function Brand() {
   return (
-    <a className="brand" href="#home" aria-label="Vivant ホーム">
-      <img src={manju} alt="" width="34" height="34" />
-      Vivant
+    <a className="brand" href="#home" aria-label="VIVANT ホーム">
+      <img className="brand-manju" src={manju} alt="" width="32" height="32" />
+      <img className="brand-wordmark" src={wordmark} alt="VIVANT" width="72" height="18" />
     </a>
   )
 }
@@ -67,7 +70,7 @@ function Log({ data }: { data: Dashboard }) {
             <div>
               <b>{e.label}</b>
               <small>
-                {new Date(e.at).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })}　·　{e.actor}
+                {new Date(e.at).toLocaleString('ja-JP', { timeZone: 'Asia/Tokyo' })}　·　{e.actor === previousProductName ? productName : e.actor}
               </small>
               {job && (
                 <a className="line" href={'#job/' + job.id}>
@@ -219,7 +222,7 @@ function App() {
     }
   }, [delay, processing])
   useEffect(() => {
-    document.title = pageTitle + ' | Vivant'
+    document.title = pageTitle + ' | VIVANT'
   }, [pageTitle])
   if (!data)
     return (
@@ -417,7 +420,13 @@ function App() {
                   <ChevronRight />
                 </a>
               )}
+              {!pendingSetup && (
+                <a className="company-step" href="#knowledge" aria-haspopup="dialog">
+                  知識基盤 <ChevronRight />
+                </a>
+              )}
             </div>
+            {page === 'knowledge' && <KnowledgePanel data={data} />}
             <Narrative
               data={data}
               send={send}

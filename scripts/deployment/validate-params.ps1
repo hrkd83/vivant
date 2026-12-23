@@ -60,7 +60,7 @@ Assert-VivantNetwork $settings.network
 $config = Join-Path $repo 'infra/config'
 $selected = Join-Path $config ([IO.Path]::GetFileName($settings.configFile))
 Assert-VivantSchema $selected (Join-Path $config 'options.schema.json') 'environment options'
-foreach ($service in 'container-apps', 'container-registry', 'postgresql') {
+foreach ($service in 'container-apps', 'container-registry', 'postgresql', 'search') {
     Assert-VivantSchema (Join-Path $config "capacity/$service.json") (Join-Path $config 'capacity/capacity.schema.json') $service
 }
 if ($Profile) {

@@ -30,8 +30,11 @@
     "smoke": "node scripts/browser-check.mjs"
   },
   "dependencies": {
+    "@azure/msal-browser": "^4.30.0",
     "@electric-sql/pglite": "^0.3.14",
+    "@microsoft/agents-copilotstudio-client": "1.10.2",
     "fast-xml-parser": "^5.12.1",
+    "jose": "^6.3.1",
     "lucide-react": "^0.577.0",
     "parse5": "^8.1.1",
     "pg": "^8.16.3",

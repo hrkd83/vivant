@@ -16,7 +16,16 @@ export type { PluginRoute, PluginOperation } from './pluginRoute.ts'
 type Credential = { url: string; model: string; headers: Record<string, string>; gateway?: true }
 
 export function pluginRoute(route: PluginRoute, operation: PluginOperation | undefined, id?: string) {
-  return validateRoute(route, operation, operation ? gatewayFor(operation, id) : gatewayOrigin(), id)
+  const checked = validateRoute(route, operation, operation ? gatewayFor(operation, id) : gatewayOrigin(), id)
+  // Interactive searches cannot skip the internal job/record authorization
+  // and the comparison with the current ledger version.
+  if (
+    operation === 'foundryIQ' &&
+    process.env.VIVANT_RUNTIME === 'azure' &&
+    checked.endpoint === process.env.VIVANT_KNOWLEDGE_ENDPOINT
+  )
+    throw Error('VIVANT 専用の検索先は外部接続に登録できません。全社文書用の接続先を指定してください。')
+  return checked
 }
 
 const guid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i

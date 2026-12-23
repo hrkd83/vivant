@@ -20,6 +20,7 @@ import { ReadIssue } from './webTransport.ts'
 import { ModelError } from './model.ts'
 import { guardPresetCommand } from './presetAssignments.ts'
 import { comparableResult } from './reviewPolicy.ts'
+import { evidenceFollowUp } from './improvementFollowUp.ts'
 import { preparePreset, type Publication } from './presetWork.ts'
 import { publishFeed } from './presets.ts'
 import { isDeepStrictEqual } from 'node:util'
@@ -33,7 +34,8 @@ import {
   linkAssignment,
   nameAssignment,
 } from './threads.ts'
-import { createAgents, interrupted } from './agentRuntime.ts'
+import { createAgents, interrupted, resolveHostedEmployee } from './agentRuntime.ts'
+import { trialStaff, TrialStaffError } from './trialStaff.ts'
 import { jobNamingTurn, namingTurn, studioTurn } from './agentModel.ts'
 import { FlowHold } from './flow.ts'
 import { context, executeWorkflow, presetExecutionChoice } from './workflow.ts'
@@ -57,6 +59,7 @@ import { ordinaryReply } from './advisorRoute.ts'
 import { planLabel } from './advisors.ts'
 import { askLiaison } from './consultation.ts'
 import { textKnowledge } from './knowledge.ts'
+import { workflowKnowledge, verifyWorkflowKnowledge } from './knowledgeRetrieval.ts'
 import {
   complete,
   completeExecution,
@@ -78,7 +81,7 @@ import {
   type Step,
 } from './schema.ts'
 import { Conflict, type LogEvent, type openLedger } from './ledger.ts'
-import { runAssignmentTrial } from './assignmentTrial.ts'
+import { runAssignmentTrial, TrialExecutionFailure } from './assignmentTrial.ts'
 import { deliberate } from './board.ts'
 import {
   archiveBoard,
@@ -150,7 +153,7 @@ function record(state: Session, action: string, target: string, label: string, a
   return { state, event: { action, target, label, actor } }
 }
 export function initial(): Mutation {
-  return record({ assignments: [], chat: [] }, 'init', 'platform', '業務台帳を作成', 'Vivant')
+  return record({ assignments: [], chat: [] }, 'init', 'platform', '業務台帳を作成', 'VIVANT')
 }
 function locate(state: Session, id: string) {
   const job = state.assignments.find((j) => j.id === id)
@@ -875,7 +878,7 @@ async function review(
         : job.approved
           ? '運用状況の点検を開始'
           : '経営ボードに試行前の設計案を提出',
-      'Vivant',
+      'VIVANT',
     )
   })
   if (!reserved) return current
@@ -972,6 +975,7 @@ async function review(
               }
               // Resolve read-only inputs once, outside the sandbox. All revisions
               // use the same snapshot, never a new query or a write credential.
+              trialStaff(db.headquarters, [candidate])
               const version = JSON.stringify(candidate.sources.map(sourceKey))
               if (!snapshot) {
                 // A resumed trial consumes its ticket before IO. Record that the
@@ -1066,6 +1070,7 @@ async function review(
       )
       delete updated.candidate
       delete updated.lastReview
+      delete updated.improvementFollowUp
       let label: string
       if (promote) {
         if (ballot.stage === 'post') invalidatePortfolio(state, target)
@@ -1087,7 +1092,14 @@ async function review(
         // predecessor. Keep all active credentials, history and inputs intact.
         invalidatePortfolio(state, target, false)
         if (periodic) updated.nextReviewAt = new Date(Date.now() + reviewInterval).toISOString()
-        if (result.pending) {
+        const followUp =
+          periodic &&
+          !result.pending &&
+          evidenceFollowUp(updated, state.narrative?.version, result.decisions)
+        if (followUp) {
+          updated.improvementFollowUp = followUp
+          label = '全員が現行版の継続を承認。改善案は適用せず、次の品質確認済み実績で再点検'
+        } else if (result.pending) {
           updated.candidate = result.pending
           label = '試行前審議で全員賛成。隔離試行の入力待ち'
         } else {
@@ -1101,7 +1113,7 @@ async function review(
       return {
         ...record(
           state,
-          promote ? cmd.action : result.pending ? 'trialReady' : 'boardHeld',
+          promote || updated.improvementFollowUp ? cmd.action : result.pending ? 'trialReady' : 'boardHeld',
           target,
           label,
           'AI経営ボード',
@@ -1116,7 +1128,10 @@ async function review(
       const updated = locate(state, target)
       const issue = signal.aborted
         ? '審議・試行を中止しました。'
-        : error instanceof BoardAgentFailure || error instanceof ReadIssue
+        : error instanceof BoardAgentFailure ||
+            error instanceof ReadIssue ||
+            error instanceof TrialStaffError ||
+            error instanceof TrialExecutionFailure
           ? error.message + '　審議を中断し、自動再送していません。'
           : '審議・試行が完了しませんでした。接続・配置と応答形式を確認してください。'
       rememberInterruption(updated, state.active, issue)
@@ -1129,7 +1144,12 @@ async function review(
       return record(state, 'failed', target, issue, 'AI経営ボード')
     })
     if (error instanceof Invalid || error instanceof Conflict) throw error
-    if (!signal.aborted && (error instanceof BoardAgentFailure || error instanceof ReadIssue))
+    if (
+      !signal.aborted &&
+      (error instanceof BoardAgentFailure ||
+        error instanceof ReadIssue ||
+        error instanceof TrialExecutionFailure)
+    )
       throw new Invalid(error.message + '　自動再送していません。')
     throw new Invalid('審議・試行を完了できませんでした。配置を変更せず、自動再送していません。')
   }
@@ -1165,6 +1185,7 @@ export async function apply(...args: Parameters<typeof applyCommand>) {
   }
   return costScope(scope, () => applyCommand(...args))
 }
+class StaffUnavailable extends Invalid {}
 class BudgetStop extends Error {}
 async function applyCommand(
   db: DB,
@@ -1297,7 +1318,7 @@ async function applyCommand(
         work.phase = phase
         work.stage = label
         draft.schedule!.completedSteps = work.steps.length
-        return record(state, 'checkpoint', target, label, 'Vivant')
+        return record(state, 'checkpoint', target, label, 'VIVANT')
       })
     }
     let publication: Publication | undefined
@@ -1336,7 +1357,7 @@ async function applyCommand(
         }
         const teamChange = action === 'nameTeam' && job?.approved ? locate(state, target) : undefined
         return {
-          ...record(state, action, eventTarget, label, 'Vivant'),
+          ...record(state, action, eventTarget, label, 'VIVANT'),
           memory,
           teamChange,
           ...(action === 'run' && publication && { publication }),
@@ -1344,7 +1365,10 @@ async function applyCommand(
       })
     }
     const headquarters = db.headquarters
-    const employee = (role: string) => db.directory.binding(target, role, job)
+    const employee = Object.assign((role: string) => db.directory.binding(target, role, job), {
+      worker: { scope: target, kind: 'worker' as const },
+      workers: db.workers,
+    })
     const runtime = createAgents(signal, cmd.action === 'run' ? employee : headquarters)
     let assurance: Awaited<ReturnType<typeof reviewWithCorrections>> | undefined
     let pendingHistory: import('./schema.ts').QualityHistory | undefined
@@ -1373,7 +1397,7 @@ async function applyCommand(
             turn === 1
               ? phase + prefix + actor + (returning ? 'が作業を再開' : 'を生成')
               : actor + (view.state === 'checking' ? 'が成果を検証' : 'が追加検討')
-          return record(state, turn === 1 ? 'agent' : 'agent-turn', target, label, 'Vivant')
+          return record(state, turn === 1 ? 'agent' : 'agent-turn', target, label, 'VIVANT')
         })
       }
     }
@@ -1438,6 +1462,7 @@ async function applyCommand(
           model: model.id,
           target: cmd.target,
           query: cmd.text,
+          signal,
         })
         const payload = { 組織情報: knowledge, 会話: history, 記憶: recall, 相談: cmd.text }
         const result = await askLiaison({
@@ -1459,7 +1484,7 @@ async function applyCommand(
               const state = structuredClone(prev!)
               const slot = state.concurrentChat?.id === id ? state.concurrentChat : state.active!
               slot.advising = label
-              return record(state, 'advice', target, 'ハヤトが検討を開始（' + label + '）', 'Vivant')
+              return record(state, 'advice', target, 'ハヤトが検討を開始（' + label + '）', 'VIVANT')
             })
           },
           direct: (operation) =>
@@ -1514,12 +1539,15 @@ async function applyCommand(
           'このモデルとの相談履歴を確認してください。',
         )
         const payload = { 業務: job && context(job), 会話: history, 記憶: recall }
-        const result = await complete(
-          model.id,
-          interview + guidance + (shared ? memoryRules : ''),
-          JSON.stringify(payload),
-          { signal },
-        )
+        const question = JSON.stringify(payload)
+        const extract = (input: string, operation: AbortSignal) =>
+          complete(model.id, interview + guidance + (shared ? memoryRules : ''), input, {
+            signal: operation,
+          })
+        const result =
+          process.env.VIVANT_RUNTIME === 'azure'
+            ? (await db.hayato.run(shared, { mode: 'handoff', question, extract }, signal)).value
+            : await extract(question, signal)
         const summary = JSON.parse(result.replace(/^```(?:json)?\s*|\s*```$/g, ''))
         check(
           summary && Array.isArray(summary.sources) && summary.sources.length <= limits.workflow.sources,
@@ -1640,6 +1668,18 @@ async function applyCommand(
         '経営ボードの構成が変更されました。再審議してください。',
       )
       const sequence = await db.directory.steps(job!)
+      if (process.env.VIVANT_RUNTIME === 'azure') {
+        for (const role of new Set(sequence.map((step) => step.role))) {
+          const binding = await employee(role)
+          try {
+            resolveHostedEmployee(employee, role, binding)
+          } catch {
+            throw new StaffUnavailable(
+              '委託担当「' + role + '」の Foundry 配備と Entra Agent ID を確認してください。',
+            )
+          }
+        }
+      }
       // Pin the operator's choice without adding a synthetic plan to the signed job.
       const presetChoice = presetExecutionChoice(job)
       // Only approved runs can consult the execution model. Setup and
@@ -1681,16 +1721,32 @@ async function applyCommand(
         references.push({ source: source.name, text })
         if (source.route === 'WEB') webSources.push(...webAttribution(source.name, text))
       }
+      // An isolated trial must never reuse another assignment's retrieved evidence.
+      const knowledge = occurrence?.input
+        ? (occurrence.input.knowledge ?? [])
+        : await workflowKnowledge(db, job!, signal)
+      if (occurrence?.input) {
+        const checkPublications = !!process.env.VIVANT_ENTERPRISE_KNOWLEDGE_RETRIEVAL
+        if (checkPublications) await checkpoint('sending', 'Foundry IQ の出典を再確認中')
+        await verifyWorkflowKnowledge(db, job!, knowledge, signal)
+        if (checkPublications) await checkpoint('ready', 'Foundry IQ の出典を照合')
+      }
+      const evidence = [...references, ...knowledge]
       const inputDigest =
         occurrence &&
         hashFields(
           material,
           cmd.audio,
-          references.map((r) => [r.source, r.text]),
+          evidence.map((r) => [r.source, r.text]),
         )
       if (occurrence && !occurrence.input)
         await checkpoint('ready', '今回の入力を確定', (work) => {
-          work.input = { references, webSources, digest: inputDigest! }
+          work.input = {
+            references,
+            ...(knowledge.length && { knowledge }),
+            webSources,
+            digest: inputDigest!,
+          }
         })
       if (occurrence?.input) check(inputDigest === occurrence.input.digest, '入力の版が変わりました。')
       const earlier = interrupted(occurrence?.participants ?? [])
@@ -1711,7 +1767,7 @@ async function applyCommand(
         presetChoice,
         text: material,
         audio: cmd.audio,
-        references,
+        references: evidence,
         track,
       })
       checking = true
@@ -1727,7 +1783,7 @@ async function applyCommand(
         model,
         presetChoice,
         text: material,
-        references,
+        references: evidence,
         officialSource:
           packet?.priceReview ??
           (packet?.publication?.feed.id === 'catalog' ? packet.publication.feed.data : undefined),
@@ -1814,6 +1870,7 @@ async function applyCommand(
             ...(blogAuthor && { blogAuthor }),
             ...(packet?.advisory && { advisory: packet.advisory }),
             ...(webSources.length && { webSources }),
+            ...(knowledge.length && { knowledgeSources: knowledge.map((item) => item.source) }),
             model: model.id,
             at,
             steps: outputs,
@@ -1839,7 +1896,7 @@ async function applyCommand(
           const state = structuredClone(prev!)
           const label = recoverOccurrence(state)
           delete state.active
-          return record(state, 'interrupted', target, label ?? '定期実行を中断', 'Vivant')
+          return record(state, 'interrupted', target, label ?? '定期実行を中断', 'VIVANT')
         })
         throw new Invalid('停止のため定期実行を中断しました。')
       }
@@ -1854,9 +1911,15 @@ async function applyCommand(
           ]
         : runtime.snapshots()
       const held = assurance && assurance.remedy !== 'none' && !signal.aborted ? assurance : undefined
-      // Preparation runs in a separate runtime. Only surface its sanitized issue.
+      // Preserve only a sanitized runtime issue. Never store raw model errors or drafts.
+      const cause = agents.find((a) => a.outcome === 'failed' && a.issue)
+      const executionIssue = cause
+        ? cause.role + 'の処理を中止しました。' + cause.issue + '自動再送はしていません。'
+        : undefined
       const preparationIssue =
-        error instanceof BoardAgentFailure || error instanceof ReadIssue
+        error instanceof BoardAgentFailure ||
+        error instanceof ReadIssue ||
+        error instanceof StaffUnavailable
           ? error.message + '　自動再送していません。'
           : undefined
       await finish(
@@ -1871,9 +1934,9 @@ async function applyCommand(
                   .filter((c) => c.status !== 'pass')
                   .map((c) => c.role)
                   .join('・')
-              : checking
-                ? '品質確認を完了できず納品を停止'
-                : (preparationIssue ?? '処理を中止し、実行枠を解放'),
+              : (preparationIssue ??
+                executionIssue ??
+                (checking ? '品質確認を完了できず納品を停止' : '処理を中止し、実行枠を解放')),
         (s) => {
           if (agents.length) s.lastAgents = { target, agents }
           if (cmd.action === 'run' && (!signal.aborted || (budgetStopped && pendingHistory))) {
@@ -1901,13 +1964,11 @@ async function applyCommand(
       if (error instanceof Invalid || error instanceof Conflict) throw error
       if (preparationIssue) throw new Invalid(preparationIssue)
       if (error instanceof FlowHold) throw new Invalid(error.message)
+      if (executionIssue) throw new Invalid(executionIssue)
       if (checking)
         throw new Invalid(
           '共通の品質確認を完了できなかったため、成果物を保存していません。担当の登録、モデルの応答と接続を確認してください。',
         )
-      const cause = agents.find((a) => a.outcome === 'failed' && a.issue)
-      if (cause)
-        throw new Invalid(cause.role + 'の処理を中止しました。' + cause.issue + '自動再送はしていません。')
       throw new Invalid('外部処理に失敗しました。接続先の設定、応答形式、入力量を確認してください。')
     } finally {
       await runtime.close()
@@ -1958,7 +2019,7 @@ export function recover(prev: Session): Mutation {
       'interrupted',
       target,
       recovery ?? '再起動前の実行を中断。再送せず実行枠を解放',
-      'Vivant',
+      'VIVANT',
     ),
   }
 }

@@ -130,7 +130,7 @@ export function AgentRoster({ kind, agents, steps, currentStep, designers, emplo
               {a.agent && (
                 <>
                   <span>実行時の定義</span>
-                  <span>Vivant 第{a.agent.revision}版</span>
+                  <span>VIVANT 第{a.agent.revision}版</span>
                   <span>Hosted Agent 識別名</span>
                   <code>{a.agent.name}</code>
                 </>

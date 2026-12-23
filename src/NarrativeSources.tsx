@@ -301,7 +301,7 @@ export function NarrativeSources({ data, onExtract }: Props) {
           </small>
           {documentRead && (
             <small>
-              選択したPDFはまずVivant内で読み取ります。補完が必要な場合だけ、原本を送信する前に確認します。
+              選択したPDFはまずVIVANT内で読み取ります。補完が必要な場合だけ、原本を送信する前に確認します。
             </small>
           )}
         </div>
@@ -423,7 +423,7 @@ export function NarrativeSources({ data, onExtract }: Props) {
                         {analysis.model === 'layout' ? 'Layout' : 'Read'}（対象ページ {analysis.pages}）
                         {analysis.status === 'used'
                           ? 'で解析しました。'
-                          : 'で補完できなかったため、Vivant内で読み取った本文を残しました。'}
+                          : 'で補完できなかったため、VIVANT内で読み取った本文を残しました。'}
                       </small>
                     )}
                   </section>
@@ -478,7 +478,7 @@ export function NarrativeSources({ data, onExtract }: Props) {
                 {data.state.setup && research
                   ? `経営ボードと同じ${research.name}（推論強度 ${research.effort}）`
                   : selected.name}
-                に送信して整理します。資料名とURLはVivantで出典に使います。モデルの利用料が発生します。
+                に送信して整理します。資料名とURLはVIVANTで出典に使います。モデルの利用料が発生します。
               </p>
             ) : data.state.setup ? (
               <p>

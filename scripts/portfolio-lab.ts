@@ -136,7 +136,7 @@ function offline(mode: LabMode): typeof fetch {
     if (role === '業務デザイナー')
       return reply({ instructions: agenda.現行.工程.map((s: Step) => s.instruction) })
     if (role === '組織デザイナー')
-      return reply({ staff: { step_1: 'member_1', step_2: 'member_2', step_3: 'member_3' }, additions: [] })
+      return reply({ staff: { step_1: 1, step_2: 2, step_3: 3 }, additions: [] })
     assert.ok(isBoardRole(role))
     const merge = agenda.設計.目的 === integrated
     if (merge && mode === 'hold' && role === 'CRO')
@@ -365,7 +365,7 @@ async function exercise(mode: LabMode) {
     assert.ok(Object.values(checks).every(Boolean))
     return {
       title: '出荷遅延の検出から案内文の照合まで',
-      note: '架空の受注3件を使用。工程の選定はこの例専用の規則、モデル応答と票は模擬。Vivantの台帳、エージェントの起動と回収、投票集計、配置と業務実行を一時DBで検証。送信は行いません。',
+      note: '架空の受注3件を使用。工程の選定はこの例専用の規則、モデル応答と票は模擬。VIVANTの台帳、エージェントの起動と回収、投票集計、配置と業務実行を一時DBで検証。送信は行いません。',
       input,
       before,
       after,

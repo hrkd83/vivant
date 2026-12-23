@@ -10,7 +10,7 @@ DECLARE
   expected_oid uuid := current_setting('vivant.setup_oid')::uuid;
 BEGIN
   IF current_database() <> 'postgres' OR NOT EXISTS (SELECT FROM pg_database WHERE datname = 'vivant') THEN
-    RAISE EXCEPTION 'Connect to postgres on the dedicated Vivant server first';
+    RAISE EXCEPTION 'Connect to postgres on the dedicated VIVANT server first';
   END IF;
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'vivant_app') THEN
     PERFORM pg_catalog.pgaadauth_create_principal_with_oid(

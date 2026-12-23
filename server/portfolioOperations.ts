@@ -1,4 +1,5 @@
 import { meetingReport } from './meetingReport.ts'
+import { TrialStaffError } from './trialStaff.ts'
 import { limits } from './limits.ts'
 import type { openLedger } from './ledger.ts'
 import type {
@@ -459,7 +460,11 @@ export async function reviewPortfolioMeeting(
       return { state, event: event('portfolioReviewed', p.target, minute.summary), minute }
     })
   } catch (error) {
-    const issue = signal.aborted ? '横断点検を中止しました。' : phase + 'を完了できませんでした。'
+    const issue = signal.aborted
+      ? '横断点検を中止しました。'
+      : error instanceof TrialStaffError
+        ? error.message
+        : phase + 'を完了できませんでした。'
     await db.change('finish:' + id, owns, (prev) => {
       const state = structuredClone(prev!)
       if (state.active?.agents)

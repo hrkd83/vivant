@@ -423,7 +423,7 @@ function Editor({ data, send, busy, onClose }: NarrativeProps) {
         <aside className="narrative-purpose">
           <h3>
             <LockKeyhole aria-hidden="true" />
-            Vivantの目的
+            VIVANTの目的
           </h3>
           <p>{vivantPurpose}</p>
         </aside>

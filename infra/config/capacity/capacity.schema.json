@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Vivant のサービス別容量",
+  "title": "VIVANT のサービス別容量",
   "type": "object",
   "additionalProperties": false,
   "required": ["common", "profiles"],
@@ -46,7 +46,9 @@
         "postgresTier": { "enum": ["Burstable", "GeneralPurpose", "MemoryOptimized"] },
         "postgresStorageSizeGB": { "type": "integer", "minimum": 32 },
         "postgresBackupRetentionDays": { "type": "integer", "minimum": 7, "maximum": 35 },
-        "registrySku": { "enum": ["Basic", "Standard", "Premium"] }
+        "registrySku": { "enum": ["Basic", "Standard", "Premium"] },
+        "searchSku": { "enum": ["basic", "standard"] },
+        "searchReplicas": { "type": "integer", "minimum": 1, "maximum": 3 }
       }
     }
   }

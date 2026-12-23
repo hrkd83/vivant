@@ -1,7 +1,14 @@
 import { boardRoute, organizationAccess } from './ai-config.ts'
 import { runBoardAgent, consultBoard, duties } from './boardAgent.ts'
 import { seats, qualityPassed, validDecisionReason } from './boardPolicy.ts'
-import { advisoryDecision, advisoryReferences, parseSections, type Opinion } from './advisoryReport.ts'
+import {
+  advisoryDecision,
+  advisoryReferences,
+  checkAdvisoryEvidence,
+  parseSections,
+  roleDuties,
+  type Opinion,
+} from './advisoryReport.ts'
 import { checkCopy } from './publicationReview.ts'
 import { hostedPosts, isBoardRole } from './headquarters.ts'
 import { sameBinding, type AgentView, type ResolveEmployee } from './agentTypes.ts'
@@ -50,7 +57,7 @@ export function advisoryEvidence(state: Session, costs: CostGroup[], endpoints =
       資料: j.sources.map((s, index) => ({
         資料番号: index + 1,
         名称: label(s.name),
-        方式: j.presetId && s.route === 'manual' ? 'Vivantが自動で用意' : s.route,
+        方式: j.presetId && s.route === 'manual' ? 'VIVANTが自動で用意' : s.route,
         定例専用: officialTools.find((e) => e.id === j.presetId)?.name,
         ツール番号: s.route !== 'manual' ? refs.get(s.endpoint) : undefined,
       })),
@@ -70,7 +77,7 @@ const fields = (properties: Record<string, object>) => ({
 function note(value: unknown) {
   if (!validDecisionReason(value) || /[\p{Bidi_Control}]|https?:\/\//iu.test(value))
     throw Error('提案の説明を確認してください。')
-  return checkCopy(value.trim())
+  return checkAdvisoryEvidence(checkCopy(value.trim()))
 }
 
 // This meeting only advises. Its opinions have no authority to grant access
@@ -128,6 +135,7 @@ export async function conveneAdvisory({
           人に残す権限: label(state.narrative!.boundaries),
           ...(isBoardRole(role) && { 行動指針: label(state.narrative!.principles[role]) }),
           台帳: snapshot,
+          役割の定義: roleDuties,
           ...context,
         },
       },
@@ -152,7 +160,7 @@ export async function conveneAdvisory({
         return parse(value as Record<string, unknown>)
       },
       repair: () =>
-        'JSONの指定項目をすべて返す。未確認でも理由を書く。URLや伏字、途切れた名称を使わず、台帳の番号と具体的な行動で説明する。対象なしは0。',
+        'JSONの指定項目をすべて返す。URLや伏字、途切れた名称を使わず、対象は台帳の番号、分担はR1〜R4と具体的な行動で示す。対象なしは0。原資料を直接調べたとせず、今回の資料で確認できない点と確認方法を書く。',
     })
     current.set(role, result.agent)
     return result
@@ -166,7 +174,7 @@ export async function conveneAdvisory({
   )
   const design = await ask(
     '接続設計担当',
-    '新しい接続が有効なら最有力の一案をcandidate=true、targetは対象業務の番号で提案。planに現行と候補の方式・必要データ、情報所有者に確認する事項、エンジニアが用意する仕様と認証・最小権限、テスト用データ、精度・時間・コストの比較条件と撤回手順を示す。追加不要・根拠不足・対象なしはcandidate=false、target=0、見送り理由と調査担当、確認手順を示す。',
+    '新しい接続が有効なら最有力の一案をcandidate=true、targetは対象業務の番号で提案。planにはR1で現行手順・必要な項目と試験用データ、R2で候補の方式・仕様と認証・最小権限、精度・時間・費用の比較方法、R3で人が判断する条件、R4で別途許可がある場合の設定と撤回方法を示す。追加不要・根拠不足・対象なしはcandidate=false、target=0。見送り理由、R1・R2の調査手順、R3の再評価条件を示し、R4の操作は行わない。',
     { 分析: analysis.value },
     {
       candidate: flag,

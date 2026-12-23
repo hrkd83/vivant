@@ -26,7 +26,7 @@ export function formatMinutes(
   function paragraph(text: string) {
     lines.push(text, '')
   }
-  paragraph('# Vivant　' + (meeting.kind === 'regular' ? '定例会議' : '開始審議') + 'の議事録')
+  paragraph('# VIVANT　' + (meeting.kind === 'regular' ? '定例会議' : '開始審議') + 'の議事録')
   paragraph('**' + meeting.summary + '**')
   paragraph('議題　' + job.brief)
   paragraph('架空の依頼を用いた実モデル試験　｜　' + request.model + '　｜　' + date(meeting.at) + ' JST')

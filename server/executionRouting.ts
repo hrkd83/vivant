@@ -124,14 +124,14 @@ export function sameExecutionChoices(a?: ExecutionPlan, b?: ExecutionPlan) {
 // Read the actual assignment, even when the saved deployment has expired.
 // Older installations used the organization's text connection directly.
 // Use its model ID only, never an endpoint, account or credential.
-export function assignmentMigrationNotices(job: Assignment, setup?: Setup) {
-  if (job.executionPlan || job.model !== aiTextId) return migrationNotices(job.executionPlan)
+export function assignmentDefaultModel(job: Assignment, setup?: Setup) {
+  if (job.executionPlan || job.model !== aiTextId) return
   if (job.presetId && setup)
-    return migrationNotices(
-      undefined,
-      setup.completedAt ? (roleModel('execution') ?? setup.execution) : undefined,
-    )
-  return migrationNotices(undefined, organizationTextModelId())
+    return setup.completedAt ? (roleModel('execution') ?? setup.execution) : undefined
+  return organizationTextModelId()
+}
+export function assignmentMigrationNotices(job: Assignment, setup?: Setup) {
+  return migrationNotices(job.executionPlan, assignmentDefaultModel(job, setup))
 }
 
 // Inputs are explicitly constructed. Never forward a ledger, chat, employee,

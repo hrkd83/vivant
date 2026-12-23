@@ -76,7 +76,7 @@ class LedgerHistory(InMemoryHistoryProvider):
 
 
 class LiaisonClient(FunctionInvocationLayer, BaseChatClient):
-    """Connect the SDK to Vivant's existing scoped model and tool gateway."""
+    """Connect the SDK to VIVANT's existing scoped model and tool gateway."""
 
     def __init__(self):
         super().__init__(function_invocation_configuration={

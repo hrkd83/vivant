@@ -88,7 +88,7 @@ async function fixture(t: TestContext, initial: Session) {
   let clock = now
   await db.change('init', 0, () => ({
     state: initial,
-    event: { action: 'init', target: 'platform', actor: 'Vivant', label: '初期化' },
+    event: { action: 'init', target: 'platform', actor: 'VIVANT', label: '初期化' },
   }))
   const execute: typeof apply = async (store, cmd, id, seq, consent) => {
     assert.ok('target' in cmd && cmd.target)
@@ -108,13 +108,13 @@ async function fixture(t: TestContext, initial: Session) {
         // A scheduler test must not manufacture a published article. Stop at
         // the durable attempt marker; the publisher verifies real bylines.
         if (job.presetId === 'blog' || job.presetId === 'advisory')
-          return { state, event: { action: 'interrupted', target, actor: 'Vivant', label: '執筆を中断' } }
+          return { state, event: { action: 'interrupted', target, actor: 'VIVANT', label: '執筆を中断' } }
         const result = report(job, clock)
         if (hold.has(target)) result.quality![0].status = 'revise'
         job.results.unshift({ ...result, reference: id })
       } else if (cmd.action === 'reviewBoard') job.nextReviewAt = at(clock + reviewInterval)
       else if (cmd.action === 'reviewPortfolio') state.nextPortfolioAt = at(clock + portfolioInterval)
-      return { state, event: { action: cmd.action, target, actor: 'Vivant', label: '確認' } }
+      return { state, event: { action: cmd.action, target, actor: 'VIVANT', label: '確認' } }
     })
   }
   let scheduler = boardScheduler(db, ops, execute)

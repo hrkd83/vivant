@@ -121,6 +121,28 @@ export function reviewPrices(rates: OfficialRate[], prior: OfficialRate[], asOf:
   const count = (kind: Row['change']) => rows.filter((r) => r.change === kind).length
   const increases = count('increase'),
     decreases = count('decrease')
+  // Reconcile the report with the two local tables, independently of row
+  // ordering. Do not include raw meter IDs, timestamps or rates in this proof.
+  let sameDate = 0,
+    laterDate = 0
+  for (const [id, old] of before) {
+    const current = after.get(id)!
+    if (Date.parse(current.effective) === Date.parse(old.effective)) sameDate++
+    else if (Date.parse(current.effective) > Date.parse(old.effective)) laterDate++
+  }
+  const comparable = increases + decreases + count('unchanged')
+  const unpaired = count('initial') + count('added')
+  const applied = rates.filter((r) => Date.parse(r.effective) <= at).length
+  const positive = rates.filter((r) => Number.isFinite(r.yen) && r.yen > 0).length
+  if (
+    comparable !== before.size ||
+    comparable !== sameDate + laterDate ||
+    comparable + unpaired !== after.size ||
+    applied !== after.size ||
+    positive !== after.size ||
+    breakdown.reduce((sum, unit) => sum + unit.課金項目数, 0) !== after.size
+  )
+    throw Error('単価の原本と比較区分・適用日・単位別の件数が一致しません。')
   const summary =
     models.size +
     'モデル・サービス、計' +
@@ -133,6 +155,23 @@ export function reviewPrices(rates: OfficialRate[], prior: OfficialRate[], asOf:
     出典: 'Azure Retail Prices API',
     対象: '円建て従量料金。税・契約割引を含まない概算用。長文用料金は短文用試算と区別する。',
     集計: summary,
+    原本照合: {
+      対象: '今回採用した円建て従量単価。件数は課金項目単位。金額・適用日時・課金IDはVIVANT内で照合する。',
+      適用基準: '適用開始日時が今回の取得時点以前なら適用済み。同時刻を含む。',
+      今回の課金ID数: after.size,
+      有限で正の単価: positive,
+      取得時点で適用済み: applied,
+      比較条件:
+        '前回台帳と課金IDで対応付け、モデル・課金項目・課金区分・地域・単位の一致を確認。対応した行だけで単価の増減を判定する。',
+      比較可能: comparable,
+      前回値なし: unpaired,
+      ...(initial
+        ? {}
+        : {
+            適用開始の前回比: { 同時刻: sameDate, 前回より後: laterDate },
+            計算方法: '変化率は（今回単価－前回単価）÷前回単価×100。増減の方向は丸める前の単価で判定する。',
+          }),
+    },
     検証結果: {
       対象: '採用した課金項目のみ。未掲載項目の値は不明',
       課金項目: '販売SKU・課金項目・モデル・単位を照合済み、ID重複なし',

@@ -12,7 +12,7 @@ param endpointSubnetId string
 
 var accountName = resourceGroup().name == 'rg-${prefix}-svc'
   ? 'fd-${prefix}-${suffix}'
-  : fail('Vivant専用のリソースグループと一致しません。')
+  : fail('VIVANT専用のリソースグループと一致しません。')
 var projectName = 'prj-${prefix}'
 
 @onlyIfNotExists()

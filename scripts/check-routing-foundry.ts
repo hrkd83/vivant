@@ -296,7 +296,7 @@ if (mode === '--classification' || mode === '--workflow') {
       const r = await fetch(url, {
         method: 'POST',
         headers: { ...headers, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model, input: ['Vivant 接続試験'] }),
+        body: JSON.stringify({ model, input: ['VIVANT 接続試験'] }),
         signal,
         redirect: 'error',
       })

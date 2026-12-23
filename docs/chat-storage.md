@@ -1,6 +1,6 @@
 # ハヤトとの会話をどこに、どう保存するか
 
-**試作ではスレッドと発言を別テーブルにし、どちらも業務台帳と同じPostgreSQLに置く。** Azureでは[Flexible Server 17](../infra/postgres.md)、ローカルではPGliteに同じテーブルを作る。音声通話の接続やモデルのセッションが終わっても、会話の続きはVivantから取り出せる。
+**試作ではスレッドと発言を別テーブルにし、どちらも業務台帳と同じPostgreSQLに置く。** Azureでは[Flexible Server 17](../infra/postgres.md)、ローカルではPGliteに同じテーブルを作る。音声通話の接続やモデルのセッションが終わっても、会話の続きはVIVANTから取り出せる。
 
 ## 選定の決め手
 
@@ -12,7 +12,7 @@
 | PostgreSQLでスレッドと発言を分ける | 発言を追記し、最新の範囲だけ読む | 既存の業務台帳と1トランザクションで版を照合できる | **採用** |
 | スレッドはPostgreSQL、本文はCosmos DB | 本文の保持量と読み書きを別に拡張できる | DBをまたぐため、発言の反映待ち、重複排除、消去の伝播確認、両DBの復元時点の照合が必要 | 試作では導入を見送る |
 
-[Cosmos DBのトランザクションバッチ](https://learn.microsoft.com/en-us/azure/cosmos-db/transactional-batch)は同じコンテナー・論理パーティションで複数の操作をまとめられる。Vivantでは、別サービスのPostgreSQLにある業務の確定とどう整合させるかが課題になる。音声の生データはこのDBへ保存しない。保存対象は確定した字幕とテキストであり、要件や設計のように項目が変わるデータにはJSONBを使う。
+[Cosmos DBのトランザクションバッチ](https://learn.microsoft.com/en-us/azure/cosmos-db/transactional-batch)は同じコンテナー・論理パーティションで複数の操作をまとめられる。VIVANTでは、別サービスのPostgreSQLにある業務の確定とどう整合させるかが課題になる。音声の生データはこのDBへ保存しない。保存対象は確定した字幕とテキストであり、要件や設計のように項目が変わるデータにはJSONBを使う。
 
 ## 現在のデータ構造
 

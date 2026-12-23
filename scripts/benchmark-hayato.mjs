@@ -286,7 +286,7 @@ if (resume) {
   for (const r of previous) done.add([r.arm, r.round, r.id].join())
 } else
   console.log(
-    JSON.stringify({ benchmark: 'Vivant', started: new Date().toISOString(), arms, sha256: hash }),
+    JSON.stringify({ benchmark: 'VIVANT', started: new Date().toISOString(), arms, sha256: hash }),
   )
 const warmup = {
   id: 'warmup',

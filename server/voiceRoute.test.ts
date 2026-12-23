@@ -61,7 +61,7 @@ test('専門モデル未設定でも、許可済みの通話でLunaが発話判�
     assert.equal(body.store, false)
     assert.equal(body.reasoning.effort, 'low')
     assert.match(body.instructions, /AIハヤト/)
-    assert.match(body.instructions, /Vivant/)
+    assert.match(body.instructions, /VIVANT/)
     assert.match(body.instructions, /相槌/)
     assert.match(body.instructions, /直近の発言や台帳、現行仕様に答えがあれば.*必ず reply/)
     assert.match(body.instructions, /wait は無言で終了/)
@@ -130,7 +130,7 @@ test('登録の範囲と個別の受託分を言い直しやフィラーを挟�
     'に定義されている業務、委託を受けている業務って何があるか調べてくれる？',
     'ねえ、今このVivanの中未定義されている業務、なんか委託を受けている業務って何があるか調べてくれる',
     'いま、ヴィヴァンに登録してある仕事は何があるの？',
-    'このVivantで定義済みの業務一覧を教えてください。',
+    'このVIVANTで定義済みの業務一覧を教えてください。',
     '業務ってどんなものが登録されていますか？',
     'どんな業務を受託していますか？',
   ]) {
@@ -327,7 +327,7 @@ test('全体の業務一覧は台帳から読み、明細省略・実行中・�
     )
   for (const query of [
     'あー、そしたらね、えっと、この今、ビヴァンの、プラットフォーム上に、どういう業務が、実装されているか、ちょっとそれを教えてほ',
-    'Vivantにどんな業務が登録されている？',
+    'VIVANTにどんな業務が登録されている？',
     '業務一覧を教えて',
     '登録済みの業務の一覧',
   ]) {

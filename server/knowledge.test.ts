@@ -68,7 +68,7 @@ async function fixture(t: TestContext) {
     steps: [{ ...delivery.steps[0], id: 'old', output }],
   })
   const snapshot = await db.change('init', 0, () => ({
-    event: { action: 'agent', target: delivery.id, label: '検品担当を生成', actor: 'Vivant' },
+    event: { action: 'agent', target: delivery.id, label: '検品担当を生成', actor: 'VIVANT' },
     state: {
       assignments: [stock, delivery],
       chat: [turn],
@@ -120,7 +120,7 @@ test('ごみ箱への移動中は業務・成果物・担当が全体の知識�
   const memory = await db.memory.read(liaisonScope(removedRef))
   await assert.rejects(apply(db, trash, 'busy', snapshot.seq, false), Invalid)
   const finished = await db.change('finish', snapshot.seq, (state) => ({
-    event: { action: 'run', target, label: '担当を回収', actor: 'Vivant' },
+    event: { action: 'run', target, label: '担当を回収', actor: 'VIVANT' },
     state: { ...state!, active: undefined },
   }))
   const original = finished.state.assignments.find((job) => job.id === target)!
@@ -184,7 +184,7 @@ test('通話中に他業務を尋ねると、出典つきの引用を音声イ�
     assert.equal(JSON.parse(event).content, message)
   }
   const next = await db.change('finish', snapshot.seq, (state) => ({
-    event: { action: 'run', target: 'delivery', label: '担当を回収', actor: 'Vivant' },
+    event: { action: 'run', target: 'delivery', label: '担当を回収', actor: 'VIVANT' },
     state: { ...state!, active: undefined },
   }))
   const refreshed = await liveKnowledge(db, { ...ref, query: '今何人動いている？' })

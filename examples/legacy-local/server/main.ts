@@ -163,7 +163,7 @@ const app = createServer(async (req, res) => {
     json(500, { error: '処理に失敗しました。最新の状態を確認してください。' })
   }
 })
-app.listen(port, '127.0.0.1', () => console.log('Vivant   http://127.0.0.1:' + port))
+app.listen(port, '127.0.0.1', () => console.log('VIVANT   http://127.0.0.1:' + port))
 for (const signal of ['SIGINT', 'SIGTERM'])
   process.once(signal, () =>
     app.close(async () => {

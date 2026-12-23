@@ -21,6 +21,7 @@ import {
   syncNames,
 } from './directory.ts'
 import { appendMinute, boardMemory, initializeBoardMemory } from './boardMemory.ts'
+import { initializeKnowledgeSync, readKnowledgeSyncStatus } from './knowledgeSyncStatus.ts'
 import { portfolioRoster, type PortfolioPreview } from './portfolioRoster.ts'
 import type { Assignment, BoardMinute, Session } from './schema.ts'
 import {
@@ -104,7 +105,7 @@ async function connect(dir: string, url?: string, dedicatedPg?: PoolConfig): Pro
         process.exit(1)
       })
       const guard = await owner.query("SELECT pg_try_advisory_lock(hashtext('vivant.runtime')) AS acquired")
-      if (guard.rows[0]?.acquired !== true) throw new RuntimeBusy('別のVivantがこのDBを使用しています。')
+      if (guard.rows[0]?.acquired !== true) throw new RuntimeBusy('別のVIVANTがこのDBを使用しています。')
     } catch (error) {
       owner?.release(true)
       await pool.end()
@@ -196,6 +197,7 @@ export async function openLedger<T>({
       await initializeMemory(query)
       await initializeThreads(query)
       await initializeBoardMemory(query)
+      await initializeKnowledgeSync(query)
       await initializePresets(query)
       await query(
         'CREATE TABLE IF NOT EXISTS vivant_model_keys(model_id text PRIMARY KEY, cipher text NOT NULL)',
@@ -218,6 +220,7 @@ export async function openLedger<T>({
   const headquarters = Object.assign((role: string) => directory.binding('platform', role), {
     headquarters: true,
     specialists: remote?.specialists,
+    workers: remote?.workers,
   })
   const memory = createMemoryStore(db)
   const resolve = () => directory.binding('platform', 'AIハヤト')
@@ -227,6 +230,7 @@ export async function openLedger<T>({
   return {
     ...ledgerFor<T>(db, platformTables),
     ...boardMemory(db),
+    knowledgeSyncStatus: (organization: string) => readKnowledgeSyncStatus(db, organization),
     presets: presetStore(db),
     // Probes never change permission or workflow state. Store no provider
     // responses, request data, credentials or diagnostic strings.
@@ -275,11 +279,13 @@ export async function openLedger<T>({
       }
     },
     headquarters,
+    workers: remote?.workers,
     memory,
     hayato,
     async close() {
       await hayato.close()
-      if (remote) await Promise.all(Array.from(remote.specialists.values(), (s) => s.manager.close()))
+      if (remote)
+        await Promise.all([...remote.specialists.values(), ...remote.workers.values()].map((s) => s.manager.close()))
       await db.close()
     },
   }

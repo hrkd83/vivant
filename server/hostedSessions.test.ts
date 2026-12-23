@@ -6,7 +6,9 @@ import { hostedSessions, sessionJournal } from './hostedSessions.ts'
 import { bindHosted, hostedTarget, runtimeFor } from './hostedHayato.ts'
 import { headquartersNames } from './headquarters.ts'
 import { agentNameFor } from './agentTypes.ts'
-import { initializeDirectory } from './directory.ts'
+import { initializeDirectory, syncEmployees } from './directory.ts'
+import type { Assignment } from './schema.ts'
+import { requireAgentIdentity } from './hostedIdentity.ts'
 
 const tenantId = crypto.randomUUID(),
   employeeId = crypto.randomUUID()
@@ -57,6 +59,7 @@ function harness(handler?: (id: string, op: string, count: number) => Response |
   const manager = hostedSessions(
     spec,
     journal,
+    async () => {},
     api,
     async () => 'mock',
     async () => {},
@@ -98,7 +101,7 @@ test('作業単位でセッションを確保し、同じ社員の並行処理�
   assert.deepEqual(manager.cleanup?.(), { pending: 0, confirmed: 2 })
 })
 
-test('Vivantは120秒の経過だけでは処理中に停止要求を送らない。完了した時点で停止する', async (t) => {
+test('VIVANTは120秒の経過だけでは処理中に停止要求を送らない。完了した時点で停止する', async (t) => {
   // Only the API caller's clock is simulated. Whether Foundry treats a silent
   // WebSocket as active still needs to be measured on the deployed service.
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'] })
@@ -210,6 +213,185 @@ test('停止失敗時は台帳に残し再起動で回収。無関係な処理�
     ['start', 'stop', 'stop'],
   )
   assert.equal(calls[2].id, calls[0].id)
+})
+
+test('委託・試行の登録を分離し、照合失敗時は全員のひも付けをロールバックする', async (t) => {
+  const db = new PGlite('memory://')
+  t.after(() => db.close())
+  const q: Query = (sql, args) => db.query(sql, args)
+  await q('CREATE TABLE vivant_platform_snapshot (singleton boolean, state jsonb)')
+  await initializeDirectory(q)
+  const job = {
+    id: 'monthly',
+    approved: true,
+    model: 'test',
+    steps: [{ role: '集計', instruction: '集計する' }],
+  } as Assignment
+  await syncEmployees(q, job)
+  const store = {
+    transaction: <T>(fn: (q: Query) => Promise<T>) =>
+      db.transaction((tx) => fn((sql, args) => tx.query(sql, args))),
+    close: async () => {},
+  }
+  const list = async () =>
+    (
+      await q<{ id: string; role: string; oid: string }>(
+        'SELECT id,role,entra_object_id AS oid FROM vivant_ai_employees',
+      )
+    ).rows
+  const roster = await list()
+  const receipt = (role: string, scope: string, id = roster.find((r) => r.role === role)!.id) => ({
+    ...spec,
+    employeeId: id,
+    name: agentNameFor(id),
+    objectId: crypto.randomUUID(),
+    role,
+    scope,
+    kind: scope === 'trial' ? 'trial' : 'worker',
+  })
+  const { role, scope, kind, ...lead } = receipt('AIハヤト', 'platform')
+  const assigned = receipt('集計', job.id)
+  const trial = receipt('trial-1', 'trial', crypto.randomUUID())
+  const parse = (records: unknown[], overrides: NodeJS.ProcessEnv = {}) =>
+    hostedTarget({
+      VIVANT_RUNTIME: 'azure',
+      VIVANT_HOST: 'test-vivant-abcdefghijklm.example.com',
+      VIVANT_TENANT_ID: tenantId,
+      VIVANT_MODEL_PROFILE: '{}',
+      VIVANT_HAYATO_BINDING: JSON.stringify(lead),
+      VIVANT_WORKER_BINDINGS: JSON.stringify(records),
+      ...overrides,
+    })!
+  assert.throws(() => parse([assigned], { VIVANT_HAYATO_BINDING: '' }))
+  assert.throws(() => parse([assigned], { VIVANT_RUNTIME: 'local-container' }))
+  assert.throws(() => parse([assigned], { VIVANT_WORKER_BINDINGS: ' '.repeat(120 * 1024) + '[]' }))
+  for (const bad of [
+    { objectId: lead.objectId },
+    { objectId: assigned.employeeId },
+    { kind: 'worker' },
+    { scope: 'platform' },
+    { role: 'trial-0' },
+    { role: 'trial-2 ' },
+    { revision: 2 },
+    { extra: true },
+  ])
+    assert.throws(() => parse([assigned, { ...trial, ...bad }]))
+  assert.throws(() => parse([trial, receipt('trial-1', 'trial', crypto.randomUUID())]))
+  for (const bad of [{ scope: 'another' }, { role: '編集' }, { revision: 2 }])
+    await assert.rejects(runtimeFor(parse([{ ...assigned, ...bad }, trial]), store))
+  assert.equal((await list()).filter((r) => r.oid).length, 0)
+  const result = await runtimeFor(parse([assigned, trial]), store)
+  assert.equal(result.workers.size, 2)
+  assert.equal(result.workers.get(assigned.employeeId)?.worker?.scope, job.id)
+  assert.equal(result.workers.get(trial.employeeId)?.worker?.kind, 'trial')
+  assert.equal((await list()).find((r) => r.role === '集計')?.oid, assigned.objectId)
+  assert.equal((await list()).length, roster.length)
+  const count = async () => (await q('SELECT 1 FROM vivant_trial_agents WHERE active')).rows.length
+  for (const bad of [
+    { role: 'trial-2' },
+    { objectId: crypto.randomUUID() },
+    { imageDigest: 'sha256:' + 'a'.repeat(64) },
+  ])
+    await assert.rejects(runtimeFor(parse([assigned, { ...trial, ...bad }]), store))
+  assert.equal(await count(), 1)
+  await runtimeFor(parse([assigned]), store)
+  assert.equal(await count(), 0)
+  await assert.rejects(runtimeFor(parse([{ ...assigned, objectId: trial.objectId }]), store))
+  await assert.rejects(runtimeFor(parse([receipt('trial-2', 'trial', assigned.employeeId)]), store))
+  await runtimeFor(parse([assigned, trial]), store)
+  assert.equal(await count(), 1)
+  await syncEmployees(q, { ...job, steps: [{ role: '集計', instruction: '改訂' }] })
+  await assert.rejects(runtimeFor(parse([assigned, trial]), store))
+  await assert.rejects(runtimeFor(parse([{ ...assigned, revision: 2 }, trial]), store))
+  await runtimeFor(parse([{ ...assigned, revision: 2, version: '4' }, trial]), store)
+  const next = { ...assigned, revision: 2, version: '4' }
+  const updated = { ...trial, version: '4', imageDigest: 'sha256:' + 'b'.repeat(64) }
+  await runtimeFor(parse([next, updated]), store)
+  await assert.rejects(runtimeFor(parse([next, trial]), store))
+  await assert.rejects(runtimeFor(parse([next, { ...updated, imageDigest: trial.imageDigest }]), store))
+  await runtimeFor(parse([next, updated]), store)
+})
+
+test('セッション確保前に専用FoundryのIDとGraph上の有効状態の両方を確認する', async (t) => {
+  const active = { id: spec.objectId, accountEnabled: true }
+  const foundry = {
+    name: spec.name,
+    state: 'enabled',
+    versions: {
+      latest: {
+        version: spec.version,
+        definition: { container_configuration: { image: 'app@' + spec.imageDigest } },
+      },
+    },
+    instance_identity: { principal_id: spec.objectId, status: 'active' },
+  }
+  const verify = (deployment: unknown, entry: unknown) =>
+    requireAgentIdentity(
+      spec,
+      t.signal,
+      async (url, init) => {
+        const graph = String(url).startsWith('https://graph.microsoft.com/')
+        assert.equal(
+          String(url),
+          graph
+            ? 'https://graph.microsoft.com/v1.0/servicePrincipals/' +
+                spec.objectId +
+                '/microsoft.graph.agentIdentity?$select=id,accountEnabled'
+            : spec.endpoint + '/agents/' + spec.name + '?api-version=v1',
+        )
+        assert.equal(init?.redirect, 'error')
+        assert.equal(
+          new Headers(init?.headers).get('Authorization'),
+          'Bearer ' + (graph ? 'https://graph.microsoft.com' : 'https://ai.azure.com'),
+        )
+        return entry === undefined && graph
+          ? new Response('private', { status: 403 })
+          : Response.json(graph ? entry : deployment)
+      },
+      async (resource) => resource,
+    )
+  await verify(foundry, active)
+  for (const entry of [
+    { ...active, accountEnabled: false },
+    { ...active, id: crypto.randomUUID() },
+    {},
+    undefined,
+  ])
+    await assert.rejects(verify(foundry, entry), /Entra/)
+  for (const deployment of [
+    {},
+    { ...foundry, state: 'disabled' },
+    { ...foundry, versions: {} },
+    { ...foundry, versions: { latest: { ...foundry.versions.latest, version: '4' } } },
+    { ...foundry, versions: { latest: { version: spec.version } } },
+    { ...foundry, name: 'other' },
+    { ...foundry, instance_identity: { principal_id: spec.objectId, status: 'disabled' } },
+  ])
+    await assert.rejects(verify(deployment, active), /Entra/)
+  let calls = 0
+  const sessions = hostedSessions(
+    spec,
+    {
+      pending: async () => [],
+      reserve: async () => {
+        calls++
+      },
+      release: async () => {
+        calls++
+      },
+    },
+    () => verify(foundry, undefined),
+    async () => {
+      calls++
+      throw Error()
+    },
+  )
+  await assert.rejects(
+    sessions.use(t.signal, async () => assert.fail()),
+    /Entra/,
+  )
+  await sessions.close()
+  assert.equal(calls, 0)
 })
 
 test('Azureの社員対応情報と専用プロジェクトを固定し、ローカル用の転送先や不一致を拒否', () => {

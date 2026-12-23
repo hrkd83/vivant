@@ -1,0 +1,10 @@
+{
+  "$schema": "./capacity.schema.json",
+  "$comment": "VIVANT 内部の Foundry IQ 専用。Basic 以上の常時課金で、セマンティック検索は従量課金です。1レプリカでは可用性 SLA の対象外です。",
+  "common": { "searchSku": "basic", "searchReplicas": 1 },
+  "profiles": {
+    "dev": {},
+    "stg": {},
+    "prod": {}
+  }
+}

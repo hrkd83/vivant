@@ -102,7 +102,7 @@ async function install(t: TestContext, ctoReplies: (string | Response)[] = []) {
           instructions: ['根拠の記述を照合して提案する'],
           factCheck: { required: true, reason: '数値の確認' },
         })
-      if (role === '組織デザイナー') return answer({ staff: { step_1: 'member_1' }, additions: [] })
+      if (role === '組織デザイナー') return answer({ staff: { step_1: 1 }, additions: [] })
       if (role === 'CEO' && !agenda.審議)
         return answer({ role: 'CRO', action: 'keep', principle: '', why: '現行方針を維持' })
       return answer({
@@ -233,7 +233,7 @@ test('会議中の通信失敗は前回の品質保留と区別し、役職・HT
   job.lastQualityHold = { at: new Date(0).toISOString(), quality: [], steps: [{ role: '前回の工程' }] }
   const prior = await db.change('prior-hold', seeded.seq, () => ({
     state,
-    event: { actor: 'Vivant', action: 'failed', target, label: '前回の品質保留' },
+    event: { actor: 'VIVANT', action: 'failed', target, label: '前回の品質保留' },
   }))
   let message = ''
   await assert.rejects(
@@ -411,11 +411,22 @@ test('単価更新は伏字のある資料でも検証済みの範囲で判断�
     const prompt = task.品質確認 ?? task
     assert.match(prompt.業務.検証と所見の分担, /適用日/)
     assert.match(prompt.業務.検証と所見の分担, /原本明細の省略は不備に当たらない/)
+    assert.match(prompt.業務.検証と所見の分担, /明細・区分・集計は入力本文/)
+    assert.match(prompt.業務.検証と所見の分担, /根拠の欠落や矛盾/)
+    assert.match(prompt.業務.検証と所見の分担, /前回のある行だけ/)
     if (!task.品質確認) assert.match(task.担当.instruction, /反映可否の判断や保留の勧告はしない/)
     const visible = JSON.parse(prompt.今回の入力)
+    assert.equal(visible.原本照合.取得時点で適用済み, 1)
+    assert.equal(visible.原本照合.比較可能, repeated ? 1 : 0)
+    assert.equal(visible.原本照合.前回値なし, repeated ? 0 : 1)
     assert.equal(visible.検証済み明細[0][1], '[非表示]')
-    if (maskRequired) visible.検証結果.適用日 = '[非表示]'
-    const known = visible.検証結果.適用日 === '取得時点で適用済み'
+    if (maskRequired) {
+      visible.検証結果.適用日 = '[非表示]'
+      visible.原本照合.取得時点で適用済み = '[非表示]'
+    }
+    const known =
+      visible.検証結果.適用日 === '取得時点で適用済み' ||
+      visible.原本照合.取得時点で適用済み === visible.検証済み明細.length
     assert.match(prompt.業務.検証と所見の分担, /各課金項目の利用量が同じ場合の差額は0円/)
     if (repeated) {
       assert.equal(visible.前回比.同額, 1)
@@ -426,6 +437,13 @@ test('単価更新は伏字のある資料でも検証済みの範囲で判断�
     }
     if (task.品質確認) {
       qualityCalls++
+      assert.deepEqual(task.品質確認.参照資料, [])
+      const priorCheck = task.品質確認.事実照合記録
+      if (qualityCalls % 2 === 0) {
+        assert.equal(priorCheck.実施済み, true)
+        assert.equal(priorCheck.判定, undefined)
+        assert.equal(priorCheck.理由, undefined)
+      } else assert.equal(priorCheck, undefined)
       assert.match(body.instructions, /insufficient/)
       assert.match(body.instructions, /保留を勧告したりしたら役割逸脱として revise/)
       assert.match(body.instructions, /差額0円を算出不可.*revise/)
@@ -634,7 +652,7 @@ test('標準定例の担当には現行の指示を登録し、異なる指示�
   }
   await db.change('different-design', seeded.seq, () => ({
     state,
-    event: { actor: 'Vivant', action: 'init', target: 'platform', label: '登録' },
+    event: { actor: 'VIVANT', action: 'init', target: 'platform', label: '登録' },
   }))
   const saved = await installDefaults(db)
   for (const original of jobs) {

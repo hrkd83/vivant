@@ -23,6 +23,7 @@ type Frame =
     }
   | { type: 'turn'; ticket: number; input: Omit<TurnInput, 'task'>; tools: string[] }
   | { type: 'result'; value: unknown; tools: string[] }
+type HostedFrame = Frame | { type: 'step_result'; value: unknown; tools: string[] }
 
 function check(condition: unknown): asserts condition {
   if (!condition) throw Error('実行プロセスとの通信を確認してください。')
@@ -31,6 +32,8 @@ function check(condition: unknown): asserts condition {
 // No network listener or shared session store. Each process gets exactly
 // one pair of private pipes. Do not inherit credentials or Python settings.
 export function spawnAgent(script: 'runtime.py' | 'liaison.py') {
+  if (process.env.VIVANT_RUNTIME === 'azure')
+    throw Error('Azure では登録・照合済みの Hosted Agent が必要です。')
   const entry = fileURLToPath(new URL('../agents/' + script, import.meta.url))
   return spawn(python, ['-I', '-B', '-X', 'utf8', '-u', entry, String(limits.messageBytes)], {
     cwd: environment,
@@ -99,13 +102,14 @@ function specialistChannel(remote: SpecialistRuntime) {
   const connected = new Promise<void>((resolve) => {
     notify = resolve
   })
-  let channel: ReturnType<typeof hostedChannel<Frame>> | undefined
+  let channel: ReturnType<typeof hostedChannel<HostedFrame>> | undefined
+  let more = false
   let session: string | undefined
   const disconnect = () => died.abort()
   const run = remote.manager
     .use(signal, async (lease) => {
       session = lease.session
-      const connection = hostedChannel<Frame>(lease, signal)
+      const connection = hostedChannel<HostedFrame>(lease, signal)
       channel = connection
       const closed = new Promise<void>((resolve) => {
         connection.disconnected.addEventListener(
@@ -126,12 +130,22 @@ function specialistChannel(remote: SpecialistRuntime) {
     })
   function send(frame: Record<string, unknown>) {
     check(channel && !signal.aborted)
-    channel.send(frame.type === 'init' ? { ...frame, session, version: remote.version } : frame)
+    if (frame.type === 'task') more = frame.more === true
+    if (frame.type !== 'init') return channel.send(frame)
+    const posting = remote.worker
+    const worker = posting && { kind: posting.kind, scope: posting.scope, role: posting.role }
+    channel.send({ ...frame, session, version: remote.version, worker })
   }
   async function receive(): Promise<Frame> {
     check(channel && !signal.aborted)
     const frame = await channel.receive()
-    check(['ready', 'turn', 'result'].includes(frame.type))
+    // Only the final result ends the channel. Intermediate results can be
+    // replayed safely if a socket rotates while the employee is waiting.
+    if (frame.type === 'step_result') {
+      check(more)
+      return { ...frame, type: 'result' }
+    }
+    check(frame.type === 'ready' || frame.type === 'turn' || (frame.type === 'result' && !more))
     return frame
   }
   return {
@@ -157,11 +171,19 @@ export function startProcess(
   let ticket = 0
   const channel = remote ? specialistChannel(remote) : pipeChannel()
   const { send, receive, stop, disconnected } = channel
-  async function start(task: TurnInput['task']) {
+  async function start(task: TurnInput['task'], more: boolean, authorize: () => Promise<void>) {
     if (!view.runtime) {
       await channel.connected
       const id = view.employeeId ?? view.id
-      send({ type: 'init', id, agent: view.agent, name: view.name, role: view.role, maximum, requireDraft })
+      send({
+        type: 'init',
+        id,
+        agent: view.agent,
+        name: view.name,
+        role: remote?.worker?.role ?? view.role,
+        maximum,
+        requireDraft,
+      })
       const info = await receive()
       check(
         info.type === 'ready' &&
@@ -171,6 +193,8 @@ export function startProcess(
           /^\d+\.\d+\.\d+$/.test(info.version) &&
           /^[a-f\d-]{36}$/.test(info.sessionId),
       )
+      // A cold start can outlive the assignment that requested it.
+      if (remote) await authorize()
       view.runtime = {
         name: 'Microsoft Agent Framework',
         version: info.version,
@@ -179,7 +203,7 @@ export function startProcess(
         ...(remote && { hostedVersion: remote.version }),
       }
     }
-    send({ type: 'task', task })
+    send({ type: 'task', task, ...(remote && more && { more: true }) })
   }
   async function next(turn: number) {
     const frame = await receive()

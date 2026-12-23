@@ -12,10 +12,17 @@ import type { SessionManager } from './hostedSessions.ts'
 
 // Run after installing agents[hosted] in agents/.tools/hosted. The real SDK
 // worker has no Azure credentials and the proxy only binds to loopback.
-const python = fileURLToPath(new URL('../agents/.tools/hosted/bin/python', import.meta.url))
+const python = fileURLToPath(
+  new URL(
+    process.platform === 'win32'
+      ? '../agents/.tools/hosted/Scripts/python.exe'
+      : '../agents/.tools/hosted/bin/python',
+    import.meta.url,
+  ),
+)
 const localOnly = { skip: !existsSync(python) && 'requires agents[hosted]', timeout: 30_000 }
 
-async function worker(t: TestContext) {
+async function worker(t: TestContext, env: NodeJS.ProcessEnv = { VIVANT_HOSTED_LOCAL: '1' }) {
   const child = spawn(
     python,
     [
@@ -34,7 +41,7 @@ print(port)
 hosted.app.run(host="127.0.0.1", port=port)
 `,
     ],
-    { cwd: new URL('../agents', import.meta.url), env: { VIVANT_HOSTED_LOCAL: '1' } },
+    { cwd: new URL('../agents', import.meta.url), env },
   )
   t.after(async () => {
     if (child.exitCode === null && child.signalCode === null) {
@@ -319,5 +326,67 @@ test(
     assert.equal(calls, 1)
     assert.ok(running?.aborted)
     assert.equal(stopped, 1)
+  },
+)
+
+test(
+  '委託業務の複数工程を同じ Hosted SDK セッションで扱い、試行では記憶を共有しない',
+  localOnly,
+  async (t) => {
+    const role = '仕入先の確認'
+    const sessions = new Set<string>()
+    for (const posting of [
+      { scope: 'job-1', role, kind: 'worker' },
+      { scope: 'trial', role: 'trial-1', kind: 'trial' },
+    ] as const) {
+      const employeeId = crypto.randomUUID()
+      const binding = { employeeId, agent: { name: agentNameFor(employeeId), revision: 1 } }
+      // Exercise the production identity checks with the real SDK on loopback.
+      const upstream = await worker(t, {
+        VIVANT_EMPLOYEE_ID: employeeId,
+        VIVANT_DEFINITION_REVISION: '1',
+        VIVANT_WORKER_KIND: posting.kind,
+        VIVANT_WORKER_SCOPE: posting.scope,
+        VIVANT_WORKER_ROLE: posting.role,
+        FOUNDRY_AGENT_NAME: binding.agent.name,
+        FOUNDRY_AGENT_VERSION: '3',
+      })
+      const manager: SessionManager = {
+        async close() {},
+        async recover() {},
+        async use(signal, invoke) {
+          const session = crypto.randomUUID()
+          sessions.add(session)
+          return invoke({ session, lifetime: signal, url: upstream + '?agent_session_id=' + session })
+        },
+      }
+      const remote = { manager, version: '3', worker: posting, binding }
+      const resolve = Object.assign(async () => binding, {
+        worker: { ...posting, roleFor: () => posting.role },
+        workers: new Map([[employeeId, remote]]),
+      })
+      const runtime = createAgents(t.signal, resolve)
+      t.after(() => runtime.close())
+      const order = { role, model: 'test', task: {}, assignments: 2 }
+      const first = await runtime.run({
+        ...order,
+        last: false,
+        async think(input) {
+          assert.deepEqual(input.memory, [])
+          return { action: 'finish', value: '仕入先A' }
+        },
+      })
+      const second = await runtime.run({
+        ...order,
+        async think(input) {
+          assert.deepEqual(input.memory, ['仕入先A'])
+          return { action: 'finish', value: '確認済み' }
+        },
+      })
+      assert.equal(first.id, second.id)
+      assert.equal(second.value, '確認済み')
+      assert.equal(runtime.snapshots()[0].employeeId, employeeId)
+    }
+    assert.equal(sessions.size, 2)
   },
 )

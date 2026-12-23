@@ -25,23 +25,52 @@ function uuid(value: unknown): value is string {
   )
 }
 
+function label(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= 256 &&
+    value.trim() === value &&
+    !/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u.test(value)
+  )
+}
+
+function deploymentPost(target: Record<string, unknown>): Parameters<typeof hostedDefinition>[3] {
+  if (Object.hasOwn(target, 'kind')) {
+    const { kind, scope, role } = target
+    check(
+      label(scope) &&
+        label(role) &&
+        ((kind === 'worker' && scope !== 'platform' && scope !== 'trial') ||
+          (kind === 'trial' &&
+            scope === 'trial' &&
+            /^trial-[1-9]\d{0,3}$/.test(role) &&
+            target.revision === 1)),
+      '委託・試行担当の区分、業務ID、職務名を確認してください。',
+    )
+    return { kind, scope, role }
+  }
+  if (!Object.hasOwn(target, 'role')) return
+  check(
+    isSpecialistRole(target.role),
+    '本部の専門担当・品質管理担当または経営ボードの職務名を指定してください。ハヤトはroleを省略します。',
+  )
+  return target.role
+}
+
 export function planHosted(target: unknown) {
   check(
     target && typeof target === 'object' && !Array.isArray(target),
     '1人分の対象JSONを指定してください。',
   )
   const keys = ['employeeId', 'revision', 'endpoint', 'imageDigest', 'tenantId', 'subscriptionId']
-  const specialist = Object.hasOwn(target, 'role')
-  if (specialist) keys.push('role')
+  if (Object.hasOwn(target, 'kind') || Object.hasOwn(target, 'scope')) keys.push('kind', 'scope', 'role')
+  else if (Object.hasOwn(target, 'role')) keys.push('role')
   check(
     isDeepStrictEqual(Object.keys(target).sort(), keys.sort()),
     '対象JSONには ' + keys.join('、') + ' だけを指定してください。',
   )
-  const role = specialist ? (target as Record<string, unknown>).role : undefined
-  check(
-    (!specialist && role === undefined) || isSpecialistRole(role),
-    '本部の専門担当または経営ボードの職務名を指定してください。ハヤトはroleを省略します。',
-  )
+  const post = deploymentPost(target as Record<string, unknown>)
   const { employeeId, revision, endpoint, imageDigest, tenantId, subscriptionId } = target as Record<
     string,
     unknown
@@ -60,7 +89,7 @@ export function planHosted(target: unknown) {
   )
   check(typeof endpoint === 'string', 'Foundryの接続先がありません。')
   const names = azureNames(/^https:\/\/fd-([a-z0-9-]+)\./.exec(endpoint)?.[1] ?? '')
-  check(names && endpoint === names.endpoint, 'Vivantの専用Foundryプロジェクトだけを指定してください。')
+  check(names && endpoint === names.endpoint, 'VIVANTの専用Foundryプロジェクトだけを指定してください。')
   const name = agentNameFor(employeeId)
   const { registry, group, foundryAccount, project } = names
   const resource = '/subscriptions/' + subscriptionId + '/resourceGroups/' + group + '/providers/'
@@ -71,8 +100,10 @@ export function planHosted(target: unknown) {
     registry + '.azurecr.io/hayato@' + imageDigest,
     employeeId,
     revision,
-    role,
+    post,
   )
+  const fields: Exclude<typeof post, string | undefined> | { role?: string } =
+    typeof post === 'object' ? post : post ? { role: post } : {}
   const plan = {
     tenantId,
     subscriptionId,
@@ -80,7 +111,7 @@ export function planHosted(target: unknown) {
     registryId,
     endpoint,
     employeeId,
-    ...(role && { role }),
+    ...fields,
     name,
     revision,
     imageDigest,
@@ -220,6 +251,7 @@ async function reconcile(plan: Plan, ops: IO, observed?: string) {
   const create = observed === undefined
   const api = client(plan, ops)
   const { projectId, registryId, tenantId, name, employeeId, revision, imageDigest, endpoint, role } = plan
+  const post = 'kind' in plan ? { kind: plan.kind, scope: plan.scope, role } : role && { role }
   const project = await api(arm, projectId + '?api-version=2025-06-01')
   const registry = await api(arm, registryId + '?api-version=2025-11-01')
   const projectIdentity = project.identity?.principalId
@@ -306,7 +338,7 @@ async function reconcile(plan: Plan, ops: IO, observed?: string) {
       name,
       version,
       principalId: objectId,
-      ...(role && { role }),
+      ...post,
     }
 
   if (observed === 'graph') {
@@ -330,7 +362,7 @@ async function reconcile(plan: Plan, ops: IO, observed?: string) {
     tenantId,
     objectId,
     imageDigest,
-    ...(role && { role }),
+    ...post,
   }
 }
 

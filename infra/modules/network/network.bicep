@@ -27,7 +27,7 @@ param config NetworkConfiguration
 var networkPrefix = config.addressSpaces[0]
 var networkName = resourceGroup().name == 'rg-${prefix}-svc'
   ? 'vnet-${prefix}-${suffix}'
-  : fail('Vivant専用のリソースグループと一致しません。')
+  : fail('VIVANT専用のリソースグループと一致しません。')
 
 var cidr = parseCidr(networkPrefix)
 // Container Apps reserves 172.30.0.0/16 and 172.31.0.0/16.

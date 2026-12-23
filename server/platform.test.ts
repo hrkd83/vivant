@@ -541,7 +541,12 @@ test('修正の通信失敗は再送せず、直近の判定と前回の納品�
   const remaining = { status: 'revise', reason: '日付の表記を直してください' }
   const { db, send, calls } = await fixture(
     t,
-    [answer('納品済み'), answer('保留した初稿'), answer('保留した修正版'), Response.error()],
+    [
+      answer('納品済み'),
+      answer('保留した初稿'),
+      answer('保留した修正版'),
+      new Response('非公開の詳細', { status: 503 }),
+    ],
     [pass, pass, revise, pass, pass, remaining],
   )
   const target = await commissionWithInput(send)
@@ -550,12 +555,15 @@ test('修正の通信失敗は再送せず、直近の判定と前回の納品�
   const run = (text: string) => send({ action: 'run', target, text }, true)
   const baseline = (await run('納品時の入力')).state
   await assert.rejects(run('未納品の入力'), Invalid)
-  const { state } = (await db.read())!
+  const { state, events } = (await db.read())!
+  assert.match(events[0].label, /HTTP 503.*自動再送はしていません/)
+  assert.doesNotMatch(JSON.stringify({ state, events }), /非公開の詳細/)
   const job = state.assignments[0]
   const held = job.lastQualityHold!
   assert.equal(calls.length, 10)
   assert.equal(JSON.parse(calls.at(-1)!.input!).補足.品質指摘への対応.修正回, 2)
   assert.equal(held.qualityHistory?.stop, 'interrupted')
+  assert.equal(held.qualityHistory?.revisions.at(-1)?.outcome, 'failed')
   assert.equal(held.qualityHistory?.rounds.length, 2)
   assert.equal(held.quality[1].reason, remaining.reason)
   assert.equal(state.active, undefined)
@@ -720,8 +728,8 @@ test('連絡官は旧設定を拒否し、テキストでも音声と共通の�
   assert.doesNotMatch(JSON.stringify(result), /1〜2文|別の人格/)
 })
 
-test('Vivantの案内は初回も過去の誤答がある相談でもシステム指示として渡し、返答はLLMに任せる', async (t) => {
-  const previous = 'Vivantが何か確認できません。'
+test('VIVANTの案内は初回も過去の誤答がある相談でもシステム指示として渡し、返答はLLMに任せる', async (t) => {
+  const previous = 'VIVANTが何か確認できません。'
   const { db, calls, send } = await fixture(t, [answer(previous), answer('モデルが訂正した回答')])
   const chat = { action: 'chat', text: 'このvivantってなに？', model: model.id, memoryEpoch: 0 } as const
   await send(chat, true)
@@ -729,7 +737,7 @@ test('Vivantの案内は初回も過去の誤答がある相談でもシステ�
   assert.equal(calls.length, 2)
   for (const call of calls) {
     const instructions = call.instructions!
-    assert.match(instructions, /Vivant.*仕事に合わせてAIのチーム/)
+    assert.match(instructions, /VIVANT.*仕事に合わせてAIのチーム/)
     assert.match(instructions, /作戦室.*ハヤトに相談/)
     assert.match(instructions, /新しい会話.*業務を委託/)
     assert.match(instructions, /定例6件.*スレッド.*標準設計.*承認済み/)
@@ -792,6 +800,7 @@ test('不正な設計案や途中の失敗で実行枠を解放し、部分成�
   await assert.rejects(send(run, true, id), Invalid)
   const failed = (await db.read())!
   assert.equal(failed.events[0].action, 'failed')
+  assert.match(failed.events[0].label, /HTTP 503.*自動再送はしていません/)
   assert.equal(failed.state.active, undefined)
   assert.deepEqual(failed.state.assignments[0].results, [])
   assert.doesNotMatch(JSON.stringify(failed), /非公開のエラー|作業中の成果/)
@@ -813,7 +822,7 @@ test('再起動時に中断した予約を回収し、再送されても処理�
   }
   const reserved = await db.change(id, 1, (state) => ({
     state: { ...state!, active },
-    event: { action: 'begin', target: active.target, actor: 'Vivant', label: '開始' },
+    event: { action: 'begin', target: active.target, actor: 'VIVANT', label: '開始' },
   }))
   await assert.rejects(send(commission), /処理中/)
   const restored = await db.change('recovery', reserved.seq, (state) => recover(state!))

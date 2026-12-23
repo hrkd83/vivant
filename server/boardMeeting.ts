@@ -64,17 +64,19 @@ export function minutes(
         : last.human?.accept
           ? '人間が例外として運用を許可'
           : '人間が運用を見送り'
-      : last.status === 'held'
-        ? 'リスクと対策を整理し、人間に判断を依頼'
-        : last.stage === 'pre'
-          ? '隔離試行のみ承認。運用は未変更'
-          : last.stage === 'post'
-            ? '隔離試行に合格し、全員が運用切り替えを承認'
-            : last.kind === 'improvement'
-              ? '改善案を全員で承認'
-              : kind === 'regular'
-                ? '運用継続を全員で承認'
-                : '運用開始を全員で承認'
+      : kind === 'regular' && job.improvementFollowUp
+        ? '現行版の継続を全員で承認。改善案は適用せず、次の品質確認済み実績で再点検'
+        : last.status === 'held'
+          ? 'リスクと対策を整理し、人間に判断を依頼'
+          : last.stage === 'pre'
+            ? '隔離試行のみ承認。運用は未変更'
+            : last.stage === 'post'
+              ? '隔離試行に合格し、全員が運用切り替えを承認'
+              : last.kind === 'improvement'
+                ? '改善案を全員で承認'
+                : kind === 'regular'
+                  ? '運用継続を全員で承認'
+                  : '運用開始を全員で承認'
   const changes = rounds
     .map((r) => r.votes.filter((v) => v.approve).length + '/' + r.votes.length)
     .join(' → ')

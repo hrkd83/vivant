@@ -1,10 +1,11 @@
-"""A Foundry invocations_ws worker. One isolated Agent Framework turn per session.
+"""A Foundry invocations_ws worker. One isolated SDK session per assignment.
 
 The protocol contains no credentials. The server authenticates each invocation
-upstream; only the per-request Vivant gateway can execute its tool callbacks.
+upstream; only the per-request VIVANT gateway can execute its tool callbacks.
 """
 import asyncio
 import os
+import re
 from uuid import UUID
 
 from azure.ai.agentserver.invocations import InvocationAgentServerHost
@@ -18,6 +19,11 @@ from liaison import (Agent, AgentSession, LedgerHistory, LiaisonClient, Message,
 app = InvocationAgentServerHost(configure_observability=None, access_log=None, log_level="WARNING")
 local = os.getenv("VIVANT_HOSTED_LOCAL") == "1"
 specialist_role = os.getenv("VIVANT_SPECIALIST_ROLE")
+worker = {key: os.getenv("VIVANT_WORKER_" + key.upper()) for key in ("scope", "kind", "role")}
+if all(value is None for value in worker.values()):
+    worker = None
+else:
+    check(not specialist_role and all(worker.values()))
 if local:
     check(not any(key.startswith("FOUNDRY_") for key in os.environ))
 else:
@@ -28,10 +34,22 @@ else:
 
 async def run_specialist(ws, init, sid):
     check(init["maximum"] == 4 and type(init["requireDraft"]) is bool)
-    check(init["role"] in ("業務デザイナー", "組織デザイナー", "接続設計担当", "分析担当",
-                           "ファクトチェッカー", "独立レビュー担当",
-                           "CEO", "CAIO", "CTO", "CFO", "CRO"))
-    check(local or init["role"] == specialist_role)
+    posting = init.get("worker")
+    check(local or posting == worker)
+    if posting is not None:
+        check(set(posting) == {"scope", "kind", "role"})
+        check(posting["role"] == init["role"] and init["role"].strip())
+        scope = posting["scope"]
+        if posting["kind"] == "trial":
+            check(scope == "trial" and init["agent"]["revision"] == 1)
+            check(re.fullmatch(r"trial-[1-9][0-9]{0,3}", init["role"]))
+        else:
+            check(posting["kind"] == "worker" and scope.strip() and scope not in ("platform", "trial"))
+    else:
+        check(init["role"] in ("業務デザイナー", "組織デザイナー", "接続設計担当", "分析担当",
+                               "ファクトチェッカー", "独立レビュー担当",
+                               "CEO", "CAIO", "CTO", "CFO", "CRO"))
+        check(local or init["role"] == specialist_role)
 
     async def request(message):
         await ws.send_json(message)
@@ -41,11 +59,19 @@ async def run_specialist(ws, init, sid):
 
     agent, memory, ready = create_specialist(init, request)
     await ws.send_json({**ready, "sessionId": sid})
-    # Only a single assignment lives in a hosted specialist session. Wait
-    # for the caller to release it after validation of the final frame.
-    payload = await ws.receive_json()
-    check(payload["type"] == "task")
-    await ws.send_json(await run_task(agent, memory, payload["task"]))
+    # A nonterminal frame remains replayable across socket rotations.
+    # Reuse this employee's SDK history only within this assignment.
+    while True:
+        payload = await ws.receive_json()
+        check(payload["type"] == "task" and isinstance(payload["task"], dict))
+        more = payload.get("more", False)
+        check(type(more) is bool)
+        result = await run_task(agent, memory, payload["task"])
+        if more:
+            result["type"] = "step_result"
+        await ws.send_json(result)
+        if not more:
+            return
 
 
 async def execute(ws, init, sid):
@@ -159,7 +185,7 @@ async def engage(ws: WebSocket):
     try:
         init = await ws.receive_json()
         specialist = init.get("type") == "init"
-        check(local or specialist == bool(specialist_role))
+        check(local or specialist == bool(specialist_role or worker))
         employee_id = str(UUID(init["id" if specialist else "employee"]))
         binding = init["agent"]
         check(binding["name"] == "va-" + employee_id.replace("-", ""))

@@ -359,6 +359,7 @@ export async function currentBoard(job: Assignment, resolve: ResolveEmployee) {
 export function archiveBoard(job: Assignment) {
   delete job.candidate
   delete job.lastReview
+  delete job.improvementFollowUp
   delete job.reviewError
   if (job.board) job.boardHistory = [job.board, ...(job.boardHistory ?? [])].slice(0, 24)
   delete job.board

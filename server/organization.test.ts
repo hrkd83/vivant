@@ -126,7 +126,7 @@ test('資料準備、実行中の同名工程、回収後を区別し、対象�
     at: session.since,
     action,
     label: '非公開の履歴',
-    actor: 'Vivant',
+    actor: 'VIVANT',
   }))
   const raw = organizationContext(data)
   assert.doesNotMatch(raw, /非公開/)
@@ -287,7 +287,7 @@ test('通話では準備・実行・完了を区別し、新規完了時だけ�
     action: 'run',
     target: session.target,
     label: '非公開の履歴',
-    actor: 'Vivant',
+    actor: 'VIVANT',
     at: result.at,
   })
   const [idle, last] = statusFrames(data)

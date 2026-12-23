@@ -22,6 +22,7 @@ import { BoardRoom, LinkedMinute } from './Board'
 import { StaffLabel } from './StaffLabel'
 import { EmployeeDirectory, employeeStatus, type DirectoryProps } from './EmployeeDirectory'
 import type { Employee } from '../server/agentTypes'
+import { productLabel } from '../server/productName.ts'
 import { jobTitle, type Dashboard } from '../server/schema'
 import { boardApproved, type Work } from './overview'
 import { groupByValue } from './valueGroups'
@@ -91,7 +92,7 @@ function Cells({ work, selected, select }: { work: Work; selected?: number; sele
   const { job, label, status, activeStep } = work
   return (
     <div className={'pod ' + status}>
-      <a href={href(work)} title={job.brief}>
+      <a href={href(work)} title={job.presetId ? productLabel(job.brief) : job.brief}>
         {jobTitle(job)}
       </a>
       <div className="cells">
@@ -183,7 +184,7 @@ function Inspector({
                 工程 {i + 1}
                 {i === work.activeStep && ' · 稼働中'}
               </small>
-              <p>{job.steps[i].instruction}</p>
+              <p>{job.presetId ? productLabel(job.steps[i].instruction) : job.steps[i].instruction}</p>
             </div>
           ))}
         </>
@@ -195,7 +196,7 @@ function Inspector({
               {step === work.activeStep ? '稼働中' : boardApproved(job) ? '担当職務' : '担当の設計案'}
             </small>
             <StaffLabel name={member.name ?? employee?.name} role={member.role} />
-            <p>{member.instruction}</p>
+            <p>{job.presetId ? productLabel(member.instruction) : member.instruction}</p>
           </>
         )
       )}
@@ -274,7 +275,7 @@ function JobsMap({
               <Cells key={w.job.id} work={w} selected={selected} select={select} />
             ) : (
               <section key={w.job.id} className={'lane ' + w.status}>
-                <a href={href(w)} title={w.job.brief}>
+                <a href={href(w)} title={w.job.presetId ? productLabel(w.job.brief) : w.job.brief}>
                   <span>{jobTitle(w.job)}</span>
                   <ChevronRight />
                 </a>

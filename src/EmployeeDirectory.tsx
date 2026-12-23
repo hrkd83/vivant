@@ -74,7 +74,7 @@ export function EmployeeFacts({
       </dd>
       <dt>{employee.entra ? '登録名' : '登録予定名'}</dt>
       <dd>{agent ? <code>{agent.name}</code> : '未設定'}</dd>
-      <dt>Vivantの定義</dt>
+      <dt>VIVANTの定義</dt>
       <dd>{agent ? `第${agent.revision}版` : '未登録'}</dd>
       {runtime?.hosted ? (
         <>
@@ -145,7 +145,7 @@ export function EmployeeDirectory({
   const scopes = new Map(jobs.map(({ job }) => [job.id, jobTitle(job)]))
   for (const job of previous) scopes.set(job.id, '再編前 · ' + jobTitle(job))
   function team(employee: Employee) {
-    if (headquarters) return 'Vivant本部 · ' + posts[employee.role as HeadquartersRole][1]
+    if (headquarters) return 'VIVANT本部 · ' + posts[employee.role as HeadquartersRole][1]
     return scopes.get(employee.scope) ?? employee.scope
   }
   const term = query.trim().toLocaleLowerCase()

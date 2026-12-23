@@ -16,9 +16,13 @@ export type Employee = {
   hrId?: string
 }
 export type EmployeeBinding = { employeeId: string; agent: AgentReference }
+export type WorkerScope = { scope: string; kind: 'worker' | 'trial' }
 export type ResolveEmployee = ((role: string) => Promise<EmployeeBinding>) & {
   headquarters?: boolean
   specialists?: ReadonlyMap<string, import('./hostedHayato.ts').SpecialistRuntime>
+  /** Commissioned and trial seats are addressed by employee ID, never by their shared job title. */
+  worker?: WorkerScope & { roleFor?: (role: string) => string }
+  workers?: ReadonlyMap<string, import('./hostedHayato.ts').SpecialistRuntime>
 }
 export function sameBinding(a: Partial<EmployeeBinding>, b: Partial<EmployeeBinding>) {
   return (
@@ -32,6 +36,7 @@ export function sameBinding(a: Partial<EmployeeBinding>, b: Partial<EmployeeBind
 // credentials, host callbacks or database handles cross this boundary.
 export type AgentView = {
   id: string
+  trialPosting?: { scope: string; role: string; planned?: EmployeeBinding }
   agent?: AgentReference
   name?: string
   employeeId?: string
@@ -59,6 +64,8 @@ export type TurnInput = {
   remaining: number
   tools: ('search' | 'inspect')[]
   observations: string[]
+  /** Tracked locally per step. The SDK accepts a single revision request. */
+  revised?: boolean
   memory: string[]
   draft?: unknown
 }

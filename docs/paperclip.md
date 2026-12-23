@@ -1,8 +1,8 @@
 # 参考事例　Paperclipの画面とAI組織の運営手順
 
-2026年12月16日　｜　[機能から得た設計上の教訓](paperclip-fit.md) · [Vivantのアーキテクチャ](architecture.md) · [会話の初期案](member-conversation.md)
+2026年12月16日　｜　[機能から得た設計上の教訓](paperclip-fit.md) · [VIVANTのアーキテクチャ](architecture.md) · [会話の初期案](member-conversation.md)
 
-**Paperclipは仕様を考えるための参考事例に限る。** 組織図、依頼、検査、決裁をどう見せるかを調べた。Vivantの製品と実行基盤は独自に設計・実装する。以下では公式画面の観察と、Vivantでの営業週報の例を分けて示す。
+**Paperclipは仕様を考えるための参考事例に限る。** 組織図、依頼、検査、決裁をどう見せるかを調べた。VIVANTの製品と実行基盤は独自に設計・実装する。以下では公式画面の観察と、VIVANTでの営業週報の例を分けて示す。
 
 公開版 [v2026.1214.0](https://github.com/paperclipai/paperclip/releases/tag/v2026.1214.0) のコード、更新される公式操作ガイド、公式の画面11点を照合した。手元の一時インストールは空き容量不足で中止し、作成した一時ディレクトリを削除した。以下は画面の観察と操作手順の調査で、ログイン・社員作成・AI実行・本番運転は未検証。掲載の社名や金額は公式画面の例であり、導入実績や価格ではない。
 
@@ -21,9 +21,9 @@
 | 07　[定例業務の詳細](https://docs.paperclip.ing/user-guides/screenshots/dark/routines/detail.png) | 稼働スイッチ、Run now、次回予定、直前結果、担当、履歴。左に起動条件・変数・配信設定 | 金曜18時の営業週報の実行予定と前回の結果を見比べる |
 | 08　[仕事と子タスク](https://docs.paperclip.ing/user-guides/screenshots/dark/issues/list.png) | 状態アイコン、ID、更新時刻。親の下に複数の仕事を展開 | 同じ週の受付・集計・執筆・独立検査を1件の週報の下で追う |
 | 09　[止まった仕事](https://docs.paperclip.ing/user-guides/screenshots/dark/issues/inbox-blocked.png) | Blocked、依存先の停滞と判断待ちの区分、解除担当欄、停止時間 | 原本不備はデータ管理者へ、週報の決裁は営業責任者へ返す |
-| 10　[運用ダッシュボード](https://docs.paperclip.ing/user-guides/screenshots/dark/dashboard/dashboard-overview.png)・[費用の詳細](https://docs.paperclip.ing/user-guides/screenshots/dark/costs/overview.png) | 上段に直近の実行、中央に有効社員・仕掛中の仕事・月間費用・承認待ち、下段に履歴と成功率。費用画面には期間切替と社員別内訳 | 異常時だけ該当実行に降りる。Vivantでは採用された週報の件数と人の確認時間を加える |
+| 10　[運用ダッシュボード](https://docs.paperclip.ing/user-guides/screenshots/dark/dashboard/dashboard-overview.png)・[費用の詳細](https://docs.paperclip.ing/user-guides/screenshots/dark/costs/overview.png) | 上段に直近の実行、中央に有効社員・仕掛中の仕事・月間費用・承認待ち、下段に履歴と成功率。費用画面には期間切替と社員別内訳 | 異常時だけ該当実行に降りる。VIVANTでは採用された週報の件数と人の確認時間を加える |
 
-画像は公式の原本へリンクした。ガイド本文と画像の[利用条件](https://github.com/paperclipai/paperclip-docs/blob/main/LICENSE)は本体コードのMITと異なる。Vivantの製品素材には含めない。
+画像は公式の原本へリンクした。ガイド本文と画像の[利用条件](https://github.com/paperclipai/paperclip-docs/blob/main/LICENSE)は本体コードのMITと異なる。VIVANTの製品素材には含めない。
 
 ## 2　Paperclipの組織作成画面から分かること
 
@@ -31,11 +31,11 @@
 
 初回は組織名、最初の社員、実行環境の接続、最初の会話と進む。会社の目標は後から設定できる。既存環境に加える場合は組織切替の Create organization を使う。[組織作成ガイド](https://docs.paperclip.ing/guides/getting-started/your-first-company/)・[初回の会話](https://github.com/paperclipai/paperclip/blob/v2026.1214.0/doc/onboarding-chat.md#L1-L28)
 
-Vivantでは顧客ごとに組織を分け、経営者の窓口を[AI連絡官のハヤト](organization.md)にする。人の管理者が初回配属、予算上限、停止復旧を担当する。委任済みの業務の中では日次会議で改善し、[業務や部門をまたぐ再編](board.md#portfolio)は週次会議でボード全員が賛成した案を人が決裁する。
+VIVANTでは顧客ごとに組織を分け、経営者の窓口を[AI連絡官のハヤト](organization.md)にする。人の管理者が初回配属、予算上限、停止復旧を担当する。委任済みの業務の中では日次会議で改善し、[業務や部門をまたぐ再編](board.md#portfolio)は週次会議でボード全員が賛成した案を人が決裁する。
 
 ### 登録経路による最初の役職の違い
 
-| 入口 | 12月14日版の挙動 | Vivantの設計への示唆 |
+| 入口 | 12月14日版の挙動 | VIVANTの設計への示唆 |
 |---|---|---|
 | 初回ウィザード | 役割は general、名前候補は Chief of staff。初号の採用に承認が発生した場合はウィザード内で承認する。[初期値](https://github.com/paperclipai/paperclip/blob/v2026.1214.0/ui/src/lib/onboarding-agent-role.ts#L9-L19)・[作成処理](https://github.com/paperclipai/paperclip/blob/v2026.1214.0/ui/src/components/OnboardingWizard.tsx#L3061-L3089) | 経営者の窓口を先に決め、本番の配属とデータ権限は別に審査する |
 | Agents の New agent | 既存0人のときはCEO。既存ありなら general で、現役CEOがいれば直属にする。[手動作成処理](https://github.com/paperclipai/paperclip/blob/v2026.1214.0/ui/src/components/new-agent/NewAgentSetup.tsx#L625-L633) | 役職・上司・権限は毎回明示。一般の「最初はCEO」という説明を全経路に適用しない |
@@ -48,7 +48,7 @@ Paperclipには[組織ごとの採用承認設定](https://docs.paperclip.ing/ho
 
 Paperclipには[チームの定義例](https://github.com/paperclipai/paperclip/blob/v2026.1214.0/packages/teams-catalog/catalog/bundled/company-defaults/core-exec-team/TEAM.md)がある。[公式ガイド](https://docs.paperclip.ing/guides/org/team-catalog/)には画面の説明がある一方、[調査版の機能表](https://github.com/paperclipai/paperclip/blob/v2026.1214.0/maps/feature-map/teams.md#L22-L30)では最上位のチーム画面は未登録とされている。公開資料と版ごとの実装状況には差がある。
 
-### Vivantの初期設計例　営業分析部
+### VIVANTの初期設計例　営業分析部
 
 営業週報を題材にした初期の編成例。部門長と担当者を含む9人のAI社員は配置転換できる。部門の外にいる専属AI秘書が人の依頼を担当者に伝える。実線は直属の関係、点線は会話や依頼を示す。
 
@@ -67,9 +67,9 @@ flowchart TB
   S -.会議に招待.-> Q
 ```
 
-Vivantの組織図には現在の所属を、業務フローには案件ごとの分担を表示する。例えば定例週報では早川が進行し、原田は予算上の例外があるときに参加する。[旧試作](management-cockpit.html)では広報と脅威可視化も扱った。現行の[製品方針](platform.md)では、初回に秘書との会話から仕事を定義する。
+VIVANTの組織図には現在の所属を、業務フローには案件ごとの分担を表示する。例えば定例週報では早川が進行し、原田は予算上の例外があるときに参加する。[旧試作](management-cockpit.html)では広報と脅威可視化も扱った。現行の[製品方針](platform.md)では、初回に秘書との会話から仕事を定義する。
 
-## 3　Vivantで営業週報を運用する例
+## 3　VIVANTで営業週報を運用する例
 
 **秘書への依頼例**　「毎週月曜の会議に向けて、金曜の時点で前週から変わった案件と、私が確認すべきことを出して。顧客には連絡しないで」
 
@@ -84,15 +84,15 @@ Vivantの組織図には現在の所属を、業務フローには案件ごと�
 
 - **会話と委任**　Paperclipの[Agent Chat](https://docs.paperclip.ing/experimental/agent-chat/)には会話から仕事を渡す機能がある。[元の会話への完了報告](https://docs.paperclip.ing/experimental/agent-chat/#getting-results-back)には対象となる状態やセッションの条件がある。
 - **仕事の単位**　[委任](https://docs.paperclip.ing/guides/org/delegation/)、[親子タスク](https://docs.paperclip.ing/guides/day-to-day/issues/)、[保留一覧](https://docs.paperclip.ing/guides/day-to-day/blocked-inbox/)の画面から、担当、着手条件、解除担当を区別する意義が分かる。
-- **定例と検査**　[定例業務](https://docs.paperclip.ing/guides/projects-workflow/routines/)の既定は前回処理中の集約と未実行分のスキップ。[レビュー順](https://docs.paperclip.ing/guides/power/execution-policy/)と[品質確認](https://github.com/paperclipai/paperclip/blob/v2026.1214.0/server/src/services/required-quality-review.ts#L44-L118)の仕組みもあるが、[定例業務からのタスク生成箇所](https://github.com/paperclipai/paperclip/blob/v2026.1214.0/server/src/services/routines.ts#L1996-L2021)からは週報に必要な検査条件の自動付与までは確認できなかった。Vivantでは定例起動でも独立検査の完了を確定条件とする。
+- **定例と検査**　[定例業務](https://docs.paperclip.ing/guides/projects-workflow/routines/)の既定は前回処理中の集約と未実行分のスキップ。[レビュー順](https://docs.paperclip.ing/guides/power/execution-policy/)と[品質確認](https://github.com/paperclipai/paperclip/blob/v2026.1214.0/server/src/services/required-quality-review.ts#L44-L118)の仕組みもあるが、[定例業務からのタスク生成箇所](https://github.com/paperclipai/paperclip/blob/v2026.1214.0/server/src/services/routines.ts#L1996-L2021)からは週報に必要な検査条件の自動付与までは確認できなかった。VIVANTでは定例起動でも独立検査の完了を確定条件とする。
 
 ## 4　経営者が確認する頻度
 
-| タイミング | Paperclipの参考機能 | Vivantで経営者に示す判断材料 |
+| タイミング | Paperclipの参考機能 | VIVANTで経営者に示す判断材料 |
 |---|---|---|
 | 毎朝 | [Dashboard](https://docs.paperclip.ing/guides/day-to-day/dashboard/)、Inbox、進行中の仕事 | 今日自分が決めること、期限前に起動しなかった業務、解除できる人 |
 | 会議中 | チャット、担当と成果物、過去の実行 | 秘書が担当者と検査者を招き、両者の指摘を資料の元の行へ戻す |
 | 金曜 | 定例業務の履歴、[承認](https://docs.paperclip.ing/guides/day-to-day/approvals/)、[Costs](https://docs.paperclip.ing/guides/day-to-day/costs/) | 実行成功と人による採用を分ける。再作業・音声・映像も含めた確定1件の費用 |
 | 週次・月次 | [技能の試験と版管理](https://docs.paperclip.ing/guides/org/skills/#skill-studio)、[社員からの改善意見](https://docs.paperclip.ing/administration/agent-commentary/) | 提案を採用・却下・継続検証に分類し、[3ケース](../examples/weekly-sales/README.md)を再試験。担当と見直し日を決める |
 
-[機能から得た設計上の教訓](paperclip-fit.md)と[Vivantのアーキテクチャ](architecture.md)も参照。
+[機能から得た設計上の教訓](paperclip-fit.md)と[VIVANTのアーキテクチャ](architecture.md)も参照。

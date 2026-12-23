@@ -17,7 +17,7 @@ import { reviewPrices } from './priceReview.ts'
 import { fetchOfficialRates } from './officialRates.ts'
 import type { MatchOptions, PriceInference } from './priceMatching.ts'
 import { catalogEvidence, fetchOfficialCatalog, offeringKey } from './officialCatalog.ts'
-import { meetingFacts, meetingLabel, meetingScope } from './meetingReport.ts'
+import { dailyRetirements, meetingFacts, meetingLabel, meetingScope } from './meetingReport.ts'
 import { japanDate, nextBusinessDay } from './businessDay.ts'
 import { writeBoardDraft } from './blogAuthor.ts'
 import { conveneAdvisory, type AdvisoryRecord } from './advisory.ts'
@@ -101,6 +101,18 @@ function catalog(data: OfficialCatalog): Prepared {
   const before = snapshot(prior),
     after = snapshot(data)
   if (!after.listed.size) throw Error('提供中のモデル一覧が空です。')
+  // Compare the parsed retirement dates with the captured source cells before
+  // replacing dates and version names with relative labels for the model.
+  if (refs) {
+    for (const [, raw, name, version] of refs.retirement.values()) {
+      const key = JSON.stringify([modelKey(name), version || '—'])
+      const normalized = raw.replace(/\s+/g, ' ')
+      const sourceDate = Date.parse(normalized.includes(',') ? normalized + ' UTC' : normalized)
+      const current = after.dates.get(key)
+      if (!current || !Number.isFinite(sourceDate) || Date.parse(current.date) !== sourceDate)
+        throw Error('廃止日の原表と台帳のモデル版・日付が一致しません。')
+    }
+  }
   const initial = !before.listed.size && !before.dates.size
   // Version labels can be dates. Compare the original version on the server
   // and use a stable reference within the report for each model/version pair.
@@ -146,27 +158,38 @@ function catalog(data: OfficialCatalog): Prepared {
   // Validate each offering against the source cell. Report each distinct model
   // only once, even when it occurs in several deployment types and regions.
   const byType = new Map<string, Set<string>>()
+  let verifiedCells = 0
   for (const m of data.models) {
     const proof = refs?.availability.get(m.id)
+    const cells = new Set<string>()
     for (const { type, version, regions } of m.offerings ?? []) {
       if (!type.trim() || !version.trim() || !regions.length)
         throw Error('モデルの提供形態、版、地域を確認できません。')
       for (const region of regions) {
-        const ref = proof?.get(offeringKey(type, version, region))
+        const key = offeringKey(type, version, region)
+        const ref = proof?.get(key)
         if (
           refs &&
           (!ref ||
             modelKey(ref[1]) !== modelKey(m.id) ||
+            ref[2] !== version ||
+            ref[3] !== region ||
             ref[4] !== '✅' ||
             refs.tables.get(ref[0].split('.')[0])?.heading !== type)
         )
           throw Error('提供形態別の原表とモデル版・地域の対応を確認できません。')
+        cells.add(key)
       }
       const ids = byType.get(type) ?? new Set<string>()
       ids.add(modelKey(m.id))
       byType.set(type, ids)
     }
+    if (proof && cells.size !== proof.size)
+      throw Error('提供形態別の原表とモデル版・地域の件数が一致しません。')
+    verifiedCells += cells.size
   }
+  if (refs && [...refs.availability.values()].reduce((n, rows) => n + rows.size, 0) !== verifiedCells)
+    throw Error('提供形態別の原表にある掲載行が台帳にありません。')
   const listings = [...after.listed].map(([key, id]) => {
     const ref = refs?.availability.get(id)?.values().next().value
     if (refs && (!ref || modelKey(ref[1]) !== key || !ref[2] || ref[4] !== '✅'))
@@ -201,9 +224,22 @@ function catalog(data: OfficialCatalog): Prepared {
     : data.servicesWarning
       ? '・Foundry Tools 更新見送り'
       : ''
-  const total = snapshot(merged).dates.size
-  if (total !== dates.length + absent.length)
-    throw Error('モデル台帳の廃止日と履歴の件数に矛盾があります。')
+  const combined = snapshot(merged)
+  const total = combined.dates.size
+  const reached = [...after.dates.values()].filter(({ date }) => date <= data.asOf).length
+  const future = dates.filter((row) => row[3] === '取得日より後').length
+  if (
+    combined.listed.size !== after.listed.size ||
+    [...after.listed.keys()].some((id) => !combined.listed.has(id)) ||
+    before.listed.size + added.length !== listings.length + removed.length ||
+    before.dates.size + fresh.length !== total ||
+    total !== dates.length + absent.length ||
+    reached + future !== dates.length ||
+    [...before.dates, ...after.dates].some(
+      ([key, entry]) => combined.dates.get(key)?.date !== (after.dates.get(key) ?? entry).date,
+    )
+  )
+    throw Error('モデル台帳の掲載状況・廃止日と履歴に矛盾があります。')
   const summary =
     '掲載モデル ' +
     listings.length +
@@ -216,6 +252,22 @@ function catalog(data: OfficialCatalog): Prepared {
     text: JSON.stringify({
       集計: summary,
       比較区分: initial ? '初回取得。前回比較はできない' : '前回台帳との比較',
+      原本照合: {
+        掲載基準: '提供形態・版・地域の組み合わせが一つでもあれば掲載。同じモデルは1件と数える。',
+        ...(refs
+          ? {
+              提供を確認した組合せ数: verifiedCells,
+              組合せの単位: 'モデル・提供形態・版・地域',
+              廃止日を照合したモデル版数: refs.retirement.size,
+            }
+          : { 原表位置: '記録なし。入力された台帳の範囲で集計。' }),
+        廃止日基準:
+          '今回の公式表に廃止日がある各版について、取得日（UTC）以前を到来、取得日より後を未到来とする。前回のみの履歴は含めない。',
+        取得日までに到来: reached,
+        取得日より後: future,
+        比較条件:
+          '同じモデル・同じ版の前回廃止日より早ければ前倒し、遅ければ延期。掲載終了や日付の到来だけで個別配備の稼働状況は判定しない。',
+      },
       出典: Object.fromEntries(data.source.split('\n').map((url, i) => ['ABC'[i], url])),
       ...(services && {
         サービス出典: data.serviceSource,
@@ -242,7 +294,7 @@ function catalog(data: OfficialCatalog): Prepared {
       対象: 'Aのいずれかの提供形態・地域で✅があるモデル。掲載終了と廃止は別。配備・利用許可は変更しない。廃止日はB予定表・C履歴で日付確定の基盤モデル全版（掲載外含む）。',
       提供形態別の掲載数_重複あり: Object.fromEntries([...byType].map(([type, ids]) => [type, ids.size])),
       照合方法:
-        'VivantがモデルIDの空白とハイフンを除き小文字化し、掲載はID、廃止日はIDと版で照合。実在する日付で、今回の表内に同じ版の廃止日が複数あれば一致することを確認済み。' +
+        'VIVANTがモデルIDの空白とハイフンを除き小文字化し、掲載はID、廃止日はIDと版で照合。実在する日付で、今回の表内に同じ版の廃止日が複数あれば一致することを確認済み。' +
         '版番号は資料内の参照で、新旧順や実際の版名を表さない。原表位置は資料記号・HTML表番号・行番号。掲載は提供を確認した版と地域の一例を示す。',
       掲載照合: {
         前回: before.listed.size,
@@ -345,11 +397,13 @@ export async function preparePreset(
   // Compare role labels before any model call. Masked names neither prove
   // nor disprove overlapping responsibilities.
   const roleNumbers = new Map<string, number>()
-  if (eligible)
-    for (const j of jobs)
-      for (const { role } of j.steps)
-        if (!roleNumbers.has(role)) roleNumbers.set(role, roleNumbers.size + 1)
+  for (const j of jobs) {
+    for (const { role } of j.steps) {
+      if (!roleNumbers.has(role)) roleNumbers.set(role, roleNumbers.size + 1)
+    }
+  }
   const now = Date.now()
+  const daily = id === 'daily' ? dailyRetirements(jobs, state.setup, now) : undefined
   function timing(at?: string) {
     if (!at) return '記録なし'
     const time = Date.parse(at)
@@ -359,7 +413,7 @@ export async function preparePreset(
   // Only operating metrics. Never embed prior agendas or meeting transcripts recursively.
   return {
     text: JSON.stringify({
-      出典: 'Vivant業務台帳',
+      出典: 'VIVANT業務台帳',
       計測範囲: meetingScope,
       範囲: eligible
         ? '横断改善が可能な通常業務のみ。定例業務は対象外'
@@ -373,13 +427,23 @@ export async function preparePreset(
       ...(eligible && {
         職務の照合: '職務番号の一致は名称の一致のみ。作業の重複、同一担当、業務統合の根拠は別途確認する。',
       }),
+      ...(daily && {
+        職務の照合:
+          '業務は「番号」で、各工程は業務番号と工程順（1から）で参照。職務と職務番号は工程順。名称が伏字でも業務番号と職務番号で示せる。職務番号の一致は名称の一致だけを表し、同一人物や作業の重複は示さない。',
+        廃止予定の点検: daily.summary,
+      }),
       業務: jobs.map((j, i) => {
         const notices = assignmentMigrationNotices(j, state.setup)
         return {
           ...facts[i],
           職務: j.steps.map((s) => meetingLabel(s.role)),
-          ...(eligible && { 職務番号: j.steps.map((s) => roleNumbers.get(s.role)) }),
-          モデル移行: notices.length ? '廃止予定の候補あり' : '候補の記録なし',
+          職務番号: j.steps.map((s) => roleNumbers.get(s.role)),
+          ...(daily && { 廃止日点検: daily.rows[i] }),
+          モデル移行: notices.length
+            ? daily
+              ? '移行検討対象あり'
+              : '廃止予定の候補あり'
+            : '候補の記録なし',
           モデル移行候補: notices,
           次の点検: timing(j.nextReviewAt),
         }

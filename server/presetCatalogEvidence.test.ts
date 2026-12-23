@@ -107,6 +107,10 @@ test('公式3表から掲載107件・廃止日269件を再計数でき、前回�
   assert.deepEqual(proof.掲載原表の区分と列見出し.A3.columns, ['Model', 'Version', 'canadacentral'])
   assert.equal(listings.length, 107)
   assert.equal(dates.length, 269)
+  assert.equal(proof.原本照合.提供を確認した組合せ数, 108)
+  assert.equal(proof.原本照合.廃止日を照合したモデル版数, dates.length)
+  assert.equal(proof.原本照合.取得日までに到来, dates.filter((r) => r[3] === '取得日までに到来').length)
+  assert.equal(proof.原本照合.取得日より後, dates.filter((r) => r[3] === '取得日より後').length)
   const row = (model: string) => dates.find((r) => r[0] === model)!
   assert.deepEqual(
     listings.find((r) => r[0] === 'model-106'),
@@ -156,6 +160,11 @@ test('日付を含む版は同一版だけを比較し、初回・前倒し・�
     return { data: feed.data, proof: JSON.parse(packet.text) }
   }
   const initial = await collect(first)
+  assert.equal(initial.proof.原本照合.廃止日を照合したモデル版数, undefined)
+  assert.match(initial.proof.原本照合.原表位置, /記録なし/)
+  const boundary = await collect([{ version: 'boundary', date: initial.data.asOf }, first[0]])
+  assert.equal(boundary.proof.原本照合.取得日までに到来, 1)
+  assert.equal(boundary.proof.原本照合.取得日より後, 1)
   assert.match(initial.proof.比較区分, /初回取得/)
   assert.equal(initial.proof.掲載照合.初回, 1)
   assert.equal(initial.proof.廃止日照合.初回, 2)
@@ -170,6 +179,8 @@ test('日付を含む版は同一版だけを比較し、初回・前倒し・�
   assert.equal(proof.廃止日照合.新規, 1)
   assert.equal(proof.廃止日照合.今回表になく履歴保持, 1)
   assert.equal(proof.廃止日照合.反映後台帳, 3)
+  assert.equal(proof.原本照合.取得日までに到来, 0)
+  assert.equal(proof.原本照合.取得日より後, 2)
   assert.equal(proof.廃止日変更_モデル版方向[0][2], '前倒し')
   assert.notEqual(proof.廃止日変更_モデル版方向[0][1], proof.廃止日新規_モデル版[0][1])
   assert.deepEqual(data.models[0].retirements, [next[0], first[1], next[1]])
@@ -238,6 +249,15 @@ test('異なる提供形態の同じIDは一度だけ掲載し、前回の地域
   assert.equal(removed.offerings, undefined)
   assert.deepEqual(removed.regions, [])
   assert.deepEqual(removed.retirements, [oldDate])
+  const retirement = data.models.find((m) => m.id === 'future')!.retirements![0]
+  const original = retirement.date
+  retirement.date = oldDate.date
+  await assert.rejects(collect(), /廃止日の原表/)
+  retirement.date = original
+  const offerings = data.models.find((m) => m.id === 'zonal')!.offerings!
+  const last = offerings.pop()!
+  await assert.rejects(collect(), /原表とモデル版・地域の件数/)
+  offerings.push(last)
   data.models.find((m) => m.id === 'zonal')!.offerings![1].regions.push('eastus')
   await assert.rejects(collect(), /原表とモデル版・地域/)
 })

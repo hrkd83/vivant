@@ -1,6 +1,6 @@
 # AIモデルの接続と認証
 
-[初期設定](http://127.0.0.1:4317/#setup)または[外部接続の AIモデル](http://127.0.0.1:4317/#connections)で、モデルごとに接続先と認証を設定します。モデルを配備した Foundry を直接使う場合は「Foundry 直接接続」、社内ゲートウェイを通す場合は「API Management（APIM）」を選びます。Vivant がモデルを配備したり、アクセス権を変更したりすることはありません。
+[初期設定](http://127.0.0.1:4317/#setup)または[外部接続の AIモデル](http://127.0.0.1:4317/#connections)で、モデルごとに接続先と認証を設定します。モデルを配備した Foundry を直接使う場合は「Foundry 直接接続」、社内ゲートウェイを通す場合は「API Management（APIM）」を選びます。VIVANT がモデルを配備したり、アクセス権を変更したりすることはありません。
 
 <a id="check"></a>
 
@@ -35,7 +35,7 @@ URL と必要な設定を入力すると、画面に操作ごとのリクエス�
 | 直接入力 | ローカル版で暗号化保存を利用できる場合に選べます。「ゲートウェイURL」には任意のベースパスも指定できます。パスの各区間には半角英数字と `.`、`_`、`~`、`-` を使えます。`.` や `..` だけの区間は指定できません。URL を変更すると入力欄のキーは消えるので、宛先を確認してから入力してください。サーバーで URL やキーを事前設定する必要はありません。 |
 | サーバー設定名 | サーバーの `VIVANT_MODEL_GATEWAY_ORIGIN` が URL の初期値になります。サーバーの購読キーは入力した URL がこの設定と完全に一致する場合だけ使えます。ベースパスは指定できません。画面には `VIVANT_APIM_KEY_MAIN` などの環境変数名を入力します。変数名は `VIVANT_APIM_KEY_` に続けて英大文字、数字、アンダースコアを 1〜64 文字指定します。 |
 
-たとえば購読キーを直接入力するテキストモデルで `https://models.example.org/team` と入力すると、画面に `POST https://models.example.org/team/models/openai/v1/responses` と表示されます。Vivant は画面に入力した URL に次の[操作別のパス](../server/modelGateway.ts)を付けます。購読キーは `api-key` ヘッダーだけに設定します。直接接続用の `VIVANT_MODEL_KEY_*` や Entra トークンを APIM に送信することはありません。
+たとえば購読キーを直接入力するテキストモデルで `https://models.example.org/team` と入力すると、画面に `POST https://models.example.org/team/models/openai/v1/responses` と表示されます。VIVANT は画面に入力した URL に次の[操作別のパス](../server/modelGateway.ts)を付けます。購読キーは `api-key` ヘッダーだけに設定します。直接接続用の `VIVANT_MODEL_KEY_*` や Entra トークンを APIM に送信することはありません。
 
 | 操作 | パス | 利用条件 |
 | --- | --- | --- |
@@ -51,7 +51,7 @@ PDFの解析時は対象ページを `pages` で指定します。APIM 経由で
 
 Speech の直接接続では Ogg Opus を使います。
 
-この APIM 接続では、購読キーを使った呼び出しが同じ購読として扱われます。エージェント単位の Entra 認証には、ゲートウェイ側のトークン検証と ID 別の権限設定、Vivant 側のエージェント別トークン取得が必要です。APIM が Azure への転送に使うマネージド ID だけでは、呼び出したエージェントを識別できません。
+この APIM 接続では、購読キーを使った呼び出しが同じ購読として扱われます。エージェント単位の Entra 認証には、ゲートウェイ側のトークン検証と ID 別の権限設定、VIVANT 側のエージェント別トークン取得が必要です。APIM が Azure への転送に使うマネージド ID だけでは、呼び出したエージェントを識別できません。
 
 ## Foundry や Azure AI サービスに直接接続する場合
 
@@ -69,7 +69,7 @@ URL にポート番号、ユーザー名、クエリ、プロジェクト名、�
 
 - **Translator、Vision、Content Safety**　`https://<名前>.cognitiveservices.azure.com` を使います。Translator のリージョンはグローバルなら空欄にし、地域指定またはマルチサービスのリソースなら `japaneast` などを指定します。指定した値を `Ocp-Apim-Subscription-Region` で送ります。
 - **Content Understanding**　`https://<名前>.services.ai.azure.com` を使います。音声・動画の解析には Azure 側で既定の生成モデルと埋め込みモデルを設定します。
-- **Foundry IQ**　Azure AI Search の `https://<名前>.search.windows.net` と既存のナレッジベース名を指定します。検索権限を持つ ID または検索サービスの API キーを使います。検索結果を業務に追加する前に、資料の共有範囲を確認してください。
+- **Foundry IQ（外部接続）**　[標準の知識基盤](foundry-iq.md)は自動構築され、ここへの登録は不要です。手動検索や全社文書で使う別の Azure AI Search の `https://<名前>.search.windows.net` と既存のナレッジベース名を指定します。検索権限を持つ ID または検索サービスの API キーを使います。検索結果を業務に追加する前に、資料の共有範囲を確認してください。
 - **Custom Vision**　予測リソースの `https://<名前>.cognitiveservices.azure.com` と予測キーを使います。プロジェクト ID（UUID）、公開済みイテレーションの公開名、予測の種類（画像分類・物体検出）を指定します。
 - **Immersive Reader**　`https://<名前>.cognitiveservices.azure.com` と専用の Entra アプリを使います。サーバーに `VIVANT_READER_SUBDOMAIN`（URL の「名前」の部分）、`VIVANT_READER_TENANT_ID`、`VIVANT_READER_CLIENT_ID`、`VIVANT_READER_CLIENT_SECRET` を設定します。両 ID は GUID で、クライアント ID は通常の `AZURE_CLIENT_ID` と分けます。閲覧時にブラウザーがアクセストークンと文章を Microsoft の閲覧画面に渡すため、専用アプリには対象の Reader リソースに必要な権限だけを付与してください。
 
@@ -81,13 +81,13 @@ URL にポート番号、ユーザー名、クエリ、プロジェクト名、�
 
 | 実行場所 | サーバー側の設定 |
 | --- | --- |
-| Node.js で直接起動 | `VIVANT_RUNTIME` を未設定にします。サーバーを実行するユーザーが Azure CLI で `az login` し、該当テナントのサブスクリプションを選びます。Vivant は [az account get-access-token](https://learn.microsoft.com/en-us/cli/azure/account?view=azure-cli-latest#az-account-get-access-token) でトークンを取得します。 |
+| Node.js で直接起動 | `VIVANT_RUNTIME` を未設定にします。サーバーを実行するユーザーが Azure CLI で `az login` し、該当テナントのサブスクリプションを選びます。VIVANT は [az account get-access-token](https://learn.microsoft.com/en-us/cli/azure/account?view=azure-cli-latest#az-account-get-access-token) でトークンを取得します。 |
 | ローカルコンテナ | `VIVANT_RUNTIME=local-container` のアプリコンテナに `AZURE_TENANT_ID` と `AZURE_CLIENT_ID` を GUID で設定し、下記のどちらかの資格情報を渡します。端末の Azure CLI へのログインはコンテナに引き継がれません。 |
 | Azure Container Apps | `VIVANT_RUNTIME=azure` にし、ユーザー割り当てマネージド ID のクライアント ID を `AZURE_CLIENT_ID` に指定します。[Container Apps が発行する ID 用のローカルエンドポイントとヘッダー](https://learn.microsoft.com/en-us/azure/container-apps/managed-identity)を使います。`IDENTITY_ENDPOINT` と `IDENTITY_HEADER` はプラットフォームが設定します。 |
 
 ローカルコンテナでは [Microsoft Entra のクライアント資格情報フロー](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-client-creds-grant-flow)を使用します。認証先は `https://login.microsoftonline.com/<テナントID>/oauth2/v2.0/token` に固定しています。ホスト側で環境変数を設定しただけではアプリに渡りません。コンテナの起動設定で次のいずれかをアプリに渡してください。
 
-- **フェデレーション**　外部の発行者と Entra アプリの信頼関係を設定し、発行者が更新する署名済み JWT を読み取り専用でマウントします。`AZURE_FEDERATED_TOKEN_FILE` にコンテナ内の絶対パスを指定します。Vivant は JWT の発行・更新を行いません。この設定があるときは、ファイルが不正でもクライアントシークレットを使用しません。
+- **フェデレーション**　外部の発行者と Entra アプリの信頼関係を設定し、発行者が更新する署名済み JWT を読み取り専用でマウントします。`AZURE_FEDERATED_TOKEN_FILE` にコンテナ内の絶対パスを指定します。VIVANT は JWT の発行・更新を行いません。この設定があるときは、ファイルが不正でもクライアントシークレットを使用しません。
 - **サービスプリンシパルのシークレット**　`AZURE_CLIENT_SECRET` にシークレットの値を渡します。リポジトリ、画面の接続先、コマンド履歴に値を残さず、実行用の秘密情報として管理してください。
 
 ## API キーを利用する場合

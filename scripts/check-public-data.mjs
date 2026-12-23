@@ -5,7 +5,7 @@ import { accessSync, constants, existsSync, lstatSync, readdirSync, readFileSync
 import { blockedPath, checkText } from "./public-data-rules.mjs";
 import { issueCheckpoint, prepareCheckpoint, verifiedCheckpoint } from "./public-data-checkpoint.mjs";
 
-// Only public media from Vivant's original commit, at the exact published paths.
+// Only public media from VIVANT's original commit, at the exact published paths.
 const reviewedAssets = {
   "art/hayato/Hayato-call.mp4": "fb115e155237c7256445a0d23790074c0d673b9104db128c2c643b262b5f6977",
   "art/hayato/Hayato-entrance.mp4": "d2c61ad39b05a1ee12344971f6658a3e26861927885b49d96684bd636b36cf5b",

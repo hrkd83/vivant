@@ -45,11 +45,15 @@ export function blogEdits(input: unknown) {
         title: { type: 'string' },
         changes: {
           type: 'array',
+          maxItems: editable.length,
           items: {
             type: 'object',
             additionalProperties: false,
             required: ['number', 'text'],
-            properties: { number: { type: 'integer' }, text: { type: 'string' } },
+            properties: {
+              number: { type: 'integer', ...(editable.length && { enum: [...editable] }) },
+              text: { type: 'string' },
+            },
           },
         },
       },
@@ -107,10 +111,21 @@ function compareDraft(input: string, output: string) {
 export function publicationReview(id: PresetId | undefined, input: unknown, output: unknown) {
   if ((id !== 'blog' && id !== 'advisory') || typeof output !== 'string') return {}
   checkCopy(output)
+  // Only certify a document that round-trips through the strict plain-text parser.
+  const report = id === 'advisory' && reportFields(output)
   return {
     送信前の照合: {
       生成本文の代表的な伏字記号: '検出なし',
-      ...(id === 'advisory' && reportFields(output) && { 役割の定義: roleDuties }),
+      ...(report && {
+        役割の定義: roleDuties,
+        対外発信時の最終承認: { 人間の決裁が必須: true, AI代行可: false, 決裁権限: '組織の規程を別途確認' },
+        納品形式の照合: {
+          形式: '平文',
+          本文の行頭に各一回ある見出し: Object.keys(report).map((key) => '【' + key + '】'),
+          順序: '指定順',
+          確認対象: '平文から抽出した各欄。見出しと役割を付け直した結果は納品本文と完全一致',
+        },
+      }),
       ...(id === 'blog' && typeof input === 'string' && { 原稿との比較: compareDraft(input, output) }),
     },
   }

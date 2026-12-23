@@ -68,9 +68,9 @@ function simulatedBoard({ 担当, 審議資料 }) {
     return JSON.stringify({
       instructions: ['原典と照らして差異を確認', '変更を一覧化', '原典の行番号を追記'],
     })
-  if (担当 === '組織デザイナー' && 審議資料.在籍者.member_2.role === '作成') {
+  if (担当 === '組織デザイナー' && 審議資料.在籍者[1].role === '作成') {
     return JSON.stringify({
-      staff: { step_1: 'member_1', step_2: 'member_2', step_3: 'member_2' },
+      staff: { step_1: 1, step_2: 2, step_3: 2 },
       additions: [],
     })
   }
@@ -112,7 +112,7 @@ globalThis.fetch = async (input, init) => {
                 next: '資料を確認する',
               })
             : instructions.includes('AIハヤト') && typeof JSON.parse(prompt).相談 === 'string'
-              ? JSON.parse(prompt).相談.includes('Vivant')
+              ? JSON.parse(prompt).相談.includes('VIVANT')
                 ? 'AIチームに仕事を任せられますよ。'
                 : JSON.parse(prompt).相談.includes('毎週月曜')
                   ? '一覧を作った後、誰が確認しますか？'

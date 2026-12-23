@@ -120,7 +120,7 @@ test('定例6件を製品承認で登録し、設定後の再起動で組織接�
   assert.equal(ensurePresetAssignments(state), false)
   await db.change('init', 0, () => ({
     state,
-    event: { actor: 'Vivant', action: 'init', target: 'platform', label: '登録' },
+    event: { actor: 'VIVANT', action: 'init', target: 'platform', label: '登録' },
   }))
   const { state: after, seq } = (await db.read())!
   assert.deepEqual(after, state)
@@ -270,7 +270,7 @@ test('審議でデザイナーが事実照合の省略を提案しても定例�
     }
     if (role === '組織デザイナー') {
       assert.equal(agenda.改善後の事実照合の計画.required, true)
-      return answer({ staff: { step_1: 'member_1' }, additions: [] })
+      return answer({ staff: { step_1: 1 }, additions: [] })
     }
     if (role === 'CEO' && !agenda.審議)
       return answer({ role: 'CRO', action: 'keep', principle: '事実確認', why: '正確性' })

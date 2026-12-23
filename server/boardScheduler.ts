@@ -108,7 +108,7 @@ export function boardScheduler(
                 action: hold ? 'scheduleHeld' : 'inputRequired',
                 target,
                 label: reason,
-                actor: 'Vivant',
+                actor: 'VIVANT',
               },
             }
           })
@@ -181,7 +181,7 @@ export function boardScheduler(
                   action: 'boardHeld',
                   label: '定例業務を開始できませんでした。当日の自動再送を止めました。',
                   target,
-                  actor: 'Vivant',
+                  actor: 'VIVANT',
                 },
               }
             })
@@ -245,7 +245,7 @@ export function boardScheduler(
               draft.reviewError = '自動点検を保留しました。現在の設定を確認してください。'
               return {
                 state,
-                event: { action: 'boardHeld', label: draft.reviewError, target, actor: 'Vivant' },
+                event: { action: 'boardHeld', label: draft.reviewError, target, actor: 'VIVANT' },
               }
             }
             invalidatePortfolio(state, target, false)
@@ -256,7 +256,7 @@ export function boardScheduler(
             return {
               state,
               teamChange: draft,
-              event: { action: 'boardHeld', label: draft.boardError, target, actor: 'Vivant' },
+              event: { action: 'boardHeld', label: draft.boardError, target, actor: 'VIVANT' },
             }
           })
         } catch (e) {

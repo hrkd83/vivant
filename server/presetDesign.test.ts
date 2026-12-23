@@ -8,6 +8,22 @@ import {
   standardDesign,
 } from './presetDesign.ts'
 import type { Assignment } from './schema.ts'
+import { previousProductName, productName } from './productName.ts'
+
+test('旧表記の標準設計を変更せずに照合し、部分的な書き換えは認めない', () => {
+  for (const { id } of definitions) {
+    const original = presetDesign(id)
+    const saved = JSON.stringify(original).replaceAll(productName, previousProductName)
+    const job: Assignment = { ...JSON.parse(saved), id, model: '', approved: true, discussion: [], results: [] }
+    const before = structuredClone(job)
+    assert.equal(standardDesign(job), true, id)
+    assert.deepEqual(job, before)
+    assert.equal(standardDesign({ ...job, rules: job.rules + '変更' }), false)
+    if (id === 'prices' || id === 'catalog')
+      assert.equal(standardDesign({ ...job, steps: original.steps }), false)
+    if (id === 'blog') assert.equal(standardDesign({ ...job, brief: original.brief }), false)
+  }
+})
 
 test('標準承認はすべての定例業務で現行設計に完全一致する場合のみ有効', () => {
   for (const { id } of definitions) {
@@ -52,17 +68,17 @@ test('旧版のモデル台帳業務は当時の説明・取得範囲の組み�
   assert.equal(standardDesign(job), false)
 })
 
-test('単価とモデル台帳の原本照合はVivant、所見の作成と審査はAIが担当する', () => {
+test('単価とモデル台帳の原本照合はVIVANT、所見の作成と審査はAIが担当する', () => {
   for (const [id, rule] of [
     ['prices', priceReviewRule],
     ['catalog', catalogReviewRule],
   ] as const) {
     const job = presetDesign(id)
     assert.equal(job.factCheck.required, true)
-    assert.match(job.rules, /原本の検証と両者の検査に合格した場合に限り、Vivantが取得原本を台帳に反映/)
+    assert.match(job.rules, /原本の検証と両者の検査に合格した場合に限り、VIVANTが取得原本を台帳に反映/)
     assert.match(job.rules, /試行では反映しない/)
     for (const instruction of [job.steps[0].instruction, rule]) {
-      assert.match(instruction, /Vivant/)
+      assert.match(instruction, /VIVANT/)
       assert.match(instruction, id === 'prices' ? /金額.+適用日/ : /掲載状況.+廃止日/)
       assert.match(instruction, /差分の影響と注意点/)
       assert.match(instruction, /初回の比較不能や原本明細の省略は不備に当たらない/)

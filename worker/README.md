@@ -1,6 +1,6 @@
 # 旧試作・局所試験用の通知集約
 
-[旧試作](../examples/legacy-local/README.md)と単体での検証に使います。Vivant 本体からは呼び出しません。以下の `server/grouping.ts` と `server/grouping.test.ts` は `examples/legacy-local/server/` に移動しました。
+[旧試作](../examples/legacy-local/README.md)と単体での検証に使います。VIVANT 本体からは呼び出しません。以下の `server/grouping.ts` と `server/grouping.test.ts` は `examples/legacy-local/server/` に移動しました。
 
 Rust 標準ライブラリだけで動くローカルワーカーです。各通知に設定済みの案件 ID ごとに、通知 ID を初出順にまとめます。同じ案件への再送は 1 件として数え、複数の案件で同じ通知 ID を使った入力は全件を拒否します。実際の監視システムへの接続や脅威判定は行いません。
 

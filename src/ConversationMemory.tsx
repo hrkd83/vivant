@@ -326,7 +326,7 @@ export function MemoryPanel({
           )}
         </section>
         <p className="memory-desc">
-          テキストと話者別の音声字幕をVivantの台帳に保存します。音声そのものは保存しません。字幕や要約には誤りがあり得ます。
+          テキストと話者別の音声字幕をVIVANTの台帳に保存します。音声そのものは保存しません。字幕や要約には誤りがあり得ます。
         </p>
         {!!records.length && (
           <details>

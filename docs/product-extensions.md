@@ -1,4 +1,4 @@
-# Vivant 追加仕様案 v0.2　仕事の引き継ぎと改善
+# VIVANT 追加仕様案 v0.2　仕事の引き継ぎと改善
 
 2026年12月16日　｜　[比較調査と出典](oss-research.md) · [仕様 v0.1](product-spec.md) · [従来の画面案](cockpit.html) · [営業週報の検証例](../examples/weekly-sales/README.md)
 

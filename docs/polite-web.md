@@ -59,18 +59,18 @@ HTMLの部分抽出では `h1`、`#news`、`.article`、`table.prices`、`sectio
 - 取得元に対して `VivantBot/1.0` と用途を名乗る。運営者は公開できる連絡先ページまたは問い合わせ用アドレスを `VIVANT_WEB_CONTACT` に設定できる。形式は `https://` で始まるURLまたは `mailto:` で始まるアドレス。設定値はアクセス先に伝わるため、公開情報だけを使う。
 - 同じオリジンへの処理を重ねず、前回の通信完了から2秒以上空ける。robots.txt の `Crawl-delay` が長い場合はそちらを優先する。[HTTP Retry-After](https://www.rfc-editor.org/rfc/rfc9110.html#section-10.2.3) に従い、429と5xxでは少なくとも1分間、401・403・407・451では少なくとも15分間取得を止める。その実行中に自動で再送しない。接続元のIPや識別名を変えて取り直す機能は設けない。拒否が続く場合は取得先の運営者に利用条件を確認し、公式APIや許可された情報源を選び直す。
 - robots.txt の同じユーザーエージェントの指定をまとめ、最長一致を採用。同じ長さなら許可を優先し、専用の指定がない場合は `*` を使う。ルールをプロセス内で最大15分間保持する。404・410の場合は指定なしと扱い、認証要求、転送、通信失敗などでは停止する。
-- [robots メタタグと X-Robots-Tag](https://developers.google.com/search/docs/crawling-indexing/robots-meta-tag) を確認する。Vivantでは `nofollow` をたどらず、`none`、`noindex`、`noarchive`、`nosnippet`、`noai` などを検出したページの利用を見送る。HTMLを部分抽出する場合も `data-nosnippet` の付いた要素を除外する。
+- [robots メタタグと X-Robots-Tag](https://developers.google.com/search/docs/crawling-indexing/robots-meta-tag) を確認する。VIVANTでは `nofollow` をたどらず、`none`、`noindex`、`noarchive`、`nosnippet`、`noai` などを検出したページの利用を見送る。HTMLを部分抽出する場合も `data-nosnippet` の付いた要素を除外する。
 - 公開HTTPSの標準ポートを使用する。IP直書き、認証情報、アンカー付きの起点、任意のクエリは受け付けない。起点のパラメータは `lang`、`locale`、`page`、`id`、`p`、`s`、`v`、`view`、`article`、`year` の短い英数字・ハイフン・下線のみ。DNSの全候補が公開IPであることを接続ごとに確認し、選んだアドレスに固定してTLSの接続先を検証する。
 - ログイン、Cookie送信、リダイレクト、フォーム送信は行わない。巡回は同じオリジンかつ起点のディレクトリ配下に限定。クエリ付きリンク、ダウンロード、追跡禁止、重複や明らかな操作用リンクを除く。1回の取得で候補にするリンクは先頭100件まで。
 - 取得は開始から60秒以内、Webへの通信は各12秒以内。UTF-8のHTMLは1ページ4 MiB、robots.txtは512 KiBまで。公開ページの本文抽出はネットワーク権限を持たない別プロセスで行い、1ページ4万文字または返却全体256 KiBを超えたら停止する。動的なページを読みたい場合は[動的ページのオフライン描画](web-renderer.md)を使う。
 
 [Foundryモデル台帳](../server/officialCatalog.ts)のMicrosoft Learn取得にも同じ通信制御を適用する。提供状況の各リージョンを含むタブ内の表は専用の解析処理で照合し、部分的な取得や形式の不一致で既存の台帳を置き換えない。
 
-Vivantのアプリでは、同じDBを使うプロセス間で[取得権と次回取得可能時刻](../server/webPacing.ts)を共有する。アプリを再起動しても待機は継続する。取得権の表にはオリジンのハッシュ・次回時刻・一時的な識別子と期限だけを保存する。通信中にDBトランザクションを保持しない。異常終了したプロセスの取得権は最終取得から90秒で失効する。DBにアクセスできない場合は取得を止める。独立した単体テストやDBを使わないCLIではプロセス内だけで調整する。検索サービス、登録されたAPI、企業情報の単発取り込みには、それぞれの別の通信仕様がある。
+VIVANTのアプリでは、同じDBを使うプロセス間で[取得権と次回取得可能時刻](../server/webPacing.ts)を共有する。アプリを再起動しても待機は継続する。取得権の表にはオリジンのハッシュ・次回時刻・一時的な識別子と期限だけを保存する。通信中にDBトランザクションを保持しない。異常終了したプロセスの取得権は最終取得から90秒で失効する。DBにアクセスできない場合は取得を止める。独立した単体テストやDBを使わないCLIではプロセス内だけで調整する。検索サービス、登録されたAPI、企業情報の単発取り込みには、それぞれの別の通信仕様がある。
 
 ## 公開HTMLの再利用と更新確認
 
-Firecrawlの[取得結果の再利用](https://docs.firecrawl.dev/features/fast-scraping)を参考に、Vivantでは[HTTPキャッシュの仕様](https://www.rfc-editor.org/rfc/rfc9111.html#section-4.2)に沿って公開元が示す鮮度を優先する。[通信処理](../server/webTransport.ts)で取得・解析と利用制限の検査が成功した場合に限り、[プロセス内のキャッシュ](../server/webCache.ts)で同じURLと取得元の識別名に対する公開HTMLを再利用する。別の業務で同じURLを読む場合も、その業務の取得範囲、robots.txt、ページの利用制限、抽出条件を適用する。
+Firecrawlの[取得結果の再利用](https://docs.firecrawl.dev/features/fast-scraping)を参考に、VIVANTでは[HTTPキャッシュの仕様](https://www.rfc-editor.org/rfc/rfc9111.html#section-4.2)に沿って公開元が示す鮮度を優先する。[通信処理](../server/webTransport.ts)で取得・解析と利用制限の検査が成功した場合に限り、[プロセス内のキャッシュ](../server/webCache.ts)で同じURLと取得元の識別名に対する公開HTMLを再利用する。別の業務で同じURLを読む場合も、その業務の取得範囲、robots.txt、ページの利用制限、抽出条件を適用する。
 
 - `s-maxage`、`max-age`、`Expires` の順で鮮度を判定し、`Date`・`Age`・通信時間を考慮する。再確認なしで使う期間は最長15分。HTMLに有効期限の明示がない場合や `no-cache` がある場合は毎回更新を確認する。
 - 期限が過ぎた後は `ETag`、`Last-Modified` があれば条件付きGETを使う。304で一致を確認できれば本文の再転送が不要になる。更新された200では新しい本文を解析する。照合できない304、取得失敗、利用拒否のときに古い本文で代用しない。
@@ -82,7 +82,7 @@ Firecrawlの[取得結果の再利用](https://docs.firecrawl.dev/features/fast-
 
 [検索処理](https://github.com/firecrawl/firecrawl/blob/main/apps/api/src/controllers/v2/search.ts)と[巡回候補の判定](https://github.com/firecrawl/firecrawl/blob/main/apps/api/src/scraper/WebScraper/crawler.ts)、[文書変換](https://github.com/firecrawl/firecrawl/blob/main/apps/api/src/scraper/scrapeURL/transformers/index.ts)を確認した。検索・リンク発見・取得可否の判定・抽出を分け、[巡回時の取得条件](https://docs.firecrawl.dev/api-reference/endpoint/crawl)から対象と除外の指定、巡回先に共通の抽出条件を持つ考え方を取り入れた。
 
-Vivantの検索先は組織で設定したResponses API。引用リンクは新しい接続許可にならない。巡回候補の絞り込みと本文抽出は独自実装で、Firecrawlへの通信、ソースの転用、Firecrawl本体の同梱はない。公開実装で利用されているCheerioやrobots-parserも比較対象とし、既存のparse5によるDOM解析、VivantBotの取得規則とundiciの接続先固定を維持した。アクセス制限やrobots.txtを無視する設定は用意しない。
+VIVANTの検索先は組織で設定したResponses API。引用リンクは新しい接続許可にならない。巡回候補の絞り込みと本文抽出は独自実装で、Firecrawlへの通信、ソースの転用、Firecrawl本体の同梱はない。公開実装で利用されているCheerioやrobots-parserも比較対象とし、既存のparse5によるDOM解析、VivantBotの取得規則とundiciの接続先固定を維持した。アクセス制限やrobots.txtを無視する設定は用意しない。
 
 <a id="company-site"></a>
 ## 企業サイトから会社のナラティブを仮入力する
@@ -113,12 +113,12 @@ Vivantの検索先は組織で設定したResponses API。引用リンクは新�
 
 - PDFはまずローカルで読みます。Azure Document Intelligence が有効なら、文字の少ないページには Read（OCR）、表や段組みがあるページには Layout を使います。財務資料と推定したPDFで補助が必要な場合や、両方の特徴が混在する場合は、文字認識もできる Layout を使います。1件につき1モデルを選び、補助が不要なPDFの原本は Document Intelligence に送りません。請求書用の Invoice は企業調査には使いません。
 - **1回の調査で最大3件、対象PDFの原本全体を送信します。** 解析対象は各PDFの先頭10ページのうち必要なページです。文字を抽出できなかったスキャンPDFは先頭10ページまで解析します。解析が失敗してもローカルで読めた本文は残します。「資料ごとの読取結果と見送り理由」で各PDFの解析方法、対象ページや見送り理由を確認できます。
-- Azure Language が有効で長い資料があるとき、最大5件、各3,000文字までの抜粋を送って重要な語句を抽出します。Vivantは原文にある語だけを抽出箇所の選定に使います。失敗した場合はサービスなしで続行し、結果にその旨を表示します。
+- Azure Language が有効で長い資料があるとき、最大5件、各3,000文字までの抜粋を送って重要な語句を抽出します。VIVANTは原文にある語だけを抽出箇所の選定に使います。失敗した場合はサービスなしで続行し、結果にその旨を表示します。
 - 各サービスとモデルには利用料が発生し得ます。送信済みの処理は画面から中止した場合にも課金されることがあります。
 
 ### 「資料から入力」でPDFを取り込む場合
 
 Azure Document Intelligence が有効なら、ここでも必要に応じて Read または Layout を自動で選びます。解析時は原本全体を送り、先頭10ページ以内の対象ページを処理します。利用料が発生します。
 
-- **手元のファイル**はまずVivant内で読み取ります。補完が必要な場合はモデルと対象ページを確認し、「原本を送信して読み取る」を押すと原本を送信します。送信しない場合は読み取れた本文を使うか、本文がないときは取り込みを取り消せます。
+- **手元のファイル**はまずVIVANT内で読み取ります。補完が必要な場合はモデルと対象ページを確認し、「原本を送信して読み取る」を押すと原本を送信します。送信しない場合は読み取れた本文を使うか、本文がないときは取り込みを取り消せます。
 - **公開URL**は「URLを取り込む」を押すと指定した1件を取得し、補完が必要なPDFの原本を追加の確認なしで送信します。

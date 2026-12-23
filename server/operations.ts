@@ -1,7 +1,7 @@
 import { Conflict } from './memoryStore.ts'
 export class RuntimeShutdown extends DOMException {
   constructor() {
-    super('Vivant is stopping', 'AbortError')
+    super('VIVANT is stopping', 'AbortError')
   }
 }
 

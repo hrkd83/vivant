@@ -1,7 +1,7 @@
 import { agentNameFor, type Employee } from './agentTypes.ts'
 
 // Local intent only. Foundry versions and instance identities cannot be inferred
-// from a Vivant definition revision, even when an Entra link already exists.
+// from a VIVANT definition revision, even when an Entra link already exists.
 export type HostedPlanInput = {
   employees: Pick<Employee, 'id' | 'status' | 'agent' | 'entra'>[]
 }

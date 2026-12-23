@@ -518,7 +518,7 @@ function ConnectionEditor({
               </div>
             ) : (
               <small>
-                Vivant の実行環境に、指定した{service ? 'サービス' : 'モデル'}を呼び出す権限が必要です。
+                VIVANT の実行環境に、指定した{service ? 'サービス' : 'モデル'}を呼び出す権限が必要です。
               </small>
             )}
           </>
@@ -678,7 +678,7 @@ export function ModelPluginDialog({
       {removing ? (
         <>
           <p>
-            Vivantからこの接続定義を解除します。{service ? 'Azure のリソース' : 'Foundryの配備'}
+            VIVANTからこの接続定義を解除します。{service ? 'Azure のリソース' : 'Foundryの配備'}
             と過去の業務記録は残ります。
           </p>
           <footer className="actions">
@@ -732,6 +732,28 @@ export function ModelPluginDialog({
                 />
               )}
               {reason && <p className="plugin-warning">{reason}</p>}
+              {plugin.operation === 'foundryIQ' && data.knowledgeSearch && (
+                <section className="stack" aria-label="Foundry IQ の自動検索">
+                  <h3>外部ナレッジの自動検索</h3>
+                  <small>標準の業務知識は登録不要です。<a href="#knowledge">作戦室の知識基盤</a>で状態を確認できます。</small>
+                  {data.knowledgeSearch === 'invalid' ? (
+                    <p className="plugin-warning">設定を読み取れません。検索対象と利用許可を確認してください。</p>
+                  ) : data.knowledgeSearch.length ? (
+                    <>
+                      {data.knowledgeSearch.map((policy) => (
+                        <p key={policy.label}>
+                          <strong>{policy.label} ・ 対象業務 {policy.count} 件</strong>
+                          <small>
+                            文字・音声相談 {policy.consultation ? 'あり' : 'なし'} ／ 業務実行 {policy.workflow ? 'あり' : 'なし'}
+                            {' ・ '}{policy.approved ? '接続許可を確認済み' : '接続の有効化と許可の照合が必要'}
+                          </small>
+                        </p>
+                      ))}
+                      <small>検索時は許可された語句を送ります。接続が無効になると、必須の検索が必要な処理は停止します。</small>
+                    </>
+                  ) : <p>全社文書の自動検索は未設定です。利用する場合は外部接続と Azure の配備設定で対象と用途を指定します。</p>}
+                </section>
+              )}
               {enabled && !reason && interactive(plugin.operation) && (
                 <ServiceRunner
                   data={data}
@@ -765,7 +787,7 @@ export function ModelPluginDialog({
                       ? '企業調査では長い資料の抜粋をこの接続先に送信し、重要な語句を抽出します。'
                       : interactive(plugin.operation)
                         ? '有効にすると、この画面や業務の入力欄から手動で送信できます。'
-                        : '有効にすると、Vivantはこの接続先に業務データを送信できます。'}
+                        : '有効にすると、VIVANTはこの接続先に業務データを送信できます。'}
                   {!service && '用途が合う場合は、廃止予定モデルからの自動切替の候補にもなります。'}
                   試行を含め、利用量に応じて費用が発生します。
                 </p>

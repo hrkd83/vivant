@@ -59,7 +59,7 @@ export const emblems = {
 const responsibility: Record<BoardRole, string> = {
   CEO: '移管時はAIチームが求められる成果と品質を再現できるか確かめます。移管後は部門を越えて業務の流れを最初から最後までたどり、工程とチーム編成を見直します。',
   CAIO: 'AI社員の負荷と役割の偏りを調べ、配置や育成を判断します。報酬には評価や推論資源の配分を提案します。',
-  CTO: 'Vivantの実行基盤、接続先、モデルの適合性を確認し、成果物を知識資産として再利用できるか検討します。',
+  CTO: 'VIVANTの実行基盤、接続先、モデルの適合性を確認し、成果物を知識資産として再利用できるか検討します。',
   CFO: 'チームの規模や推論回数、手戻りを踏まえ、移管の効果が投資に見合うかを判断します。',
   CRO: '情報の目的外利用、権限の逸脱、取り消せない操作を防ぐ仕組みを独立して点検します。',
 }
@@ -161,6 +161,7 @@ export function BoardRoom({ jobs, directory, agents, data, send, busy }: Directo
       job.board ||
       job.candidate ||
       job.lastReview ||
+      job.improvementFollowUp ||
       job.boardError ||
       job.boardHistory?.length ||
       status === 'review',
@@ -186,7 +187,7 @@ export function BoardRoom({ jobs, directory, agents, data, send, busy }: Directo
       {priority && panel}
       <div className="board-purpose">
         <h3>
-          Vivantの目的 <LockKeyhole aria-label="編集不可" />
+          VIVANTの目的 <LockKeyhole aria-label="編集不可" />
         </h3>
         <p>{vivantPurpose}</p>
       </div>
@@ -238,7 +239,7 @@ export function BoardRoom({ jobs, directory, agents, data, send, busy }: Directo
             employee={selectedMember}
             agents={agents}
             runtime={data.runtime}
-            unit="Vivant本部 · 経営ボード"
+            unit="VIVANT本部 · 経営ボード"
             duty={mandates[selected]}
             dutyTitle="審議の責任範囲"
           />
@@ -953,6 +954,22 @@ export function BoardReport({
             ? '全員が承認し、初回の実行を待っています。'
             : '審議を受け付けました。まもなく開始します。'}
         </p>
+      )}
+      {!processing && job.improvementFollowUp && (
+        <div className="note">
+          <strong>現行版の継続を全員が承認</strong>
+          <p>
+            改善案は
+            {job.improvementFollowUp.decision.trial?.remedy === 'measurement' ? '比較計測' : '照合資料'}
+            が不足したため適用していません。
+            新しい実績が品質確認を通過した後の日次点検で、改善の必要性を改めて判断します。手動の承認操作は不要です。
+          </p>
+          <TrialRecords decision={job.improvementFollowUp.decision} data={data} />
+          <details>
+            <summary>前回の改善案と指摘を確認　{date(job.improvementFollowUp.decision.at)}</summary>
+            <BoardRecord record={job.improvementFollowUp.decision} data={data} />
+          </details>
+        </div>
       )}
       {!processing && needsHuman(job) && (
         <p className="note">
