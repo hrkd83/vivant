@@ -6,6 +6,10 @@ import { wavDuration } from './speech.ts'
 import { boundedJson, negotiateLive } from './voice.ts'
 import { checkOpus, checkPng, unitVectors } from './workTools.ts'
 import { documentReceipt } from './documentGateway.ts'
+import { probeMedia } from './azureMedia.ts'
+import { probeTextService } from './azureTextServices.ts'
+import { probeReader } from './immersiveReader.ts'
+import type { InteractiveService } from './azureServices.ts'
 
 type Auth = { url: string; model: string; headers: Record<string, string>; gateway?: true; target?: string }
 
@@ -113,7 +117,7 @@ function silence() {
 }
 
 function payload(
-  operation: Exclude<PluginOperation, 'voice'>,
+  operation: Exclude<PluginOperation, 'voice' | InteractiveService>,
   { model, gateway }: Auth,
   headers: Record<string, string>,
 ) {
@@ -163,7 +167,11 @@ function payload(
   }
 }
 
-async function validate(operation: Exclude<PluginOperation, 'voice'>, auth: Auth, res: Response) {
+async function validate(
+  operation: Exclude<PluginOperation, 'voice' | InteractiveService>,
+  auth: Auth,
+  res: Response,
+) {
   if (operation === 'read') {
     // Only confirm acceptance. Never forward credentials to a response URL.
     const endpoint = new URL(auth.url)
@@ -270,6 +278,11 @@ export async function checkModelOperation(
   try {
     signal.throwIfAborted()
     if (operation === 'voice') await probeVoice(auth, signal, request)
+    else if (operation === 'immersiveReader') await probeReader(auth, signal, request)
+    else if (operation === 'contentUnderstanding' || operation === 'vision' || operation === 'customVision')
+      await probeMedia(operation, auth, signal, request)
+    else if (operation === 'translator' || operation === 'contentSafety' || operation === 'foundryIQ')
+      await probeTextService(operation, auth, signal, request)
     else {
       const headers = { ...auth.headers }
       const body = payload(operation, auth, headers)

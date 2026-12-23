@@ -38,6 +38,7 @@ import { TrialEvidence } from './TrialEvidence'
 import { factCheckNote, QualityPlan, workflowCounts } from './WorkflowDiagram'
 import { decisionFor, ExecutionModels, executionModels, ModelChanges } from './ExecutionModels'
 import { MediaReview, useWorkAudio } from './WorkMedia'
+import { ServiceInput } from './ServiceRunner'
 import { RoutineInput } from './Routine'
 import './Board.css'
 
@@ -1164,6 +1165,11 @@ export function TrialInput({ job, data, send, busy }: Props & { job: Assignment 
               }
             />
           </label>
+          <ServiceInput
+            data={data}
+            disabled={busy}
+            append={(result) => setText((prior) => [prior, result].filter(Boolean).join('\n\n'))}
+          />
         </>
       )}
       {ready ? (

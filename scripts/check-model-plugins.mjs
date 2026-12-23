@@ -18,6 +18,8 @@ try {
   const issues = []
   page.on('pageerror', (e) => issues.push(e.message))
   const commands = []
+  const runs = []
+  const readerToken = crypto.randomUUID()
   const settings = []
   let secrets = 0
   const data = {
@@ -36,6 +38,7 @@ try {
     suggestedApi: 'text',
     operation: 'text',
     purpose: '要約',
+    usage: '組織内の割当先',
     deployments: ['test-a', 'test-b'],
     configurable: true,
     status: 'candidate',
@@ -47,7 +50,7 @@ try {
     state: 'available',
     url: 'https://learn.microsoft.com/en-us/azure/ai-services/',
   }))
-  const retired = { ...waiting, id: 'test-old', name: '旧モデル', reason: '廃止済みです。' }
+  const retired = { ...waiting, id: 'test-old', name: '旧モデル' }
   let fail = true
   await page.route('**/*', (route) => {
     const req = route.request()
@@ -57,6 +60,15 @@ try {
       return route.abort()
     }
     if (url.pathname === '/api/state') return route.fulfill({ json: data })
+    if (url.pathname === '/api/azure-service/run') {
+      const call = req.postDataJSON()
+      runs.push({ call, confirmed: req.headers()['x-vivant-external'] })
+      const response =
+        call.target === 'azure:catalog:immersive-reader'
+          ? { session: { subdomain: 'example', token: readerToken } }
+          : { result: '<検証> ' + call.target }
+      return route.fulfill({ json: { ok: true, ...response } })
+    }
     if (url.pathname === '/api/model-connection/check') {
       const { target, connection } = req.postDataJSON()
       const item = data.modelPlugins.find((p) => p.id === target)
@@ -92,7 +104,7 @@ try {
             deployments: [],
             status: 'candidate',
             ...(serviceOperation(service.id)
-              ? { configurable: true }
+              ? { configurable: true, operation: serviceOperation(service.id) }
               : { reason: 'この接続方式は未対応です。' }),
           })
       } else if (action === 'refreshCatalog') {
@@ -121,6 +133,11 @@ try {
           regions: [],
           retirement: '2025-12-18',
         })
+        const previous = { version: 'v1', date: '2020-01-01' }
+        const [old, current, mixed] = data.officialCatalog.models
+        old.retirements = [previous, { version: 'v2', date: '2021-01-01' }]
+        current.retirements = [previous]
+        mixed.retirements = [previous, { version: 'v2', date: '2099-01-01' }]
       } else if (action === 'modelPlugin') {
         let item = data.modelPlugins.find((m) => m.id === target)
         if (!item && target === 'vendor/new-image-v1' && operation === 'register') {
@@ -147,6 +164,10 @@ try {
           remove: 'candidate',
         }[operation]
         item.deployment = operation === 'remove' ? undefined : (deployment ?? item.deployment)
+        if (operation === 'enable' && item.service) {
+          data.state.modelGrants ??= []
+          data.state.modelGrants.push({ id: target, enabled: true, binding: 'test-' + target })
+        }
         if (operation === 'register' || operation === 'update') {
           if (target === 'azure:document-read') item.documentModels = ['read', 'layout', 'invoice']
           item.connection = connection
@@ -195,18 +216,16 @@ try {
   await page.getByRole('rowheader', { name: '社内ゲートウェイ音声' }).waitFor()
   await checkWidth()
   await capture('candidates')
-  await button('廃止情報のみ 1件').click()
-  const history = page.getByRole('table', { name: '廃止情報のみのモデル' })
-  assert.match(await history.innerText(), /廃止済み.*参照のみ/s)
-  assert.equal(await history.getByRole('button', { name: /を登録/ }).count(), 0)
-  await button('追加候補').click()
+  assert.doesNotMatch(await candidates.innerText(), /廃止情報のみ|history-only|旧モデル|組織内の割当先/)
+  assert.equal(await candidates.getByRole('rowheader').count(), 2)
+  await coverage.selectOption('scheduled')
+  assert.equal(await candidates.getByRole('rowheader').count(), 1)
+  assert.match(await candidates.innerText(), /試験用モデル.*廃止予定/s)
   await button('test-text のモデル情報と単価').click()
   assert.doesNotMatch(await modal.innerText(), /配備|test-a|test-b/)
+  assert.match(await modal.innerText(), /廃止済み.*廃止予定/s)
   await page.keyboard.press('Escape')
-  await button('旧モデル の理由を見る').click()
-  assert.match(await modal.innerText(), /廃止済み/)
-  assert.equal(await button('接続定義を登録').count(), 0)
-  await page.keyboard.press('Escape')
+  await coverage.selectOption('')
   await button('試験用モデル を登録').click()
   assert.equal(await button('接続定義を登録').isDisabled(), true)
   await button('個別に入力').click()
@@ -227,6 +246,8 @@ try {
   await modal.waitFor({ state: 'hidden' })
   const registered = page.getByRole('table', { name: '登録済みのモデル' })
   assert.match(await registered.innerText(), /有効/)
+  const row = registered.getByRole('row').filter({ hasText: '試験用モデル' })
+  assert.equal(await row.locator('td[data-label="用途"]').innerText(), '要約')
   await page.reload()
   await button('試験用モデル の接続設定').click()
   await button('無効化').click()
@@ -328,6 +349,7 @@ try {
     /Azure Speech|Document Intelligence|Azure Language/,
   )
   await checkWidth()
+  assert.match(await directory.innerText(), /Azure Example Service.*接続未対応/s)
   await button('Azure Example Service の理由を見る').click()
   assert.match(await modal.innerText(), /未対応/)
   assert.equal(await button('接続定義を登録').count(), 0)
@@ -350,6 +372,21 @@ try {
   assert.equal(await name.count(), 0)
   assert.equal(await auth.inputValue(), 'entra')
   const cognitive = 'https://example.cognitiveservices.azure.com'
+  await page.route(cognitive + '/immersivereader/webapp/v1.0/reader?*', (route) => {
+    return route.fulfill({
+      contentType: 'text/html; charset=utf-8',
+      body: `<!doctype html><body><script>
+      window.addEventListener('message', e => {
+        const payload = JSON.parse(e.data).messageValue
+        if (payload.cogSvcsAccessToken === ${JSON.stringify(readerToken)} && payload.request.chunks[0].content === '確認用の文章') {
+          parent.postMessage('ImmersiveReader-LaunchResponse:{"success":true}', e.origin)
+          document.body.textContent = '起動しました'
+        }
+      })
+      parent.postMessage('ImmersiveReader-ReadyForContent', '${origin}')
+    </script></body>`,
+    })
+  })
   await endpoint.fill(cognitive)
   await button('3モデルを一括登録').click()
   await button('3モデルの利用を許可して有効化').waitFor()
@@ -362,7 +399,9 @@ try {
     /登録モデル.*Read・Layout・Invoice.*有効/s,
   )
   await directory.getByRole('searchbox').fill('')
+  await button('Azure Language を登録').waitFor()
   await directory.getByRole('button', { name: /^言語処理/ }).click()
+  await button('Azure Language を登録').waitFor()
   assert.equal(await directory.getByRole('rowheader').count(), 1)
   await button('Azure Language を登録').click()
   assert.equal(await name.count(), 0)
@@ -448,8 +487,107 @@ try {
       ['vendor/new-image-v1', 'update', undefined],
     ],
   )
+  const extra = [
+    'Translator',
+    'Content Understanding',
+    'Vision',
+    'Foundry IQ',
+    'Content Safety',
+    'Custom Vision',
+    'Immersive Reader',
+  ].map((name) => ({
+    name,
+    id: name.toLowerCase().replaceAll(' ', '-'),
+    state: 'available',
+    url: services[0].url,
+  }))
+  data.officialCatalog.services.push(...extra)
+  const entries = [...serviceEntries(extra).values()]
+  for (const entry of entries)
+    data.modelPlugins.push({
+      ...entry,
+      deployments: [],
+      configurable: true,
+      status: 'candidate',
+      operation: serviceOperation(entry.id),
+    })
+  data.seq++
+  await page.reload()
+  await page.setViewportSize({ width: 390, height: 844 })
+  for (const { id, name, service } of entries) {
+    await button(name + ' を登録').click()
+    assert.equal(await modal.getByLabel('接続経路').count(), 0)
+    await endpoint.fill(service === 'foundry-iq' ? 'https://example.search.windows.net' : cognitive)
+    if (service === 'translator') await modal.getByLabel('リソースのリージョン').fill('japaneast')
+    if (service === 'foundry-iq') {
+      assert.equal(await button('接続定義を登録').isDisabled(), true)
+      await modal.getByLabel('ナレッジベース名').fill('manuals')
+      assert.match(await modal.innerText(), /knowledgebases\('manuals'\)\/retrieve/)
+    }
+    if (service === 'custom-vision') {
+      assert.equal(await auth.inputValue(), 'key')
+      await keyEnv.fill('VIVANT_MODEL_KEY_TEST')
+      await modal.getByLabel('プロジェクトID').fill(crypto.randomUUID())
+      await modal.getByLabel('公開名').fill('Iteration1')
+      await modal.getByLabel('予測の種類').selectOption('detect')
+      assert.match(await modal.innerText(), /detect\/iterations\/Iteration1\/image\/nostore/)
+    }
+    if (service === 'immersive-reader') assert.equal(await auth.locator('option').count(), 1)
+    await button('接続定義を登録').click()
+    await button('利用を許可して有効化').waitFor()
+    assert.equal(await modal.locator('.service-runner').count(), 0)
+    await button('利用を許可して有効化').click()
+    await modal.waitFor({ state: 'hidden' })
+    await button(name + ' の接続設定').click()
+    const runner = modal.locator('.service-runner')
+    const reading = service === 'immersive-reader'
+    const submit = button(reading ? '送信して閲覧画面を開く' : '送信して実行')
+    assert.equal(await submit.isDisabled(), true)
+    const count = runs.length
+    let input = { text: '確認用の文章' }
+    if (service === 'content-safety') await runner.getByLabel('入力の種類').selectOption('image')
+    if (await runner.locator('input[type=file]').count()) {
+      const file = { name: 'test.png', mimeType: 'image/png', buffer: Buffer.from('png') }
+      await runner.locator('input[type=file]').setInputFiles(file)
+      input = { base64: file.buffer.toString('base64'), mime: file.mimeType }
+    } else {
+      await runner.locator('textarea').fill(input.text)
+      if (service === 'translator') {
+        await runner.getByLabel('翻訳先の言語コード').fill('en')
+        input.to = 'en'
+      }
+      if (reading) input = {}
+    }
+    await checkWidth()
+    assert.equal(await modal.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), true, name)
+    if (service === 'translator') assert.match(await runner.innerText(), /&to=en/)
+    if (service === 'content-safety') assert.match(await runner.innerText(), /image:analyze/)
+    assert.equal(runs.length, count)
+    await submit.click()
+    if (reading) {
+      await page.locator('.immersive-reader iframe').waitFor()
+      await page.frameLocator('iframe').getByText('起動しました').waitFor()
+      await page.keyboard.press('Escape')
+      await page.locator('.immersive-reader').waitFor({ state: 'detached' })
+    } else {
+      await runner.getByText('<検証> ' + id, { exact: true }).waitFor()
+      if (service === 'content-safety') {
+        await runner.getByLabel('入力の種類').selectOption('text')
+        assert.equal(await runner.getByRole('status').count(), 0)
+      }
+    }
+    assert.equal(runs.length, count + 1)
+    assert.deepEqual(runs.at(-1), {
+      call: { target: id, binding: 'test-' + id, input },
+      confirmed: 'confirmed',
+    })
+    await page.keyboard.press('Escape')
+    await modal.waitFor({ state: 'hidden' })
+  }
+  assert.equal(runs.length, 7)
   assert.deepEqual(issues, [])
   assert.equal(secrets, 1)
+  console.log('Azure AI 7サービスの無効登録・有効化・手動送信・結果表示・閲覧画面を確認しました。')
   console.log(
     'モデルとサービスの台帳、検索とタグ、個別URL・配備名、Entra ID・キー設定名・直接入力、無効登録・編集、許可と停止、登録解除、Speech・文書解析・言語処理、廃止、スマホ幅を確認しました。',
   )

@@ -18,9 +18,23 @@ export function pluginOperation(id: string, connection = active.get(id)): Plugin
   return inferModelApi(id, connection ? undefined : registeredModel(id)?.interfaces)
 }
 export function routeHash(id: string, c: ModelRoute) {
+  // JSONB can reorder fields. Bind the exact destination using a stable tuple,
+  // keeping existing bindings and encrypted keys valid for routes without options.
+  const options = c.serviceOptions
+  const extra = options
+    ? [options.region, options.knowledgeBase, options.projectId, options.publishedName, options.prediction]
+    : []
   return createHash('sha256')
     .update(
-      JSON.stringify([id, c.endpoint, c.deployment, c.auth, c.keyEnv ?? null, ...(c.api ? [c.api] : [])]),
+      JSON.stringify([
+        id,
+        c.endpoint,
+        c.deployment,
+        c.auth,
+        c.keyEnv ?? null,
+        ...(c.api ? [c.api] : []),
+        ...extra,
+      ]),
     )
     .digest('hex')
 }

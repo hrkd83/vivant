@@ -74,6 +74,8 @@ export async function checkModelConnection(
       else return invalid()
     }
   } catch {
+    if (operation === 'immersiveReader')
+      return failed('Immersive Reader 専用の Entra ID とサブドメインの設定を確認してください。')
     return failed('認証情報を取得できません。キーの設定や実行環境の認証を確認してください。')
   }
   let checking: DocumentModel | undefined
@@ -97,6 +99,13 @@ export async function checkModelConnection(
       }
     }
     await checkModelOperation(operation, { ...auth, target }, signal, request)
+    if (operation === 'immersiveReader')
+      return {
+        ok: true,
+        message: '専用の認証情報と閲覧画面を確認しました。利用権限は文章を開いたときに確認されます。',
+      }
+    if (operation === 'contentUnderstanding')
+      return { ok: true, message: 'サンプル画像の解析要求が受け付けられました。' }
     return { ok: true, message: '接続を確認しました。正常な応答を受信しました。' }
   } catch (error) {
     const failure = (message: string) =>

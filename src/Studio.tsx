@@ -66,6 +66,7 @@ import {
 } from './ModelFacts'
 import { serviceCategory, serviceOf } from './connectionCategories'
 import { ManualModelDialog, ModelPluginDialog, PluginAction, type Configure } from './ModelPlugin'
+import { ServiceInput } from './ServiceRunner'
 import { ModelLifecycle } from './ModelLifecycle'
 import { ConnectionTagEditor, TagFilter, TagButton, tagGroup, type TagGroup } from './ConnectionTags'
 import { headquartersName } from '../server/headquarters'
@@ -229,12 +230,12 @@ function registeredModels(data: Dashboard) {
   for (const plugin of data.modelPlugins ?? []) {
     const service = serviceOf(plugin)
     if (plugin.status === 'candidate' && !service) continue
-    const { kind, id, name, deployment, purpose, usage } = plugin
+    const { kind, id, name, deployment, purpose } = plugin
     const meta = catalog.find((m) => m.id === id)
     const common = {
       key: 'foundry:' + id,
       name,
-      purpose: usage || purpose,
+      purpose,
       deployment,
       efforts: meta?.efforts,
     }
@@ -253,9 +254,11 @@ function registeredModels(data: Dashboard) {
         method:
           kind === 'speech'
             ? 'Speech REST API'
-            : plugin.configurable || plugin.connection
-              ? 'REST API'
-              : '情報のみ',
+            : plugin.operation === 'immersiveReader'
+              ? 'Web ビュー'
+              : plugin.configurable || plugin.connection
+                ? 'REST API'
+                : '情報のみ',
       }
       if (plugin.status === 'candidate') {
         services.push({ ...row, facts: index.facts(id) })
@@ -278,26 +281,19 @@ function registeredModels(data: Dashboard) {
   for (const model of data.modelPlugins ? [] : catalog) {
     const aliases = [model.name, model.id, model.deployment].filter((n): n is string => !!n).map(modelKey)
     const matches = (name?: string) => !!name && aliases.includes(modelKey(name))
-    const board = matches(data.boardRoute?.name)
-    const extra = [
-      matches(conversation) && 'ハヤトの会話・要約・判断・要件整理',
-      data.advisors?.some(matches) && '専門検討',
-      board && '経営審議（high）',
-      matches(router) && '工程別のモデル・推論強度の選定',
-    ].filter(Boolean)
-    const dedicated = extra.length > 0 && model.status === 'unconfigured'
+    const dedicated =
+      model.status === 'unconfigured' &&
+      (matches(conversation) ||
+        data.advisors?.some(matches) ||
+        matches(data.boardRoute?.name) ||
+        matches(router))
     if (model.status !== 'ready' && !dedicated && !model.deployment) continue
     add({
       key: 'foundry:' + model.id,
       category: modelTags[model.kind],
       name: model.name,
       icon: modelIcons[model.kind],
-      purpose:
-        model.kind === 'image'
-          ? '工程の出力を基に画像を生成（PNG）'
-          : model.kind === 'embedding'
-            ? '入力や参照資料から意味の近い箇所を検索'
-            : [...new Set([...extra, dedicated ? '工程選定の対象外' : model.purpose])].join(' ／ '),
+      purpose: model.purpose,
       method: modelMethods[model.kind],
       deployment: model.deployment,
       status: dedicated ? 'ready' : model.status,
@@ -308,13 +304,12 @@ function registeredModels(data: Dashboard) {
   for (const ep of modelEndpoints(data.endpoints)) {
     if (ep.protocol === 'LLM') {
       if (listed.has(modelKey(ep.id))) continue
-      const judge = data.advisors?.length && data.organization?.model === ep.id
       add({
         key: ep.id,
         category: modelTags.text,
         name: ep.name,
         icon: MessageCircle,
-        purpose: judge ? 'ハヤトの会話・要約・判断・要件整理' : 'テキスト会話・要約・要件整理',
+        purpose: 'テキスト会話・要約・要件整理',
         method: formats[ep.format ?? 'chat'],
       })
       listed.add(modelKey(ep.id))
@@ -335,7 +330,7 @@ function registeredModels(data: Dashboard) {
       category: modelTags.text,
       name,
       icon: BrainCircuit,
-      purpose: data.boardRoute?.name === name ? '専門検討・経営審議（high）' : '専門検討・高推論',
+      purpose: '専門検討・高推論',
       method: formats.responses,
     })
   if (
@@ -1303,6 +1298,11 @@ function RunWork({ job, data, busy, send }: Inside) {
                     onChange={(e) => setInput(e.target.value)}
                   />
                 </label>
+                <ServiceInput
+                  data={data}
+                  disabled={busy}
+                  append={(text) => setInput((prior) => [prior, text].filter(Boolean).join('\n\n'))}
+                />
               </>
             )}
             <QualityPlan factCheck={job.factCheck} />

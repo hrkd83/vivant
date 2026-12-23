@@ -6,6 +6,7 @@ type Env = Record<string, string | undefined>
 const pgResource = 'https://ossrdbms-aad.database.windows.net'
 export const foundryResource = 'https://ai.azure.com'
 export const cognitiveResource = 'https://cognitiveservices.azure.com'
+export const searchResource = 'https://search.azure.com'
 const id = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i
 function setting(value: string | undefined, pattern: RegExp) {
   if (!value || !pattern.test(value)) throw Error('VivantのAzure設定を確認してください。')
@@ -74,7 +75,7 @@ export async function managedToken(resource: string, signal?: AbortSignal): Prom
   signal?.throwIfAborted()
   if (
     process.env.VIVANT_RUNTIME !== 'azure' ||
-    (resource !== foundryResource && resource !== cognitiveResource)
+    ![foundryResource, cognitiveResource, searchResource].includes(resource)
   )
     throw Error('マネージドIDの接続先を確認してください。')
   const clientId = setting(process.env.AZURE_CLIENT_ID, id)
@@ -94,10 +95,7 @@ export function azureRuntime(env: Env = process.env, request: typeof fetch = fet
   const clientId = setting(env.AZURE_CLIENT_ID, id)
   const operator = setting(env.VIVANT_OPERATOR_ID, id)
   const tenant = setting(env.VIVANT_TENANT_ID, id)
-  const host = setting(
-    env.VIVANT_HOST,
-    /^[a-z\d-]+\.[a-z\d.-]+\.azurecontainerapps\.io$/i,
-  )
+  const host = setting(env.VIVANT_HOST, /^[a-z\d-]+\.[a-z\d.-]+\.azurecontainerapps\.io$/i)
   const names = azureNames(host.split('.')[0])
   if (!names || names.dbHost !== env.VIVANT_PG_HOST?.toLowerCase())
     throw Error('アプリとDBの環境が一致しません。')

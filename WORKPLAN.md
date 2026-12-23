@@ -1,6 +1,6 @@
 # Vivant 作業計画
 
-2026年12月21日更新　[稼働ロードマップ](ROADMAP.md) · [Azureでの試用手順](infra/README.md)
+2026年12月23日更新　[稼働ロードマップ](ROADMAP.md) · [Azureでの試用手順](infra/README.md)
 
 **次に進めるのは[目標2のAzure試用](ROADMAP.md#azure)。** 別PCでの手動実行は完了した。Azureで同じ業務を手動で再現し、その環境で[目標3の定時実行と復旧](ROADMAP.md#autonomy)を検証する。
 
@@ -20,6 +20,8 @@
 | 43 | 未着手 | 42の後にゲートウェイのEntra認証を整備する | API用Entraアプリに必要なモデル操作のアプリケーション権限を定義し、対象IDだけに割り当てる。APIMで本人委任とアプリ単独を区別し、ID別の利用枠、監査、権限外の拒否と失効を確認する。 |
 | 44 | 未着手 | 42・43の後にVivantを購読キーからEntra認証へ移行する | 実行するHosted Agent自身のIDで対象APIのトークンを取得・更新する。既存の業務・予定を保持し、権限を再確認して段階的に切り替える。ゲートウェイの記録で本人性を照合し、失効時にキーへ自動で戻らないことを確認後、不要な購読キーを撤去する。 |
 | 45 | 未着手 | [Azure Languageの重要語句抽出をTool Gatewayの標準APIに追加](#gateway-key-phrases) | Tool Gateway担当が既存リソースへの影響と追加費用を調査し、APIとポータルでの試用機能を整備する。両認証方式で日本語・英語の一括抽出を実環境で確認し、通常の監査ログに本文や抽出結果が残らないことを検証する。 |
+| 46 | 未着手 | [Tool Gateway に Azure AI 7サービスの標準 API を依頼](#gateway-services) | ID 45 と併せて公開仕様と費用を確認する。ゲートウェイ側の提供後、Vivant で APIM を選択して接続確認・許可・実行・停止を検証する。 |
+| 47 | 未着手 | [任意のモデル・外部情報源・Hosted Agent の標準 API と個別設定を確認](#gateway-services) | Claude・Gemini・A2A・Hosted Agent の不足分と REST・MCP の設定条件について回答を受け、提供対象と両リポジトリの分担を確定する。 |
 
 ## 未完了の作業
 
@@ -92,42 +94,84 @@
 | 39 | 完了 | Azure構成、環境別入力、ローカルの保存場所を統一 | 基盤・本体 | [配備設定](infra/README.md)と[ローカル移行手順](docs/local-guide.md#migration)を統一。Bicep 7件、環境別の入力例3件、[入力検査](tests/deployment.test.ps1)と[保存先のテスト](server/localPaths.test.ts)を確認。Azureへの配備は目標2で管理する。 |
 
 <a id="gateway-key-phrases"></a>
+<a id="gateway-services"></a>
 
-### 45　Tool Gateway担当への依頼文
+### 45〜47　Tool Gateway 担当への依頼
 
-Vivantでの企業調査と利用料の確認はID 36で管理する。以下はゲートウェイ側のリポジトリで依頼する内容。
+2026年12月23日、Tool Gateway の標準 API 定義と実装を読み取り専用で照合した。**依頼文は作成済みで、まだ送付していない。** Azure の実際の公開状況、契約、権限、疎通は未確認。
+
+| 区分 | 照合結果と次の作業 |
+| --- | --- |
+| ID 45・46　標準 API の不足 | [Vivant の直接接続](server/azureServices.ts)のうち、Azure Language の重要語句抽出と、従来「接続未対応」だった7サービスの計8件。7件は[呼び出し](server/azureServiceCall.ts)と[模擬試験](server/azureServiceCall.test.ts)を実装済み。ID 45 の依頼を下記に統合した。 |
+| 既存 API の利用 | [APIM の8操作](server/modelGateway.ts)と[文書解析の結果取得](server/documentGateway.ts)は標準定義と経路が一致する。配備先での確認は ID 40、企業調査での実接続と費用確認は ID 36 で行う。 |
+| ID 47　追加の確認 | [任意のモデル形式](server/model.ts)、[外部情報源](server/gateway.ts)、[Hosted Agent](server/hostedSessions.ts)について、標準 API がないものと個別設定が必要なものを区別する。利用先と公開範囲を決めてから個別に着手する。 |
+
+標準 API の定義、モデルの公開条件、文書解析と Web 検索の仕様を確認した。利用できるモデルは、実際に公開されている配備によって変わる。
+
+Vivant では API 仕様の確定後に[接続経路](server/modelGateway.ts)・[認証](server/pluginAuth.ts)・[設定画面](src/ModelPlugin.tsx)・[接続確認](server/checkModelOperation.ts)・実行処理を更新する。直接接続の設定と利用許可を維持し、APIM 経由への切替時は送信先を改めて確認する。
+
+#### Tool Gateway 側に渡す依頼文
 
 ```markdown
-Azure Languageの重要語句抽出（Key Phrase Extraction）をTool Gatewayの標準APIとして追加してください。
+Tool Gateway 担当の方へ
 
-## 最初に確認すること
+Vivant の「外部接続」で利用する Azure AI サービスを、社内のゲートウェイ経由でも利用できるようにしたいと考えています。以下の8件について、既存の標準 API と同じ方法で登録・配備・試用できるよう、Tool Gateway の整備をお願いします。今回の作業対象は Tool Gateway 側です。Vivant 側の接続設定と呼び出し処理の変更は、確定した仕様を受けてこちらで行います。
 
-リポジトリで既存のPIIマスキングAPIとDocument Intelligence APIの実装を確認してください。
-PIIマスキングで利用中のAzure Languageリソースや接続構成を再利用できるか調べ、
-実装に入る前に、実装方針、既存のAzureリソースへの影響、追加費用の有無を説明してください。
+## 着手前の確認
 
-## 目的
+まず、現在のブランチの標準 API 定義、個別に追加済みの API の有無、提供元の対応リージョン・廃止予定・新規利用条件をご確認ください。既存 API で満たせる操作はその経路をご案内ください。追加が必要なものは、既存リソースの再利用可否、必要な権限・ネットワーク・配備、既存利用者への影響、初期費用と従量費用の見込みを実装前にお知らせください。実環境への反映、課金を伴うリソース作成や権限変更は、対象と費用を合意してからお願いします。
 
-外部アプリケーションから、企業サイトやIR資料、PDFなどのテキストを分析して重要な語句を抽出します。
+## 標準 API としてお願いしたい8件
 
-## API仕様案
+以下は公開パスの案です。既存の命名規則に合わせて調整いただけます。Vivant が現在送っている形式と、結果の中で利用する項目を添えました。変更が必要な場合は対応表をお願いします。
 
-- API名は `azure-language-v1` とし、`POST /tools/language/v1/key-phrases` で呼び出します。
-- Azure Languageの `KeyPhraseExtraction` を利用し、日本語・英語と複数ドキュメントの一括処理に対応してください。
-- Azure Language標準のリクエスト・レスポンス形式を維持し、`loggingOptOut` を有効にしてください。
+1. **Azure Language の重要語句抽出**（Vivant の作業計画 ID 45）
+   `azure-language-v1` の `POST /tools/language/v1/key-phrases` をお願いします。企業サイトや IR 資料、PDF から取り出した日本語・英語の文章を、最大5文書、各3,000文字で一括分析します。`KeyPhraseExtraction`、`analysisInput.documents`、`parameters.loggingOptOut=true` を使い、文書 ID、`results.documents[].keyPhrases`、文書ごとのエラーを保持してください。既存の `pii-v1` は個人情報の検出・マスキング用です。接続構成の再利用可否を確認し、将来の固有表現抽出・言語検出・感情分析も別操作として追加できる形を希望します。
 
-## 認証とセキュリティ
+2. **Translator**
+   `POST /tools/translator/v1/translate?to={language}` で原文の言語を自動検出し、指定言語に翻訳します。最大50,000文字の `[{"Text":"…"}]` を送り、`translations[].text` と `to` を利用します。リソース固有のリージョン指定はゲートウェイ側で管理してください。
 
-- ゲートウェイ共通の認証・認可方式に従い、Microsoft EntraのBearer認証とAPIM購読キー（`api-key`）の両方に対応してください。
-- APIMからAzure Languageへの接続にはマネージドIDを利用してください。
-- 既存のWAF、監査、利用量計測の仕組みに従い、入力本文や抽出結果を通常の監査ログに記録しないでください。
+3. **Content Understanding**
+   `POST /tools/content-understanding/v1/analyze?analyzer={analyzer}` と `GET /tools/content-understanding/v1/operations/{operationId}` をお願いします。PNG・JPEG・PDF は `prebuilt-layout`、WAV・MP3・Ogg（Opus）は `prebuilt-audioSearch`、MP4 は `prebuilt-videoSearch` に送り、最大4 MiB のバイナリを扱います。音声・動画で必要な生成・埋め込みモデルもご確認ください。文書解析のチケット方式を参考に、受付時の 202、同じ呼び出し主体による期限付き照会、処理中の再照会間隔、完了・失敗を区別し、本文と要約を取得できるようにしてください。結果の照会先はゲートウェイ内に限定してください。
 
-## 実装範囲
+4. **Vision**
+   `POST /tools/vision/v1/analyze` で PNG・JPEG（最大4 MiB）を受け取り、画像タグと OCR を同時に実行します。`features=tags,read` に相当するタグ名・確信度と、読み取った文字を行ごとに利用します。
 
-- 既存の標準APIと同じ方法でAPI定義を管理し、ポリシー、配備スクリプト、必要なインフラ設定を整備してください。
-- ポータルから試せるようにし、API仕様書と利用手順を用意してください。
-- 自動テストを追加し、実環境で接続と抽出結果を検証してください。
-- 将来、固有表現抽出、言語検出、感情分析などを追加できる構成にしてください。
+5. **Foundry IQ**
+   `POST /tools/foundry-iq/v1/knowledgebases/{alias}/retrieve` で Azure AI Search の登録済みナレッジベースを検索します。質問は最大4,000文字、`intents[].type=semantic`、`retrievalReasoningEffort.kind=minimal`、`outputMode=extractiveData` で、最大3件・5,000トークンの抜粋と参照 ID を利用します。利用主体ごとに検索先と文書の閲覧権限を確認し、検索範囲が広がらないようにしてください。
+
+6. **Content Safety**
+   `POST /tools/content-safety/v1/text` と `POST /tools/content-safety/v1/image` をお願いします。文章は最大10,000文字、PNG・JPEG は変換前で最大4,000,000バイトです。画像は `image.content` に Base64 で渡します。`FourSeverityLevels` で Hate・SelfHarm・Sexual・Violence の分類と深刻度（0・2・4・6）を返してください。Base64 化後のサイズも WAF と APIM でご確認ください。
+
+7. **Custom Vision**
+   `POST /tools/custom-vision/v1/models/{alias}/classify` と `POST /tools/custom-vision/v1/models/{alias}/detect` で、登録済みのプロジェクトと公開済みイテレーションを利用します。PNG・JPEG（最大4 MiB）を保存しない予測操作 `image/nostore` に送り、タグ・確率と、物体検出時の位置を取得します。予測キーが必要な場合はゲートウェイ側の秘密管理に限定してください。
+
+8. **Immersive Reader**
+   `POST /tools/immersive-reader/v1/sessions` など、閲覧画面を安全に起動する方式をご提案ください。現行はサーバーが専用の Entra アプリで起動用トークンを取得し、ブラウザーが Microsoft の閲覧画面を開いて、最大10,000文字をその画面に直接渡しています。専用リソースに権限を限定した短期の起動情報とサブドメインを想定しています。共用 ID のトークンやクライアントシークレットは返さず、起動情報を URL・ログ・本文監査に残さないでください。ブラウザーからの直接通信、許可するオリジン、本文の監査範囲を明示し、全通信の中継が必須の場合は実現可否と代替案を先にお知らせください。
+
+## 既存の経路で確認をお願いしたいこと
+
+- Chat Completions、Responses（`web_search` を含む）、OpenAI の画像生成・埋め込み、Microsoft Decision、GPT-Live の WebRTC セッション作成、Azure Speech の合成・認識は標準定義を利用します。対象配備での Decision の応答モデル名と大文字・小文字、検索結果の引用、画像の PNG（`b64_json`）、Speech の WAV（16 kHz・16 bit・モノラル）をご確認ください。
+- Document Intelligence は `POST /tools/documents/v1/analyze?model=...` と `X-Core-Document-Ticket` を使う `GET /tools/documents/v1/operations/{operationId}` を利用します。Read・Layout に加え、`prebuilt-invoice` も同じ経路で受付から結果取得まで可能かご確認ください。モデルの可否は提供元が判定するため、Invoice 専用 API の追加は求めていません。
+
+## 追加でご相談したい接続
+
+下記は8件と分け、標準提供の可否、個別設定で対応できる範囲、残る作業をお知らせください。対象の契約や接続先が決まってから実装範囲を相談させてください。
+
+- **Claude Messages** は手動での公開例を確認しました。`POST /models/claude/v1/messages` の標準定義化と `anthropic-version`（現行 `2023-06-01`）の引き継ぎをご検討ください。
+- **Gemini Interactions** は標準の公開操作を確認できませんでした。Google への送信条件、認証と費用を確認し、`Api-Revision`（現行 `2026-05-20`）と `store=false` を維持した専用 POST の提供可否をお知らせください。Claude と Gemini を採用する際は、Vivant 側で認証ヘッダーをゲートウェイ仕様に合わせます。
+- **A2A と Hosted Agent** は標準の公開操作を確認できませんでした。A2A は v0.3.0 の `tasks/get`（`historyLength=0`）で許可済みタスクの完了結果だけを取得します。Foundry Hosted Agent は専用プロジェクトのセッション作成・状態取得・停止と `invocations_ws` を使います。それぞれ標準経路の提供可否と本人・権限の照合方法をご確認ください。
+- **外部 REST・MCP** は登録先ごとの対応を希望します。既存の固定転送と外部 MCP の仕組みで、読み取り専用の GET・固定 JSON の POST、セッション ID が不要で JSON 応答を返す MCP での `resources/read` または `tools/list` と `tools/call` を扱えるかご確認ください。任意 URL への中継は不要です。
+
+## 共通の実装・受入条件
+
+- 標準 API の定義、公開計画、APIM ポリシー、必要なインフラ設定、WAF、Portal のカタログ・試用画面と仕様書をそろえてください。利用できないリソースがある場合は、既存 API の配備や利用に影響しない方法をご提案ください。
+- 入口は APIM 購読キー（既定ヘッダー `api-key`）と Microsoft Entra の本人委任 Bearer（`Gateway.Invoke`）に対応し、既存の認可と利用枠を適用してください。下流は固定した接続先と最小権限のマネージド ID を優先し、必要な例外を明記してください。アプリ単独の認証移行は別途扱います。
+- 通常の診断・監査ログには入力本文・結果・資格情報を残さず、要求 ID、操作、成否、利用量と課金単位を照合できるようにしてください。別系統の本文監査については、取得対象・除外項目・保管先・閲覧権限を事前に明示し、キー、トークン、照会チケットの除外を実測してください。
+- 合成データで自動テストを追加し、両認証方式の成功、権限外の拒否、入力形式・上限超過、期限切れ・別主体による照会、429、提供元の障害、既存 API の回帰を確認してください。接続確認用の合成サンプルと、確認できる範囲もご提示ください。実環境での受入では、非同期解析は完了結果まで、Reader は実際の画面起動までをご確認ください。
+- 最後に、操作ごとの確定パス・メソッド、ヘッダー、入力例・応答例、上限・タイムアウト・再試行条件、エラーと料金単位、利用開始手順を共有いただけると助かります。ローカル試験、配備、実環境での疎通結果は区別し、未確認の項目と次の確認手順もお知らせください。
+
+よろしくお願いいたします。
 ```
 
 ## 運用の開始

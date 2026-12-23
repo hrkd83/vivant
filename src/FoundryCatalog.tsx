@@ -35,6 +35,17 @@ function rank(model: Candidate) {
   return model.plugin?.usage ? 0 : 1
 }
 
+// A past date for an older version says nothing about a newly listed version.
+function hasCurrentVersion(model: Candidate) {
+  const dates = retirementDates(model)
+  if (!dates.length || dates.some((d) => d.status !== '廃止済み')) return true
+  const retired = new Set(dates.map((d) => d.version))
+  if (model.offerings?.length) return model.offerings.some((o) => !retired.has(o.version))
+  if (model.version) return !retired.has(model.version)
+  // Older listings may have regions but no version or model-wide retirement date.
+  return !model.retirement && (!!model.globalStandard || model.regions.length > 0)
+}
+
 // The local index describes catalog listings only. Connection status always
 // comes from the dashboard, including dedicated chat and board deployments.
 export function catalogCandidates(
@@ -57,7 +68,7 @@ export function catalogCandidates(
         regions: match?.regions ?? [],
       })
     }
-    return result.sort((a, b) => rank(a) - rank(b))
+    return result.filter(hasCurrentVersion).sort((a, b) => rank(a) - rank(b))
   }
   // Older dashboards expose a read-only connection list.
   const seen = new Set(registered)
@@ -85,7 +96,7 @@ export function catalogCandidates(
     })
   }
   for (const [key, model] of directory) if (!seen.has(key)) result.push(model)
-  return result
+  return result.filter(hasCurrentVersion)
 }
 
 function availability(model: Candidate, region: string) {
@@ -95,7 +106,7 @@ function availability(model: Candidate, region: string) {
 }
 
 export function FoundryCatalog({
-  candidates: additions,
+  candidates,
   index,
   overrides,
   edit,
@@ -118,14 +129,6 @@ export function FoundryCatalog({
   const [provider, setProvider] = useState('')
   const [area, setArea] = useState('')
   const [status, setStatus] = useState('')
-  const [history, setHistory] = useState(false)
-  const retired = index.managed
-    ? [...index.directory]
-        .filter(([key, m]) => !index.plugins.has(key) && (m.retirement || m.retirements?.length))
-        .map(([, m]) => m)
-    : []
-  const historical = history && !!retired.length
-  const candidates: Candidate[] = historical ? retired : additions
   const { region } = index.catalog
   const [page, setPage] = useState(1)
   const providers = [...new Set(candidates.map((m) => m.provider))].sort((a, b) => a.localeCompare(b))
@@ -172,7 +175,6 @@ export function FoundryCatalog({
             m.name,
             m.provider,
             m.purpose,
-            m.plugin?.usage,
             m.version,
             ...m.types,
             ...(m.offerings ?? []).map((item) => item.version),
@@ -205,7 +207,7 @@ export function FoundryCatalog({
       <div className="row wrap">
         <h2>
           <Globe2 aria-hidden />
-          Foundry の追加候補 <span className="number">{additions.length}</span>
+          Foundry の追加候補 <span className="number">{candidates.length}</span>
         </h2>
         <Source catalog={index.catalog} />
       </div>
@@ -227,41 +229,11 @@ export function FoundryCatalog({
           )}
         </div>
       )}
-      {!!retired.length && (
-        <div className="catalog-switch" role="group" aria-label="台帳の表示">
-          <button
-            type="button"
-            aria-pressed={!historical}
-            onClick={() => {
-              clear()
-              setHistory(false)
-            }}
-          >
-            追加候補
-          </button>
-          <button
-            type="button"
-            aria-pressed={historical}
-            onClick={() => {
-              clear()
-              setHistory(true)
-            }}
-          >
-            廃止情報のみ　{retired.length}件
-          </button>
-        </div>
-      )}
-      {historical ? (
+      {!!candidates.length && (
         <p>
-          現行の提供表に掲載されていないモデルの廃止予定・履歴です。版ごとの日付はモデル情報に記載しています。
+          {index.managed && '使いたいモデルの「登録」から接続先を指定できます。'}
+          モデル情報で提供形態ごとの版と地域、廃止予定、公開単価を確認できます。
         </p>
-      ) : (
-        !!candidates.length && (
-          <p>
-            {index.managed && '使いたいモデルの「登録」から接続先を指定できます。'}
-            モデル情報で提供形態ごとの版と地域、廃止予定、公開単価を確認できます。
-          </p>
-        )
       )}
       {!pending && index.catalogUpdate?.status === 'error' && (
         <small role="status">直近の更新に失敗しました。{index.catalogUpdate.summary}</small>
@@ -396,10 +368,7 @@ export function FoundryCatalog({
             )}
           </div>
           {matches.length ? (
-            <table
-              className="connection-table"
-              aria-label={historical ? '廃止情報のみのモデル' : '追加候補のモデル'}
-            >
+            <table className="connection-table" aria-label="追加候補のモデル">
               <thead>
                 <tr>
                   <th scope="col">モデルID</th>
@@ -430,7 +399,6 @@ export function FoundryCatalog({
                     <td data-label="提供元">{m.provider}</td>
                     <td data-label="用途・API">
                       <div>
-                        {m.plugin?.usage && <b className="catalog-usage">{m.plugin.usage}</b>}
                         {m.purpose}
                         {!!m.interfaces?.length && <small>{m.interfaces.join(' ／ ')}</small>}
                       </div>
@@ -450,11 +418,7 @@ export function FoundryCatalog({
                       </div>
                     </td>
                     <td className="connection-state">
-                      {historical ? (
-                        <span data-status="unconfigured">参照のみ</span>
-                      ) : (
-                        <ModelStatus facts={m.facts} status={m.status} />
-                      )}
+                      <ModelStatus facts={m.facts} status={m.status} />
                       {m.plugin && <PluginAction plugin={m.plugin} configure={configure} />}
                     </td>
                   </tr>

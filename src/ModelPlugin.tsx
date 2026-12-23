@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Check, CircleAlert, Pencil, PlugZap, Plus, Settings2, X } from 'lucide-react'
 import {
   deploymentName,
+  directEndpoint,
   fixedGatewayDeployment,
   gatewayKeyReference,
   keyReference,
@@ -9,9 +10,12 @@ import {
   modelEndpoint,
   requestURL,
   validEndpoint,
+  validServiceOptions,
 } from '../server/pluginRoute'
-import type { Command, ModelApi, ModelPlugin, ModelRoute } from '../server/schema'
-import { serviceOperations } from '../server/azureServices'
+import type { Command, ModelApi, ModelPlugin, ModelRoute, ServiceOptions } from '../server/schema'
+import { interactive, serviceOperations } from '../server/azureServices'
+import { ServiceSettings } from './ServiceSettings'
+import { ServiceRunner } from './ServiceRunner'
 import { gatewayBase } from '../server/modelGateway'
 import { inferModelApi, isModelApi, validModelId } from '../server/modelApi'
 import { modelKey } from '../server/foundryCatalog'
@@ -109,7 +113,10 @@ export function ManualModelDialog({
 
 export function pluginStatus(plugin: ModelPlugin) {
   const { status, reason } = plugin
-  if (reason) return { tone: 'unavailable', label: status === 'candidate' ? '参照のみ' : '利用不可' }
+  if (reason) {
+    const unsupported = status === 'candidate' && serviceOf(plugin) && !plugin.configurable
+    return { tone: 'unavailable', label: unsupported ? '接続未対応' : '利用不可' }
+  }
   if (status === 'enabled') return { tone: 'ready', label: '有効' }
   return status === 'candidate'
     ? { tone: 'unconfigured', label: '未設定' }
@@ -154,12 +161,22 @@ function ConnectionSummary({ plugin }: { plugin: ModelPlugin }) {
           <dd>{connection.endpoint}</dd>
         </>
       )}
+      {connection?.serviceOptions?.region && (
+        <>
+          <dt>リージョン</dt>
+          <dd>{connection.serviceOptions.region}</dd>
+        </>
+      )}
       {!serviceOf(plugin) && (
         <>
           <dt>配備名</dt>
           <dd>{connection?.deployment ?? deployment ?? '未設定'}</dd>
           <dt>API方式</dt>
           <dd>{api ? apiLabels[api] : '未指定'}</dd>
+        </>
+      )}
+      {(!serviceOf(plugin) || interactive(plugin.operation)) && (
+        <>
           <dt>接続確認</dt>
           <dd>
             {plugin.check ? (
@@ -234,6 +251,9 @@ function ConnectionEditor({
   )
   const api = service ? undefined : choice || suggested
   const operation = service ? plugin.operation : api
+  const [options, setOptions] = useState<ServiceOptions | undefined>(
+    current?.serviceOptions ?? (operation === 'customVision' ? { prediction: 'classify' } : undefined),
+  )
   const mismatch = !!parsed.api && api !== parsed.api
   const [profile, setProfile] = useState(() => {
     const selected = plugin.deployment
@@ -252,7 +272,7 @@ function ConnectionEditor({
       ? current.keyEnv || !directKey
         ? 'key'
         : 'direct'
-      : gateway
+      : gateway || operation === 'customVision'
         ? gatewayAuth
         : 'entra',
   )
@@ -272,18 +292,22 @@ function ConnectionEditor({
     setDeployment(undefined)
     setKeyEnv(apim ? 'VIVANT_APIM_KEY_MAIN' : '')
   }
-  const request = !mismatch && operation && requestURL(parsed.endpoint, operation, gateway)
+  const request = !mismatch && operation && requestURL(parsed.endpoint, operation, gateway, options)
   const preview = custom ? request : plugin.managedURL
-  const validURL = operation
-    ? !!request
-    : gateway
-      ? !!gatewayBase(parsed.endpoint)
-      : validEndpoint(parsed.endpoint, service)
+  const validURL =
+    service && !gateway
+      ? !!directEndpoint(parsed.endpoint, operation)
+      : operation
+        ? !!request
+        : gateway
+          ? !!gatewayBase(parsed.endpoint)
+          : validEndpoint(parsed.endpoint, service)
   const validName = service || deploymentName.test(deployment.trim())
   const matchesServer = !gateway || (!!plugin.gateway && gatewayBase(parsed.endpoint) === plugin.gateway)
   const validKey = (gateway ? gatewayKeyReference : keyReference).test(keyEnv.trim())
   const valid = custom
     ? validURL &&
+      validServiceOptions(operation, options) &&
       validName &&
       (auth === 'entra' ? !gateway : auth === 'key' ? matchesServer && validKey : directKey && hasSecret)
     : deployments.includes(profile)
@@ -291,6 +315,7 @@ function ConnectionEditor({
     if (!custom) return { deployment: profile }
     const connection: ModelRoute = {
       endpoint: parsed.endpoint,
+      ...(options && { serviceOptions: options }),
       deployment: service ? '' : deployment.trim(),
       ...(api && { api }),
       auth: auth === 'entra' ? 'entra' : 'key',
@@ -379,9 +404,13 @@ function ConnectionEditor({
                   placeholder={
                     gateway
                       ? 'https://gateway.example.org/team'
-                      : service
-                        ? 'https://<resource>.cognitiveservices.azure.com'
-                        : 'https://<resource>.openai.azure.com'
+                      : operation === 'foundryIQ'
+                        ? 'https://<resource>.search.windows.net'
+                        : operation === 'contentUnderstanding'
+                          ? 'https://<resource>.services.ai.azure.com'
+                          : service
+                            ? 'https://<resource>.cognitiveservices.azure.com'
+                            : 'https://<resource>.openai.azure.com'
                   }
                   value={endpoint}
                   onChange={(event) => {
@@ -397,12 +426,15 @@ function ConnectionEditor({
                   ? 'URLと選択したAPI方式が異なります。URLを確認するか「自動判別」を選んでください。'
                   : endpoint && !validURL
                     ? 'HTTPS のURLを確認してください。ポート番号、クエリ、キーは含めません。'
-                    : service
-                      ? (gateway ? 'ゲートウェイ' : 'Azure AI サービス') + ' のベースURLを入力します。'
-                      : 'ベースURLまたはAPIのURLを入力します。APIのパスがあるときは、その方式を優先して自動判別します。'}
+                    : operation === 'foundryIQ'
+                      ? 'Azure AI Search のベースURLを入力します。'
+                      : service
+                        ? (gateway ? 'ゲートウェイ' : 'Azure AI サービス') + ' のベースURLを入力します。'
+                        : 'ベースURLまたはAPIのURLを入力します。APIのパスがあるときは、その方式を優先して自動判別します。'}
               </small>
             </div>
-            {preview && <EndpointPreview url={preview} documents={documents} />}
+            {service && <ServiceSettings operation={operation} options={options} change={setOptions} />}
+            {preview && <EndpointPreview url={preview} documents={documents} operation={operation} />}
             <div className="plugin-inputs">
               {!service && (
                 <div>
@@ -431,9 +463,13 @@ function ConnectionEditor({
                     setAuth(event.target.value)
                   }}
                 >
-                  {!gateway && <option value="entra">Microsoft Entra ID（推奨）</option>}
-                  <option value="key">{gateway ? '購読キー' : 'APIキー'}（サーバー設定名）</option>
-                  {directKey && (
+                  {!gateway && operation !== 'customVision' && (
+                    <option value="entra">Microsoft Entra ID（推奨）</option>
+                  )}
+                  {operation !== 'immersiveReader' && (
+                    <option value="key">{gateway ? '購読キー' : 'APIキー'}（サーバー設定名）</option>
+                  )}
+                  {directKey && operation !== 'immersiveReader' && (
                     <option value="direct">{gateway ? '購読キー' : 'APIキー'}（直接入力）</option>
                   )}
                 </select>
@@ -533,13 +569,14 @@ function ConnectionEditor({
 }
 
 export function ModelPluginDialog({
+  data,
   plugin,
   send,
   busy,
   refresh,
   error,
   close,
-}: Pick<Props, 'send' | 'busy' | 'refresh'> & {
+}: Pick<Props, 'data' | 'send' | 'busy' | 'refresh'> & {
   plugin: ModelPlugin
   error?: string
   close: (focus?: boolean) => void
@@ -562,7 +599,12 @@ export function ModelPluginDialog({
   const savedRoute = plugin.connection
   const preview =
     savedRoute && plugin.operation
-      ? requestURL(savedRoute.endpoint, plugin.operation, isGatewayRoute(savedRoute))
+      ? requestURL(
+          savedRoute.endpoint,
+          plugin.operation,
+          isGatewayRoute(savedRoute),
+          savedRoute.serviceOptions,
+        )
       : plugin.managedURL
   const removing = view === 'remove' && status === 'registered'
   const editing = (view === 'edit' || candidate) && !enabled && canConfigure && !reason
@@ -677,7 +719,9 @@ export function ModelPluginDialog({
                 </p>
               )}
               {!candidate && <ConnectionSummary plugin={plugin} />}
-              {preview && (enabled || canEnable) && <EndpointPreview url={preview} documents={documents} />}
+              {preview && (enabled || canEnable) && (
+                <EndpointPreview url={preview} documents={documents} operation={plugin.operation} />
+              )}
               {!reason && (enabled || canEnable) && (
                 <ConnectionCheck
                   key={JSON.stringify([id, savedRoute, plugin.deployment, preview])}
@@ -688,6 +732,14 @@ export function ModelPluginDialog({
                 />
               )}
               {reason && <p className="plugin-warning">{reason}</p>}
+              {enabled && !reason && interactive(plugin.operation) && (
+                <ServiceRunner
+                  data={data}
+                  plugin={plugin}
+                  disabled={busy || locked}
+                  onRunning={setChecking}
+                />
+              )}
               {!reason && !enabled && !canEnable && !canConfigure && (
                 <p className="plugin-warning">
                   利用できる接続設定がありません。管理者に設定を依頼してください。
@@ -711,7 +763,9 @@ export function ModelPluginDialog({
                     ? '企業調査では必要に応じて公開PDFの原本全体をこの接続先に送信します。手動で選ぶPDFは送信前に確認できます。'
                     : id === serviceOperations.language.id
                       ? '企業調査では長い資料の抜粋をこの接続先に送信し、重要な語句を抽出します。'
-                      : '有効にすると、Vivantはこの接続先に業務データを送信できます。'}
+                      : interactive(plugin.operation)
+                        ? '有効にすると、この画面や業務の入力欄から手動で送信できます。'
+                        : '有効にすると、Vivantはこの接続先に業務データを送信できます。'}
                   {!service && '用途が合う場合は、廃止予定モデルからの自動切替の候補にもなります。'}
                   試行を含め、利用量に応じて費用が発生します。
                 </p>

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { ExternalLink, X } from 'lucide-react'
 import { modelKey } from '../server/foundryCatalog'
 import { serviceMeter } from '../server/serviceRates'
+import { interactive } from '../server/azureServices'
 import { pluginStatus } from './ModelPlugin'
 import { serviceOf } from './connectionCategories'
 import type {
@@ -295,7 +296,7 @@ export function ModelStatus({ facts, status }: { facts?: Facts; status?: State }
         <span data-status={tone} title={plugin.reason}>
           {label}
         </span>
-        {plugin.status !== 'candidate' && !serviceOf(plugin) && (
+        {plugin.status !== 'candidate' && (!serviceOf(plugin) || interactive(plugin.operation)) && (
           <small className="check-state" data-success={plugin.check?.ok}>
             {!plugin.check ? '接続未確認' : plugin.check.ok ? '接続確認成功' : '接続確認失敗'}
           </small>
