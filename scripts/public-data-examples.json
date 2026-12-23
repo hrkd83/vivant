@@ -64,6 +64,11 @@
       "a7de37a11e979e74025043f4d9fc4916bc0d9c0f970499f143830caf98ec5dff"
     ]
   },
+  "infra/modules/services/knowledge.bicep": {
+    "cloud-identifier": [
+      "40792f53b5f1e8f81dcef82d59c5d5de68e46f678b416c00e6d587e757cd61bc"
+    ]
+  },
   "infra/modules/services/foundry.bicep": {
     "azure-resource-host": [
       "f314da4564959f6f93cad7ce4bc370163b7eee7f78ece6300bb917c1b634b17f"
@@ -91,6 +96,7 @@
   },
   "scripts/check-azure-infra.mjs": {
     "cloud-identifier": [
+      "93bc5fbab52913b859d47d853c715021dec851661147c40c8ef64952ec79f7ab",
       "17baf636343c1839bb5d5d8f04d065e8239235f695d029da320625439790c59b",
       "21432eadfc7c0a5313de703e368b4c9e79dff0657a17295fb5ce16e7f04275a2"
     ],
