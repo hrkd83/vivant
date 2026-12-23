@@ -2,7 +2,8 @@ import childProcess from 'node:child_process'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import { isAbsolute } from 'node:path'
-import { cognitiveResource, foundryResource, managedToken } from './azure.ts'
+import { cognitiveResource, foundryResource, managedToken, searchResource } from './azure.ts'
+import { readerCredential } from './immersiveReader.ts'
 import {
   requestURL,
   cognitive,
@@ -115,7 +116,9 @@ async function entraToken(operation: PluginOperation, signal?: AbortSignal) {
   const resource =
     operation === 'text' || operation === 'image' || operation === 'embedding'
       ? foundryResource
-      : cognitiveResource
+      : operation === 'foundryIQ'
+        ? searchResource
+        : cognitiveResource
   const runtime = process.env.VIVANT_RUNTIME
   try {
     if (runtime === 'azure') return await managedToken(resource, signal)
@@ -146,18 +149,22 @@ export async function pluginCredential(
   signal?.throwIfAborted()
   const checked = pluginRoute(route, operation)
   const gateway = checked.gateway === true
-  const url = requestURL(checked.endpoint, operation, gateway)
+  const url = requestURL(checked.endpoint, operation, gateway, checked.serviceOptions)
   if (!url) throw Error('接続先のURLを確認してください。')
   const headers: Record<string, string> = {}
+  if (operation === 'translator' && checked.serviceOptions?.region)
+    headers['Ocp-Apim-Subscription-Region'] = checked.serviceOptions.region
   if (checked.auth === 'key') {
     if (checked.keyEnv && apiKey !== undefined) throw Error('APIキーの指定方法を一つ選んでください。')
     const key = checked.keyEnv ? process.env[checked.keyEnv] : apiKey
     if (!printable(key)) throw Error('指定したAPIキーをサーバーで確認できません。')
-    if (gateway) headers['api-key'] = key
+    if (gateway || operation === 'foundryIQ') headers['api-key'] = key
+    else if (operation === 'customVision') headers['Prediction-Key'] = key
     else if (operation === 'voice') headers.Authorization = 'Bearer ' + key
     else headers[cognitive(operation) ? 'Ocp-Apim-Subscription-Key' : 'api-key'] = key
   } else {
     if (apiKey !== undefined) throw Error('Microsoft Entra ID 接続にAPIキーは指定できません。')
+    if (operation === 'immersiveReader') return readerCredential(url, signal)
     headers.Authorization = 'Bearer ' + (await entraToken(operation, signal))
   }
   signal?.throwIfAborted()

@@ -265,8 +265,8 @@ export function nextGrants(config: Profile, grants: ModelGrant[], cmd: PluginCom
       return
     return [...next, { ...prior, ...bundle, binding: routeHash(prior.id, c), enabled: true }]
   }
-  // Document Intelligence always needs one explicit connection for the whole set.
-  if (bundle.documentModels) return
+  // Services without an administrator-provided route require an explicit connection.
+  if (plugin.service && !route) return
   if (op === 'register' && !route && !plugin.operation) return
   if (plugin.reason || (cmd.deployment !== undefined && !plugin.deployments.includes(cmd.deployment)))
     return

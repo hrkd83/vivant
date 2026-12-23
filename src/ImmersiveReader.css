@@ -1,0 +1,23 @@
+dialog.immersive-reader {
+  width: min(96vw, 1200px);
+  max-height: 94dvh;
+  padding: 0;
+  overflow: hidden;
+}
+.immersive-reader[open] {
+  display: flex;
+  flex-direction: column;
+}
+.immersive-reader header {
+  padding: 10px 16px;
+}
+.immersive-reader p {
+  margin: 0 16px 16px;
+}
+.immersive-reader iframe {
+  width: 100%;
+  height: 82dvh;
+  min-height: 0;
+  border: 0;
+  background: white;
+}

@@ -1,5 +1,6 @@
 import { pluginVault } from './pluginSecrets.ts'
 import { checkModelConnection } from './modelConnectionCheck.ts'
+import { runAzureService } from './azureServiceCall.ts'
 import { localPaths } from './localPaths.ts'
 import { directKeys, registerKeyStore } from './pluginBindings.ts'
 import { gatewayOrigin } from './modelGateway.ts'
@@ -243,6 +244,11 @@ async function dashboard(record: LedgerRecord<Session>): Promise<Dashboard> {
   }
 }
 let checkingConnection = false
+const readerDomain = process.env.VIVANT_READER_SUBDOMAIN
+const readerFrame =
+  readerDomain && /^(?!xn--)[a-z0-9][a-z0-9-]{0,61}[a-z0-9]$/i.test(readerDomain)
+    ? ' https://' + readerDomain + '.cognitiveservices.azure.com/immersivereader/webapp/v1.0/'
+    : ''
 const app = createServer(async (req, res) => {
   res.setHeader('Cache-Control', 'no-store')
   res.setHeader('Referrer-Policy', 'no-referrer')
@@ -250,7 +256,8 @@ const app = createServer(async (req, res) => {
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(self)')
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; frame-src 'self'" +
+      readerFrame,
   )
   const json = (code: number, obj: unknown) => {
     res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8' })
@@ -274,7 +281,8 @@ const app = createServer(async (req, res) => {
     // using a retired workspace, even if the request version happens to match.
     if (req.headers['x-vivant-organization'] !== undefined)
       return json(404, { error: 'この接続先は廃止されました。作戦室を開き直してください。' })
-    if (req.method === 'POST' && path === '/api/model-connection/check') {
+    const serviceRun = path === '/api/azure-service/run'
+    if (req.method === 'POST' && (path === '/api/model-connection/check' || serviceRun)) {
       if (
         !localOrigin(req.headers) ||
         req.headers['x-vivant'] !== 'local' ||
@@ -282,15 +290,24 @@ const app = createServer(async (req, res) => {
         req.headers['content-type']?.split(';')[0].trim() !== 'application/json'
       )
         return json(403, { ok: false, message: '接続定義の画面で送信先を確認してください。' })
-      if (checkingConnection) return json(409, { ok: false, message: 'ほかの接続を確認中です。' })
+      if (checkingConnection) return json(409, { ok: false, message: 'ほかの接続を処理中です。' })
       checkingConnection = true
       const lifetime = new AbortController()
       res.once('close', () => lifetime.abort())
       try {
-        const input = await readBody(req, 8192)
+        const input = await readBody(req, serviceRun ? 6 * 1024 * 1024 : 8192)
         const record = await db.read()
         const grants = record?.state.modelGrants ?? []
-        const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(90_000)])
+        const signal = AbortSignal.any([
+          lifetime.signal,
+          AbortSignal.timeout(serviceRun ? 180_000 : 90_000),
+        ])
+        if (serviceRun) {
+          const result = await costScope({ phase: 'Azure AI サービス' }, () =>
+            runAzureService(input, grants, signal),
+          )
+          return json(result.ok ? 200 : 422, result)
+        }
         const result = await checkModelConnection(input, grants, signal)
         // Drafts and partial document probes must never attest a saved route.
         if (

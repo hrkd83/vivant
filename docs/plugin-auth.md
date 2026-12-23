@@ -6,7 +6,7 @@
 
 ## 接続を確認する
 
-URL を入力すると、画面に操作ごとの POST 先が表示されます。会社が案内する API の URL と見比べ、ドメインとパスが合っていることを確かめてから認証情報を入力してください。プレビューの表示だけではリクエストは送信されません。
+URL と必要な設定を入力すると、画面に操作ごとのリクエスト先が表示されます。会社が案内する API の URL と見比べ、ドメインとパスが合っていることを確かめてから認証情報を入力してください。プレビューの表示だけではリクエストは送信されません。
 
 「モデルIDで追加」で公開台帳にないモデルも登録できます。モデルの API 方式は、対応する操作の URL、台帳にある API 情報、モデル名の順に候補を探します。判別できない場合は提供元に合わせて指定できます。API 方式が未指定のままでも接続先を保存できます。確認や有効化には API 方式の指定が必要です。異なる方式を使う場合は、接続先側に対応する API が必要です。
 
@@ -55,11 +55,25 @@ Speech の直接接続では Ogg Opus を使います。
 
 ## Foundry や Azure AI サービスに直接接続する場合
 
-1. Azure 側で配備済みのモデルとバージョンを確認します。対象リソースから、たとえば `https://<resource>.services.ai.azure.com` または `https://<resource>.openai.azure.com` のような URL を取得します。末尾の `/openai/v1/` は省略できます。
-2. 「接続先URL」に対象リソースの URL を入力し、Azure での配備名を指定します。配備名は先頭を英数字とする半角英数字・ピリオド・アンダースコア・ハイフンの 1〜64 文字です。Azure Speech、Azure Document Intelligence、Azure Language は配備名が不要です。この3サービスでは `https://<resource>.cognitiveservices.azure.com` も受け付けます。
-3. サーバーの認証に使う Microsoft Entra ID または API キーを選びます。既定は Entra ID です。用途ごとの送信先と使用する ID を確認し、[接続確認と登録](#check)に進みます。変更するときは無効化してから編集し、再度有効化します。
+1. Azure 側で対象リソースの URL を取得します。モデルを使う場合は配備済みのモデルとバージョンも確認します。モデルの URL は `https://<resource>.services.ai.azure.com` または `https://<resource>.openai.azure.com` などです。末尾の `/openai/v1/` は省略できます。
+2. 「接続先URL」に対象リソースの URL を入力し、モデルの場合は Azure での配備名を指定します。配備名は先頭を英数字とする半角英数字・ピリオド・アンダースコア・ハイフンの 1〜64 文字です。Azure AI サービスは配備名が不要です。Speech、Document Intelligence、Language には `https://<resource>.cognitiveservices.azure.com` を使えます。ほかのサービスは[下記の設定](#interactive-services)を確認してください。
+3. サーバーの認証に使う Microsoft Entra ID または API キーを選びます。両方使える場合の既定は Entra ID です。用途ごとの送信先と使用する ID を確認し、[接続確認と登録](#check)に進みます。変更するときは無効化してから編集し、再度有効化します。
 
 URL にポート番号、ユーザー名、クエリ、プロジェクト名、個別 API のパスは指定できません。従来の設定ファイルを使う場合は[既存の接続設定](connections.md)を参照してください。
+
+<a id="interactive-services"></a>
+
+### 業務の入力・閲覧に使う7サービス
+
+[外部接続](http://127.0.0.1:4317/#connections)の「Azure AI サービス」から登録します。7サービスとも「Azure AI サービス 直接接続」のみです。登録・有効化した後の[操作方法と入力上限](connections.md#service-input)も確認してください。
+
+- **Translator、Vision、Content Safety**　`https://<名前>.cognitiveservices.azure.com` を使います。Translator のリージョンはグローバルなら空欄にし、地域指定またはマルチサービスのリソースなら `japaneast` などを指定します。指定した値を `Ocp-Apim-Subscription-Region` で送ります。
+- **Content Understanding**　`https://<名前>.services.ai.azure.com` を使います。音声・動画の解析には Azure 側で既定の生成モデルと埋め込みモデルを設定します。
+- **Foundry IQ**　Azure AI Search の `https://<名前>.search.windows.net` と既存のナレッジベース名を指定します。検索権限を持つ ID または検索サービスの API キーを使います。検索結果を業務に追加する前に、資料の共有範囲を確認してください。
+- **Custom Vision**　予測リソースの `https://<名前>.cognitiveservices.azure.com` と予測キーを使います。プロジェクト ID（UUID）、公開済みイテレーションの公開名、予測の種類（画像分類・物体検出）を指定します。
+- **Immersive Reader**　`https://<名前>.cognitiveservices.azure.com` と専用の Entra アプリを使います。サーバーに `VIVANT_READER_SUBDOMAIN`（URL の「名前」の部分）、`VIVANT_READER_TENANT_ID`、`VIVANT_READER_CLIENT_ID`、`VIVANT_READER_CLIENT_SECRET` を設定します。両 ID は GUID で、クライアント ID は通常の `AZURE_CLIENT_ID` と分けます。閲覧時にブラウザーがアクセストークンと文章を Microsoft の閲覧画面に渡すため、専用アプリには対象の Reader リソースに必要な権限だけを付与してください。
+
+**接続確認の範囲**　Translator、Content Safety、Foundry IQ は試験文、Vision、Custom Vision は試験画像を送ります。Content Understanding は試験画像の解析受付までを確認します。Immersive Reader は専用トークンの取得と閲覧画面への到達を確認し、文章は送りません。閲覧権限の確認は実際に文章を送って開くときに行われます。
 
 ## サーバーで使う Microsoft Entra ID
 
@@ -94,9 +108,16 @@ URL にポート番号、ユーザー名、クエリ、プロジェクト名、�
 | [Speech 音声合成・音声認識](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/rest-speech-to-text-short) | [カスタムサブドメイン](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/how-to-configure-azure-ad-auth) `<名前>.cognitiveservices.azure.com` の `/tts/` または `/stt/` 配下 | `https://cognitiveservices.azure.com` | `Ocp-Apim-Subscription-Key` |
 | [Document Intelligence](https://learn.microsoft.com/en-us/azure/ai-services/document-intelligence/quickstarts/get-started-sdks-rest-api) | `<名前>.cognitiveservices.azure.com/documentintelligence/documentModels/{model}:analyze`（`prebuilt-read`、`prebuilt-layout`、`prebuilt-invoice`）と同一リソースの結果取得先 | `https://cognitiveservices.azure.com` | `Ocp-Apim-Subscription-Key` |
 | [Language の重要語句抽出](https://learn.microsoft.com/en-us/rest/api/language/analyze-text/analyze-text/analyze-text?view=rest-language-analyze-text-2024-11-01) | `<名前>.cognitiveservices.azure.com/language/:analyze-text` | `https://cognitiveservices.azure.com` | `Ocp-Apim-Subscription-Key` |
+| [Translator](https://learn.microsoft.com/en-us/azure/ai-services/translator/text-translation/reference/v3/translate) | `<名前>.cognitiveservices.azure.com/translator/text/v3.0/translate` | `https://cognitiveservices.azure.com` | `Ocp-Apim-Subscription-Key` |
+| [Content Understanding](https://learn.microsoft.com/en-us/azure/ai-services/content-understanding/quickstart/use-rest-api) | `<名前>.services.ai.azure.com/contentunderstanding/analyzers/{analyzer}:analyzeBinary`（`prebuilt-layout`、`prebuilt-audioSearch`、`prebuilt-videoSearch`）と同一リソースの結果取得先 | `https://cognitiveservices.azure.com` | `Ocp-Apim-Subscription-Key` |
+| [Vision](https://learn.microsoft.com/en-us/azure/ai-services/computer-vision/how-to/call-analyze-image-40) | `<名前>.cognitiveservices.azure.com/computervision/imageanalysis:analyze` | `https://cognitiveservices.azure.com` | `Ocp-Apim-Subscription-Key` |
+| [Foundry IQ](https://learn.microsoft.com/en-us/azure/search/agentic-retrieval-how-to-retrieve) | `<名前>.search.windows.net/knowledgebases('<ナレッジベース名>')/retrieve` | `https://search.azure.com` | `api-key` |
+| [Content Safety](https://learn.microsoft.com/en-us/azure/ai-services/content-safety/) | `<名前>.cognitiveservices.azure.com/contentsafety/` 配下の `text:analyze` または `image:analyze` | `https://cognitiveservices.azure.com` | `Ocp-Apim-Subscription-Key` |
+| [Custom Vision](https://learn.microsoft.com/en-us/azure/ai-services/custom-vision-service/use-prediction-api) | `<名前>.cognitiveservices.azure.com/customvision/v3.0/Prediction/{ID}/{操作}/iterations/{公開名}/image/nostore`（`classify` または `detect`） | 対象外 | `Prediction-Key` |
+| [Immersive Reader](https://learn.microsoft.com/en-us/azure/ai-services/immersive-reader/how-to-create-immersive-reader) | `<名前>.cognitiveservices.azure.com/immersivereader/webapp/v1.0/reader` | `https://cognitiveservices.azure.com`（専用アプリのトークンを閲覧画面に渡す） | 対象外 |
 
 ## 確認範囲
 
 `node --test server/modelGateway.test.ts` で、APIM の接続許可、認証方式の分離、登録後の送信先変更、Live の SDP 交換、Speech の WAV 形式を外部通信なしで確認できます。
 
-`node --test server/pluginAuth.test.ts` は外部通信と CLI をテスト用の応答に置き換えます。9 種類の操作の URL・認証ヘッダー、環境別のトークン取得、資格情報の更新、設定不備・中止時の動作を検査します。個別テナントの権限、配備先の存在、利用枠、実際の音声通話や推論の成否はこのテストでは確認しません。
+`node --test server/pluginAuth.test.ts server/azureServiceCall.test.ts server/azureTextServices.test.ts server/azureMedia.test.ts server/immersiveReader.test.ts` は外部通信と CLI をテスト用の応答に置き換えます。操作ごとの URL・認証ヘッダー、環境別のトークン取得、サービスへの送信内容と結果、設定不備・中止時の動作を検査します。個別テナントの権限、配備先の存在、利用枠、実際の音声通話や推論の成否はこのテストでは確認しません。

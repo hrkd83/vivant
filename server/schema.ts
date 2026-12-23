@@ -115,6 +115,13 @@ export type BoardPolicy = {
 export type ExecutionEffort = 'low' | 'medium' | 'high'
 export type ResearchServices = { documents?: string; language?: string }
 export type ModelApi = 'text' | 'image' | 'embedding' | 'voice' | 'decision'
+export type ServiceOptions = {
+  region?: string
+  knowledgeBase?: string
+  projectId?: string
+  publishedName?: string
+  prediction?: 'classify' | 'detect'
+}
 export type ModelRoute = {
   /** Undefined is a legacy route. Null keeps an unresolved draft inactive. */
   api?: ModelApi | null
@@ -123,6 +130,7 @@ export type ModelRoute = {
   auth: 'entra' | 'key'
   keyEnv?: string
   gateway?: true
+  serviceOptions?: ServiceOptions
 }
 export type ModelPlugin = {
   suggestedApi?: ModelApi

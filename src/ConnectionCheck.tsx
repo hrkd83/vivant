@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Check, CircleAlert, PlugZap } from 'lucide-react'
 import type { ModelRoute } from '../server/schema'
-import { documentURL } from '../server/pluginRoute'
-import { documentModels, serviceOperations } from '../server/azureServices'
+import { documentURL, serviceURL, type PluginOperation } from '../server/pluginRoute'
+import { documentModels, interactive, serviceOperation, serviceOperations } from '../server/azureServices'
 import { appCredentials } from './appRequest'
 
 type Draft = { connection?: ModelRoute; deployment?: string; apiKey?: string }
@@ -31,13 +31,24 @@ export function DocumentModels({ registered }: { registered: boolean }) {
   )
 }
 
-export function EndpointPreview({ url, documents }: { url: string; documents?: boolean }) {
+export function EndpointPreview({
+  url,
+  documents,
+  operation,
+}: {
+  url: string
+  documents?: boolean
+  operation?: PluginOperation
+}) {
   return (
     <div className="plugin-endpoint">
-      <small>リクエスト先</small>
-      {(documents ? documentModels.map((id) => documentURL(url, id)) : [url]).map((endpoint) => (
+      <small>{interactive(operation) ? '接続確認のリクエスト先' : 'リクエスト先'}</small>
+      {(documents
+        ? documentModels.map((id) => documentURL(url, id))
+        : [operation === 'translator' ? serviceURL(url, operation, undefined, 'en') : url]
+      ).map((endpoint) => (
         <code key={endpoint}>
-          <b>POST</b> {endpoint}
+          <b>{operation === 'immersiveReader' ? 'GET' : 'POST'}</b> {endpoint}
         </code>
       ))}
     </div>
@@ -58,6 +69,7 @@ export function ConnectionCheck({
   refresh?: () => Promise<void>
 }) {
   const documents = target === serviceOperations.read.id
+  const operation = serviceOperation(target)
   const active = useRef<AbortController | null>(null)
   const [result, setResult] = useState<Result>()
   useEffect(
@@ -114,7 +126,13 @@ export function ConnectionCheck({
         <small>
           {documents
             ? '各モデルにサンプル画像を1回ずつ送り、受付まで確認します。'
-            : '確認用のサンプルを接続先に送信します。'}
+            : operation === 'immersiveReader'
+              ? '専用の認証情報と閲覧画面の応答を確認します。'
+              : operation === 'contentUnderstanding'
+                ? 'サンプル画像の解析要求が受け付けられるか確認します。'
+                : interactive(operation)
+                  ? '確認用のサンプルをこのサービスに送信します。'
+                  : '確認用のサンプルを接続先に送信します。'}
           利用料が発生する場合があります。
         </small>
       </div>

@@ -1,0 +1,40 @@
+.service-input summary {
+  cursor: pointer;
+  color: #b7d8ff;
+  margin-bottom: 8px;
+}
+.service-runner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  min-width: 0;
+  padding: 12px;
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+.service-runner legend {
+  color: #b7d8ff;
+  font-weight: 600;
+}
+.service-runner button {
+  justify-self: start;
+}
+.service-url {
+  display: block;
+  margin-top: 5px;
+  color: #c0d8fa;
+  word-break: break-all;
+}
+.service-runner [role='alert'] {
+  color: #ffd19a;
+}
+.service-result {
+  background: #0c1628;
+  padding: 10px;
+  border-radius: 8px;
+  white-space: pre-wrap;
+  max-height: 35vh;
+  overflow-y: auto;
+}
