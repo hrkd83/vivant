@@ -693,6 +693,49 @@ test('APIMで定例の分析・方針提案・5席の投票を通し、所管と
   assert.deepEqual(calls.slice(2).sort(), ['CAIO', 'CEO', 'CFO', 'CRO', 'CTO'])
 })
 
+test('APIMへの審議送信は最大2件ずつ。中止した待機席を送らず、503を再送せずに枠を戻す', async (t) => {
+  const { request } = fixture(t)
+  let release!: () => void
+  const blocked = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  const sent: string[] = []
+  let active = 0
+  let peak = 0
+  request.mock.mockImplementation(async (_url, init) => {
+    const seat = JSON.parse(String(init?.body)).input
+    sent.push(seat)
+    peak = Math.max(peak, ++active)
+    await blocked
+    await timers.setImmediate()
+    active--
+    return seat === 'B' ? new Response(null, { status: 503 }) : success()
+  })
+  const ask = (seat: string, signal = t.signal) =>
+    consultBoard('審議', seat, signal, { type: 'object', properties: {} })
+  const stop = new AbortController()
+  const pending = Promise.allSettled(['A', 'B', 'C', 'D', 'E'].map((seat) => ask(seat)))
+  const cancelled = ask('cancelled', stop.signal)
+  await timers.setImmediate()
+  try {
+    assert.equal(sent.length, 2)
+    stop.abort()
+    await assert.rejects(cancelled, { name: 'AbortError' })
+  } finally {
+    release()
+  }
+  const results = await pending
+  assert.equal(peak, 2)
+  assert.deepEqual(sent.sort(), ['A', 'B', 'C', 'D', 'E'])
+  assert.equal(results.filter((r) => r.status === 'fulfilled').length, 4)
+  const failed = results[1]
+  assert.ok(failed.status === 'rejected' && failed.reason instanceof ModelError)
+  assert.match(failed.reason.issue, /503/)
+  peak = 0
+  await Promise.all([ask('F'), ask('G')])
+  assert.equal(peak, 2)
+})
+
 test('APIMの審議は依頼ごとの選択肢に限定し、未知の番号や文字列、欠落を票にしない', async (t) => {
   const { request } = fixture(t)
   const schema = {

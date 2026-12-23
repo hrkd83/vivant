@@ -9,7 +9,12 @@ export function isSpecialistRole(role: unknown): role is HostedPost {
 // Shared by employee deployment plans. The caller pins the approved image and
 // employee definition. The API owns :stop (server/hostedSessions.ts). Foundry's
 // idle timer is a fallback for a lost connection or abrupt application exit.
-export function hostedDefinition(image: string, employeeId: string, revision: number, role?: HostedPost) {
+export function hostedDefinition(
+  image: string,
+  employeeId: string,
+  revision: number,
+  post?: HostedPost | { kind: 'worker' | 'trial'; scope: string; role: string },
+) {
   return {
     kind: 'hosted',
     container_configuration: { image },
@@ -21,7 +26,12 @@ export function hostedDefinition(image: string, employeeId: string, revision: nu
       PYTHONNOUSERSITE: '1',
       VIVANT_EMPLOYEE_ID: employeeId,
       VIVANT_DEFINITION_REVISION: String(revision),
-      ...(role && { VIVANT_SPECIALIST_ROLE: role }),
+      ...(typeof post === 'string' && { VIVANT_SPECIALIST_ROLE: post }),
+      ...(typeof post === 'object' && {
+        VIVANT_WORKER_KIND: post.kind,
+        VIVANT_WORKER_SCOPE: post.scope,
+        VIVANT_WORKER_ROLE: post.role,
+      }),
     },
   }
 }

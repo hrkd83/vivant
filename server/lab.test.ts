@@ -174,7 +174,7 @@ test('実際の子プロセス・独立台帳からの審議要求にテスト�
       assert.equal(channel, task.turn ? 'work' : 'board')
       if (!task.turn) {
         assert.equal(task.判断資料.架空の会社, '東雲ロジスティクス')
-        assert.ok(!input.includes('employeeId') && system.includes('Vivant'))
+        assert.ok(!input.includes('employeeId') && system.includes('VIVANT'))
         roles.push(task.担当)
       }
       assert.equal(schema.additionalProperties, false)

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Vivant の標準設定",
+  "title": "VIVANT の標準設定",
   "type": "object",
   "additionalProperties": false,
   "required": [

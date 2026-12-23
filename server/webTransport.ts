@@ -53,7 +53,7 @@ function agentName() {
       !/^(?:https:\/\/[a-z0-9.-]+(?:\/[a-z0-9._~-]*)*|mailto:[a-z0-9._+-]+@[a-z0-9.-]+)$/i.test(contact))
   )
     throw new ReadIssue('公開するWeb取得の連絡先を確認してください。')
-  return bot + '/1.0 (Vivant; public information reader' + (contact ? '; +' + contact : '') + ')'
+  return bot + '/1.0 (VIVANT; public information reader' + (contact ? '; +' + contact : '') + ')'
 }
 
 type Site = {

@@ -15,7 +15,7 @@ const idle: VoiceState = {
   needsPlay: false,
 }
 
-// Preserve the server's cooldown when navigating away and back within Vivant.
+// Preserve the server's cooldown when navigating away and back within VIVANT.
 let retryAt = 0
 const remaining = () => Math.max(0, Math.ceil((retryAt - Date.now()) / 1000))
 

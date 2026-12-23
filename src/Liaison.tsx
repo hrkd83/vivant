@@ -420,7 +420,7 @@ function ConversationView({
                     ハヤトは業務一覧を台帳から直接答えられます。相談に応じて{selected.name}で記憶と業務記録を確認し、
                     {advisors ? '必要に応じて専門担当に相談します。' : '回答します。'}
                     音声モデルが会話を続けながら、ハヤトの確認結果を伝えます。マイク音声と確認結果を送信します。
-                    字幕はVivantの台帳に保存し、{selected.name}で要約します。
+                    字幕はVIVANTの台帳に保存し、{selected.name}で要約します。
                     {!archived && !job?.approved && '引き継ぎの要件も通話中に整理します。'}
                   </>
                 ) : (
@@ -614,10 +614,10 @@ function ConversationView({
                         '業務・稼働中のAI社員 ' +
                         activeAgentCount(data.state.active, data.directory) +
                         '体'
-                      : 'Vivantの仕様・この相談の記憶'}
+                      : 'VIVANTの仕様・この相談の記憶'}
                   </summary>
                   <small>
-                    音声とテキストでVivantの現行仕様を共有します。
+                    音声とテキストでVIVANTの現行仕様を共有します。
                     {withLedger
                       ? 'テキスト' +
                         (voiceLedger ? 'と音声' : '') +

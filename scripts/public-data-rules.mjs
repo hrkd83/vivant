@@ -2,7 +2,7 @@
 import { createHash } from "node:crypto";
 import reviewed from "./public-data-examples.json" with { type: "json" };
 
-// Exact source lines from Vivant's public examples, test doubles, network
+// Exact source lines from VIVANT's public examples, test doubles, network
 // constants and retail meter catalogue. A changed line, rule or path is new.
 function omitReviewedExamples(path, lines, findings) {
   if (!path || !Object.hasOwn(reviewed, path)) return findings;

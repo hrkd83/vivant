@@ -122,6 +122,9 @@ export function Routine({
         <>
           {!compact && <p>{task?.description || job.brief}</p>}
           {!approved && <strong>{step.label}</strong>}
+          {approved && job.improvementFollowUp && (
+            <small>現行版を継続。改善案は次の品質確認済み実績で再点検します。</small>
+          )}
           {(approved || task?.lastAt) && <small>{task?.summary || '実施結果は未確認です。'}</small>}
           {!compact && (
             <footer>
@@ -148,7 +151,7 @@ export function LegacySchedules({ data }: { data: Dashboard }) {
     <section className="surface stack">
       <h2>
         <CalendarClock />
-        Vivantの定例業務
+        VIVANTの定例業務
       </h2>
       {data.presets.map((task) => (
         <article className="routine-card" key={task.id} data-status={task.status}>
@@ -182,14 +185,14 @@ const material = {
 export function RoutineInput({ id }: { id: PresetId }) {
   return (
     <p>
-      Vivantが{material[id]}を自動で用意します。
+      VIVANTが{material[id]}を自動で用意します。
       {id === 'prices' &&
-        '金額・適用日・課金IDはVivantが照合します。AIは検証結果を基に所見をまとめ、明細は反映後にここで確認できます。'}
-      {id === 'catalog' && 'モデルの版と廃止日はVivantが照合し、AIが変更点と注意事項をまとめます。'}
+        '金額・適用日・課金IDはVIVANTが照合します。AIは検証結果を基に所見をまとめ、明細は反映後にここで確認できます。'}
+      {id === 'catalog' && 'モデルの版と廃止日はVIVANTが照合し、AIが変更点と注意事項をまとめます。'}
       {id === 'advisory'
         ? '経営向けの要約と実装担当者向けの準備手順を一つのHTMLにまとめます。接続先や権限は変更しません。'
         : id === 'blog'
-          ? '隔離試行では掲載しません。通常実行で編集後にAIシオリとAIリツの確認を通過した記事だけ、Vivant内の経営ブログに1日1本まで掲載します。'
+          ? '隔離試行では掲載しません。通常実行で編集後にAIシオリとAIリツの確認を通過した記事だけ、VIVANT内の経営ブログに1日1本まで掲載します。'
           : id === 'daily' || id === 'weekly'
             ? '通常実行で議題が品質確認に合格すると、開催条件を満たした業務の審議に進みます。'
             : '通常実行で品質確認に合格した場合だけ、公式情報を台帳に反映します。'}

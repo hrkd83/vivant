@@ -308,7 +308,7 @@ export function ReviewPanels({ job, tab, href, dirty, ...props }: PanelProps) {
             {boardApproved(job)
               ? '試行の結果と通常実行の成果物は別に記録されます。'
               : job.presetId
-                ? '経営ボードで開始審議を依頼すると、全員の承認後にVivantが試行資料を用意し、自動で隔離試行へ進みます。'
+                ? '経営ボードで開始審議を依頼すると、全員の承認後にVIVANTが試行資料を用意し、自動で隔離試行へ進みます。'
                 : '試行前審議で全員が承認すると、ここで資料を渡して試せます。'}
           </p>
         )}

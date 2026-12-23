@@ -8,7 +8,7 @@ import reportStyle from './AdvisoryReport.css?inline'
 // The document contains only the React-rendered, text-only report, never
 // model-authored markup, links, assets, credentials or agent identifiers.
 function downloadReport(article: HTMLElement, date: string) {
-  const doc = document.implementation.createHTMLDocument('Vivant ｜ 外部接続の改善提案会議')
+  const doc = document.implementation.createHTMLDocument('VIVANT ｜ 外部接続の改善提案会議')
   doc.documentElement.lang = 'ja'
   const charset = doc.createElement('meta')
   charset.setAttribute('charset', 'utf-8')
@@ -29,7 +29,7 @@ function downloadReport(article: HTMLElement, date: string) {
   const href = URL.createObjectURL(new Blob([html], { type: 'text/html;charset=utf-8' }))
   const a = document.createElement('a')
   a.href = href
-  a.download = 'Vivant_外部接続の改善提案_' + date + '.html'
+  a.download = 'VIVANT_外部接続の改善提案_' + date + '.html'
   a.click()
   setTimeout(() => URL.revokeObjectURL(href), 30_000)
 }

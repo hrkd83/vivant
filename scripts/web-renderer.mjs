@@ -1,5 +1,5 @@
 // Optional HTTPS gateway backend. Install on an isolated Linux worker.
-// No startup hook in Vivant, no network path from Chromium to this service.
+// No startup hook in VIVANT, no network path from Chromium to this service.
 import { execFile } from 'node:child_process'
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { createServer } from 'node:http'

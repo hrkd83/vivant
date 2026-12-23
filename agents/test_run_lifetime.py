@@ -13,7 +13,7 @@ with patch.dict(os.environ, VIVANT_HOSTED_LOCAL="1"):
 
 
 class Socket:
-    """Stand in for the Vivant API, with no network or external model."""
+    """Stand in for the VIVANT API, with no network or external model."""
 
     def __init__(self, specialist=False, previous=None, seen=None):
         self.frames = asyncio.Queue()

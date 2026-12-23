@@ -65,7 +65,7 @@ function advisors(record: LabRound) {
 function scope(run: LabRun) {
   if (run.engine === 'autonomous')
     return run.staffing === 'redeploy'
-      ? 'Vivantのエージェントが業務を実行し、既存社員の続投・再配置も含めて組織の見直しを審議します。'
+      ? 'VIVANTのエージェントが業務を実行し、既存社員の続投・再配置も含めて組織の見直しを審議します。'
       : '以前の自律実行の記録です。当時は業務を変更する場合、担当全員を交代させる仕様でした。'
   return run.mode === 'live'
     ? '旧方式の記録です。実モデルは分析・設計・投票に使い、業務処理は固定の手順で実行しました。'
@@ -178,7 +178,7 @@ function proposalLabel(record: LabRound) {
 
 export function formatMinutes(run: LabRun, company: string) {
   const lines = [
-    'Vivant 出荷通知のCLI検証　経営ボード議事録',
+    'VIVANT 出荷通知のCLI検証　経営ボード議事録',
     company + '（架空）',
     run.id,
     ...(run.source ? ['原票の版（SHA-256）　' + run.source.digest] : []),

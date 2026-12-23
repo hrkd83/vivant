@@ -1,13 +1,13 @@
 # 動的ページのオフライン描画
 
-「動的ページの取得」は任意の接続です。Vivantの初回起動時に描画サービスは起動しません。対象ページのHTMLに必要な本文があれば、通常の「公開ページの取得」や「HTMLの部分抽出」を使います。
+「動的ページの取得」は任意の接続です。VIVANTの初回起動時に描画サービスは起動しません。対象ページのHTMLに必要な本文があれば、通常の「公開ページの取得」や「HTMLの部分抽出」を使います。
 
 ## 処理の流れ
 
-1. Vivantの[公開Web取得処理](../server/politeWeb.ts)が、利用を許可したページと同一サイト内の許可済みスクリプトを取得します。robots.txt、取得間隔、ページの利用指定をここで確認します。
-2. [受付サービス](../scripts/web-renderer.mjs)が、HTTPSゲートウェイ経由でHTML、公開URL、スクリプトを受け取ります。Vivantの利用者情報、業務資料、閲覧者のCookieは送信しません。
+1. VIVANTの[公開Web取得処理](../server/politeWeb.ts)が、利用を許可したページと同一サイト内の許可済みスクリプトを取得します。robots.txt、取得間隔、ページの利用指定をここで確認します。
+2. [受付サービス](../scripts/web-renderer.mjs)が、HTTPSゲートウェイ経由でHTML、公開URL、スクリプトを受け取ります。VIVANTの利用者情報、業務資料、閲覧者のCookieは送信しません。
 3. リクエストごとに[オフラインのワーカー](../scripts/web-renderer-worker.mjs)を起動します。Chromiumは受領したHTMLの中のスクリプトと、送付済みのスクリプトだけを実行できます。ワーカーは元サイトを再取得しません。
-4. DOMのHTMLをVivantに返します。Vivantが公開ページと同じ基準で本文と利用指定を確認して、テキストを業務に渡します。返却されたHTMLは実行可能な未検証データとして扱い、利用者の画面に直接挿入しません。
+4. DOMのHTMLをVIVANTに返します。VIVANTが公開ページと同じ基準で本文と利用指定を確認して、テキストを業務に渡します。返却されたHTMLは実行可能な未検証データとして扱い、利用者の画面に直接挿入しません。
 
 描画はページ読み込み後250ミリ秒までの短い更新を対象にします。追加のAPI通信、ログイン、フォーム送信、画面操作、ページ遷移、無限スクロール、アクセス制限の解除は行いません。表示に別のAPIや長い待機が欠かせないサイトでは、公式APIや配布資料を利用してください。
 
@@ -19,7 +19,7 @@
 - 非rootの専用ユーザーと、ネストした非特権ユーザー名前空間をサポートする隔離環境を使います。認証情報、個人のホーム、Dockerソケット、業務データを同じ環境に置かず、ブラウザとOSにセキュリティ更新を適用します。
 - [bubblewrap](https://manpages.debian.org/testing/bubblewrap/bwrap.1.en.html)が、ネットワーク・マウント・プロセス・IPC・ユーザー・ホスト名の名前空間を分離します。読取専用の依存ライブラリ、フォント、Node.js、ワーカー、Playwrightだけを渡します。作業領域は一時的なメモリファイルシステムです。親の環境変数とAPIキーは継承しません。
 - [Chromiumのサンドボックス](https://playwright.dev/docs/api/class-browsertype#browser-type-launch)を有効にします。Playwrightのオフライン設定、送信拒否、Service Workerとダウンロードの無効化、[CSPのsandbox](https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Content-Security-Policy/sandbox)を併用し、ドキュメントのオリジンを分離します。
-- 実行環境にもメモリ、CPU、プロセス数の上限を設定します。例えば専用のsystemdユニットで `MemoryMax=1G`、`TasksMax=128`、`CPUQuota=100%`、`LimitCORE=0` を設定し、導入先で動作検証します。受付へのアクセス元はVivantに限定してください。
+- 実行環境にもメモリ、CPU、プロセス数の上限を設定します。例えば専用のsystemdユニットで `MemoryMax=1G`、`TasksMax=128`、`CPUQuota=100%`、`LimitCORE=0` を設定し、導入先で動作検証します。受付へのアクセス元はVIVANTに限定してください。
 
 ## 起動手順
 
@@ -36,7 +36,7 @@
    ```
 
 3. 信頼するHTTPSゲートウェイの固定パスを同一ホストの `POST /render` に転送します。TLS証明書を検証できる公開形式のDNS名を使います。ゲートウェイで送信元制限と流量制限を行い、Authorizationヘッダー、本文、応答をログやキャッシュに残しません。共有キーをBearerトークンとして照合します。リクエスト単位の電子署名は使用していません。
-4. Vivantの実行環境に同じ `VIVANT_WEB_RENDERER_KEY` と固定HTTPS URLの `VIVANT_WEB_RENDERER_URL` を設定します。利用する公開ページと条件を業務設計で明示し、隔離試行で本文の抽出結果を確認します。接続設定がなければ動的ページの取得は利用できません。
+4. VIVANTの実行環境に同じ `VIVANT_WEB_RENDERER_KEY` と固定HTTPS URLの `VIVANT_WEB_RENDERER_URL` を設定します。利用する公開ページと条件を業務設計で明示し、隔離試行で本文の抽出結果を確認します。接続設定がなければ動的ページの取得は利用できません。
 
 ## 通信契約と検証
 

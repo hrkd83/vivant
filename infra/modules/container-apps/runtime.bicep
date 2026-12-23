@@ -12,7 +12,7 @@ param projectPrincipalId string
 
 var instance = resourceGroup().name == 'rg-${prefix}-svc'
   ? suffix
-  : fail('試作用Vivantのリソースグループと一致しません。')
+  : fail('試作用VIVANTのリソースグループと一致しません。')
 var name = '${prefix}-${instance}'
 
 // Workload profiles supports subnet delegation even with only Consumption enabled.

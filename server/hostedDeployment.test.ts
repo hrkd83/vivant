@@ -219,6 +219,85 @@ test('専門担当4人・品質管理担当2人・経営ボード5人は共通�
   assert.equal(names.size, 12)
 })
 
+test('委託・試行の配備で業務・職務・区分を固定し、本部と同名の職務も別々に照合する', async () => {
+  for (const post of [
+    { kind: 'worker', scope: crypto.randomUUID(), role: Object.keys(hostedPosts)[0], revision: 4 },
+    { kind: 'trial', scope: 'trial', role: 'trial-1', revision: 1 },
+    { kind: 'trial', scope: 'trial', role: 'trial-9999', revision: 1 },
+  ]) {
+    const employeeId = crypto.randomUUID()
+    const input = { ...target, ...post, employeeId }
+    const registration = planHosted(input)
+    const principal = crypto.randomUUID()
+    const f = fixture(false, { plan: registration, objectId: principal })
+    assert.deepEqual(registration.definition.environment_variables, {
+      PYTHONNOUSERSITE: '1',
+      VIVANT_EMPLOYEE_ID: employeeId,
+      VIVANT_DEFINITION_REVISION: String(post.revision),
+      VIVANT_WORKER_KIND: post.kind,
+      VIVANT_WORKER_SCOPE: post.scope,
+      VIVANT_WORKER_ROLE: post.role,
+    })
+    const create = ['--apply', registration.planHash]
+    const verify = ['--verify', registration.planHash, 'graph']
+    await assert.rejects(deployHosted(input, apply, f.io))
+    assert.deepEqual(f.access, [])
+    assert.deepEqual(await deployHosted(input, create, f.io), {
+      mode: 'pending-verification',
+      tenantId: input.tenantId,
+      name: registration.name,
+      version: '1',
+      principalId: principal,
+      kind: post.kind,
+      scope: post.scope,
+      role: post.role,
+    })
+    assert.deepEqual(await deployHosted(input, verify, f.io), {
+      ...binding,
+      ...post,
+      employeeId,
+      name: registration.name,
+      objectId: principal,
+    })
+    f.graph.accountEnabled = false
+    await assert.rejects(deployHosted(input, verify, f.io), /Entra/)
+    f.graph.accountEnabled = true
+    f.latest.definition.environment_variables.VIVANT_WORKER_SCOPE = 'other'
+    await assert.rejects(deployHosted(input, verify, f.io), /定義が一致/)
+    assert.equal(f.requests.filter((v) => v.startsWith('POST ')).length, 1)
+  }
+})
+
+test('委託と試行の取り違え、未指定の業務や職務、承認と異なる配備を事前に拒否する', async () => {
+  const f = fixture()
+  const job = { ...target, kind: 'worker', scope: 'report', role: '集計' }
+  const trial = { ...target, kind: 'trial', scope: 'trial', role: 'trial-1', revision: 1 }
+  for (const input of [
+    { ...target, scope: 'report', role: '集計' },
+    { ...target, kind: 'worker', role: '集計' },
+    { ...target, kind: 'worker', scope: 'report' },
+    { ...job, kind: 'trial' },
+    { ...job, scope: 'platform' },
+    { ...job, scope: 'trial' },
+    { ...job, scope: ' report' },
+    { ...job, role: '集\n計' },
+    { ...job, role: '集'.repeat(257) },
+    { ...job, role: '' },
+    { ...trial, revision: 2 },
+    { ...trial, scope: 'report' },
+    { ...trial, role: '集計' },
+    { ...trial, role: 'trial-0' },
+    { ...trial, role: 'trial-01' },
+    { ...trial, role: 'trial-10000' },
+  ])
+    await assert.rejects(deployHosted(input, [], f.io))
+  const args = ['--apply', planHosted(job).planHash]
+  for (const changed of [{ scope: 'other' }, { role: '検査' }, { revision: 5 }])
+    await assert.rejects(deployHosted({ ...job, ...changed }, args, f.io))
+  assert.deepEqual(f.access, [])
+  assert.deepEqual(f.requests, [])
+})
+
 test('職務の混同、他人の計画、未対応の職務を拒否し、既存の登録を書き換えない', async () => {
   const f = fixture()
   for (const role of [undefined, null, '', 'AIハヤト', 'AIレイ', '議事録担当', 'constructor', ['分析担当']])

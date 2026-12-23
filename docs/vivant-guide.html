@@ -1,0 +1,1341 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%0A%20%20%3Ctitle%3EVIVANT%20%E2%80%94%20%E6%A1%83%E8%89%B2%E3%81%AE%E9%A5%85%E9%A0%AD%3C%2Ftitle%3E%0A%20%20%3Cdefs%3E%0A%20%20%20%20%3CradialGradient%20id%3D%22skin%22%20cx%3D%22.34%22%20cy%3D%22.18%22%20r%3D%22.83%22%3E%0A%20%20%20%20%20%20%3Cstop%20stop-color%3D%22%23ffb3cb%22%2F%3E%0A%20%20%20%20%20%20%3Cstop%20offset%3D%22.48%22%20stop-color%3D%22%23ff7dad%22%2F%3E%0A%20%20%20%20%20%20%3Cstop%20offset%3D%22.8%22%20stop-color%3D%22%23f64d87%22%2F%3E%0A%20%20%20%20%20%20%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23d42a63%22%2F%3E%0A%20%20%20%20%3C%2FradialGradient%3E%0A%20%20%3C%2Fdefs%3E%0A%20%20%3Cpath%20fill%3D%22%23cccee1%22%20d%3D%22M3%2043%2034%2030l28%2015-32%2013z%22%2F%3E%0A%20%20%3Cpath%20fill%3D%22%23fff9f3%22%20d%3D%22M1%2041%2033%2027l30%2014-28%2014z%22%2F%3E%0A%20%20%3Cellipse%20fill%3D%22%23bd4677%22%20opacity%3D%22.28%22%20cx%3D%2233%22%20cy%3D%2241%22%20rx%3D%2223%22%20ry%3D%228%22%2F%3E%0A%20%20%3Cpath%20fill%3D%22url(%23skin)%22%20d%3D%22M32%208C16%208%206%2019%206%2034c0%209%2011%2013%2026%2013s26-4%2026-13C58%2019%2048%208%2032%208Z%22%2F%3E%0A%20%20%3Cpath%20fill%3D%22%23ffd2df%22%20d%3D%22M14%2025c1-6%209-12%2016-12%202%200%202%202%200%203-6%201-10%205-13%2010-1%202-4%201-3-1Z%22%2F%3E%0A%20%20%3Cg%20fill%3D%22%23bf245c%22%20opacity%3D%22.36%22%3E%0A%20%20%20%20%3Ccircle%20cx%3D%2240%22%20cy%3D%2219%22%20r%3D%221.4%22%2F%3E%0A%20%20%20%20%3Ccircle%20cx%3D%2246%22%20cy%3D%2223%22%20r%3D%221%22%2F%3E%0A%20%20%20%20%3Ccircle%20cx%3D%2238%22%20cy%3D%2225%22%20r%3D%22.9%22%2F%3E%0A%20%20%3C%2Fg%3E%0A%3C%2Fsvg%3E">
+<title>VIVANT ｜ Azureアーキテクチャと設計判断</title>
+<meta name="description" content="VIVANTのAzure構成と実行制御。FoundryとAgent Framework、Copilot Studio、Entra Agent ID、音声とLLM、Foundry IQとPostgreSQLの役割を図解します。">
+<style>
+/* Navigation and page geometry */
+:root{
+ --navy:#102e51;--ink:#102d4b;--text:#2c475f;--grey:#48647d;--rule:#cedde6;
+ --accent:#155cac;--light:#eaf3ff;--tint:#eaf3ff;
+ --top:60px;--bottom:62px;--space:16px;
+ color-scheme:light;color:var(--ink);background:#edf2f6;
+ font:16px/1.6 "Segoe UI","Hiragino Kaku Gothic ProN","Yu Gothic UI","Yu Gothic",Meiryo,sans-serif;
+ font-kerning:normal;-webkit-font-smoothing:antialiased
+}
+*,*::before,*::after{box-sizing:border-box}
+html,body,h1,h2,h3,p,ul,li,blockquote,dl,dd{margin:0;padding:0}
+a{color:inherit;text-decoration:none}
+button{font:inherit;cursor:pointer;border:0;background:none;padding:0;color:inherit}
+a:focus-visible,button:focus-visible{outline:3px solid #eb8715;outline-offset:3px}
+button:disabled{opacity:.32;cursor:default}
+.symbols{position:absolute;pointer-events:none}
+.ic{width:1.35em;height:1.35em;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;fill:none;flex:none}
+.js-only{display:none!important}
+.ready .js-only{display:flex!important}
+.ready .static-only{display:none}
+.toolbar,.controls{display:flex;align-items:center;justify-content:space-between;position:sticky;z-index:5;background:white}
+.toolbar{height:var(--top);padding:0 min(4vw,64px);border-bottom:1px solid var(--rule);top:0}
+.brand,.actions,.toolbar button,.controls button,.position,nav,#dots,.label,.base,.pathhead,.take,.reply,.folio,.features li,#showRecord{display:flex;align-items:center}
+.brand{flex:none;gap:7px}
+.brand svg{display:block;width:72px;height:18px}
+nav{height:100%;gap:clamp(1rem,3vw,3.5rem);margin:0 1em}
+nav a{height:100%;display:flex;align-items:center;position:relative;color:var(--grey);font-weight:650;font-size:15px;white-space:nowrap}
+nav a:hover,nav a[aria-current]{color:var(--accent)}
+nav a[aria-current]:after{position:absolute;content:"";height:3px;bottom:0;left:0;right:0;background:currentColor}
+.actions{gap:6px}
+.toolbar button{padding:7px 11px;border-radius:7px;gap:7px;font-size:14px;font-weight:600}
+.toolbar button:hover,.toolbar button[aria-pressed=true],#back:not(:disabled):hover{background:#eaf1f8}
+.controls{height:var(--bottom);bottom:0;border-top:1px solid var(--rule);padding:0 max(4vw,calc(50vw - 670px))}
+.controls button{font-size:15px;font-weight:700;gap:10px;padding:8px 21px;border-radius:7px}
+#back .ic{transform:rotate(180deg)}
+#next{background:#114f92;color:#fff}
+#next:hover{background:#0c396a}
+.position{gap:24px}
+#counter{font:600 15px/1.2 "Segoe UI",sans-serif;letter-spacing:.08em;font-variant-numeric:tabular-nums}
+#dots a{padding:14px 4px;display:flex;align-items:center}
+#dots a::before{content:"";display:block;width:clamp(16px,2.5vw,40px);height:5px;border-radius:4px;background:#d8e2eb}
+#dots a[aria-current]::before{background:#1461ab}
+#dots a:hover::before{background:#418cc8}
+main{min-height:calc(100svh - var(--top) - var(--bottom));padding:var(--space) 2vw;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:32px}
+.page{container-type:inline-size;width:min(100%,1300px);box-shadow:0 5px 24px #17395312,0 1px 3px #16314c12;border-radius:14px;background:white;scroll-margin-top:calc(var(--top) + var(--space))}
+.ready:not(.reading) .page{width:min(100%,max(970px,calc((100svh - var(--top) - var(--bottom) - 2 * var(--space)) * 16 / 9)),1660px)}
+.ready:not(.reading) .page:not(.active){display:none}
+.two{--accent:#006e66;--tint:#e3f6f2}
+.three{--accent:#51449a;--tint:#f1effd}
+.sheet{position:relative;border-radius:inherit;min-height:56.25cqw;padding:3.15cqw 4.65cqw 3cqw;font-size:1.49cqw;line-height:1.63;display:flex;flex-direction:column;line-break:strict;overflow-wrap:anywhere}
+h1,h2,h3,strong,b{font-weight:700}
+.folio{line-height:1.3;color:var(--accent);gap:.75em;font-size:.92em;font-weight:700;letter-spacing:.055em}
+.folio b{font-family:"Segoe UI",sans-serif;letter-spacing:.08em;display:flex;align-items:center;gap:.7em}
+.folio b::after{content:"";width:2.1em;height:2px;background:currentColor}
+.folio span{margin-left:auto;color:#576a81;font-variant-numeric:tabular-nums;letter-spacing:.07em}
+.folio span::before{content:"VIVANT   /   ";white-space:pre;font-weight:500;color:#5d7387}
+.sheet h2{font-size:2.07em;line-height:1.4;letter-spacing:.018em;margin:.38em 0 .2em}
+.sheet h3{font-size:1.23em;line-height:1.4}
+.lead{color:var(--text);font-size:1.08em}
+.body{flex:1;display:flex;flex-direction:column;justify-content:center;gap:1.5cqw;padding:1.6cqw 0}
+.take{flex:none;gap:.85em;background:var(--tint);border-radius:.65em;padding:.87em 1.1em;font-size:.97em;color:var(--text)}
+.take strong,.take .ic,.label .ic,.pathhead .ic,.features .ic{color:var(--accent)}
+.take .ic{width:1.55em;height:1.55em}
+.diagram{display:grid;align-items:stretch}
+.diagram p,.conclusions p{color:var(--text)}
+.label{gap:.6em}
+.label .ic,.pathhead .ic{width:1.55em;height:1.55em}
+.label b{font-size:1.16em}
+.diagram h3{letter-spacing:.005em}
+.diagram small,.reply small{display:block;letter-spacing:.04em;font-weight:700;color:var(--accent);font-size:.87em}
+.dark{background:var(--navy);color:#fff}
+.dark small,.dark .label .ic{color:#8fe8db}
+.dark p{color:#eef6ff}
+.tint{background:var(--tint)}
+.arrow{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.4em;color:var(--accent);font-size:.84em;line-height:1.4;font-weight:700;text-align:center}
+.arrow .ic{width:2.1em;height:1.9em}
+em{display:inline-block;padding:.18em .64em;line-height:1.6;color:#006557;background:#dff5ed;font-size:.8em;font-weight:700;font-style:normal;border-radius:.36em;margin-left:auto;white-space:nowrap}
+em.plan{color:#874611;background:#ffefd8}
+em.optional{color:#524590;background:#e8e4fc}
+.fine{font-size:.88em;color:var(--grey)}
+/* Title page */
+.cover{isolation:isolate;overflow:hidden;color:white;background:radial-gradient(circle at 77% 39%,#245da1 0,#123b71 25%,transparent 49%),linear-gradient(112deg,#08203f,#0b2d54);padding:4cqw 5.25cqw 3.2cqw}
+.cover:before{content:"";position:absolute;inset:0;background-image:radial-gradient(#a4deff38 1px,transparent 1px);background-size:1.65cqw 1.65cqw;mask-image:linear-gradient(90deg,transparent 36%,#000 85%);z-index:-1}
+.hero-text{margin:auto 0}
+.kicker{font-weight:700;font-size:1.21em;line-height:1.2;letter-spacing:.09em;display:flex;gap:.65em;align-items:center;color:#8ce7de}
+.kicker span{width:2.6em;background:currentColor;height:3px}
+.cover h1{font-size:3.76em;line-height:1.28;letter-spacing:.025em;margin:.34em 0 .39em}
+.question{color:#a0f0e4;font-size:1.24em;font-weight:700;letter-spacing:.01em;margin-left:-.5em}
+.intro{max-width:54cqw;margin-top:.73em;line-height:1.85;font-size:1.09em;color:#e3edfa}
+.orbit{position:absolute;right:4.25cqw;top:3.1cqw;width:38cqw;aspect-ratio:1;display:grid;place-items:center}
+.orbit>*{position:absolute}
+.sun{width:76%;aspect-ratio:1;border-radius:50%;background:linear-gradient(155deg,#caeafa,#73bddf);box-shadow:0 0 0 1.35cqw #94daff12}
+.tracks{width:95%;aspect-ratio:1;border:1px solid #97deff70;border-radius:50%;outline:1px dashed #a1e0fe42;outline-offset:1.25cqw}
+.portrait{width:95%;height:95%;top:1%;filter:drop-shadow(0 .5em .5em #06163638)}
+.sat{background:#123662;border:1px solid #87c8ff85;color:#9de9df;border-radius:50%;width:3.1em;aspect-ratio:1;display:grid;place-items:center}
+.sat .ic{height:1.66em;width:1.66em}
+.s1{left:3.2%;top:16%}.s2{right:-2.5%;top:34%}.s3{left:2%;bottom:17%}
+.name{bottom:1%;padding:.38em 1.4em;border-radius:3em;font-size:.92em;font-weight:700;background:#0c2e55;border:1px solid #70c8e582}
+.contents{display:grid;grid-template-columns:1.08fr 1fr 1fr;gap:2.3em;margin-top:2em}
+.contents a{border-top:1px solid #9cc9ec66;padding-top:1.05em;position:relative}
+.contents small{display:block;font-size:.85em;color:#90e7da;font-weight:700;margin-bottom:.3em;letter-spacing:.055em}
+.contents strong{font-size:1.01em}
+.contents .ic{color:#b7def9;position:absolute;right:0;top:1em;width:1.15em;height:1.15em}
+.contents a:hover{border-color:#91ffeb;color:#91ffeb}
+/* Role, execution and identity */
+.runtime{grid-template-columns:34% 7% 59%}
+.maker,.place,.node,.identitybox,.suite,.path,.refs{border-radius:.88em}
+.maker{padding:1.55em;display:flex;flex-direction:column;justify-content:center}
+.maker>.ic{width:2.3em;height:2.3em;color:#8ceadb;margin-bottom:.8em}
+.maker h3{font-size:1.55em;line-height:1.17;margin:.25em 0 .58em}
+.places{display:grid;gap:.85em}
+.place{border:1px solid #cadbee;padding:1.05em 1.4em}
+.place p,.node p{margin-top:.57em}
+.fork{display:flex;align-items:center;position:relative}
+.fork span{position:absolute;right:0;width:56%;height:30%;border:2px solid #669acb;border-right:none;border-bottom:none;bottom:50%;border-radius:.5em 0 0 0}
+.fork span:last-child{transform:scaleY(-1);bottom:auto;top:calc(50% - 1px);height:26%}
+.fork span:after{content:"";position:absolute;right:0;top:-.29em;width:.5em;height:.5em;transform:rotate(45deg);border:solid #669acb;border-width:2px 2px 0 0}
+.fork::before{content:"";background:#669acb;height:2px;width:46%}
+.idchain{grid-template-columns:25% 9% 26% 9% 31%}
+.node{padding:1.2em 1.15em}
+.node:first-child{border:1px solid #c4d6e4}
+.node .label{margin-top:.44em;gap:.4em}
+.node p,.split p{font-size:.96em}
+.return{margin:-1.5cqw 14% 0;width:72%;height:2.85em;position:relative;display:flex;justify-content:center;align-items:flex-end;color:var(--accent);font-size:.9em;font-weight:650}
+.return:before{content:"";position:absolute;border:1.6px dashed #7f9dc1;border-top:0;inset:0 0 .8em;border-radius:0 0 .6em .6em}
+.return span{z-index:1;background:white;padding:0 .85em}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:2.8em}
+.split p{color:var(--text)}
+.split strong{display:block;color:var(--ink);margin-bottom:.1em;font-size:1.09em}
+.management{grid-template-columns:35% 11% 54%}
+.identitybox,.suite{padding:1.3em 1.55em;display:flex;flex-direction:column;justify-content:center}
+.identitybox .label{margin-bottom:1.1em;color:var(--accent)}
+.identitybox strong{margin-bottom:.4em;font-size:1.07em}
+.mini{border-top:1px solid #b7cee7;padding-top:.92em;margin-top:1em;font-size:.92em}
+.suite{border:1px solid #c4d6e4}
+.suite h3{font-size:1.43em}
+.features li{gap:1em;line-height:1.52;padding-top:.82em}
+.features strong{display:block;color:var(--ink)}
+.features .ic{width:1.6em;height:1.6em}
+
+/* Parallel paths for a call */
+.dual{grid-template-columns:18% 10% 56% 16%;grid-template-rows:1fr 1.14fr;row-gap:1em}
+.caller,.lane{border-radius:.8em;display:flex;flex-direction:column;justify-content:center}
+.caller{grid-row:1/3;align-items:center;text-align:center}
+.caller>.ic{width:2.3em;height:2.3em;color:#9beee3;margin-bottom:.8em}
+.caller h3{margin-bottom:.4em}
+.audio{gap:.1em}
+.audio .ic,.transcript .ic{width:2.5em;height:1.5em}
+.audio .ic:last-child{transform:rotate(180deg);margin-top:-.52em}
+.lane{padding:1em 1.3em;gap:.32em}
+.lane small{font-size:.92em}
+.speech{background:#def4ef;color:#025a53}
+.logic{background:#eaf3ff;color:#174f91}
+.logic .ic,.logic small{color:#174f91}
+.join{grid-column:4;grid-row:1/3;position:relative;display:flex;align-items:center;justify-content:center}
+.join:before{content:"";position:absolute;inset:23% 35% 26% 0;border:2px solid var(--accent);border-left:none;border-radius:0 .6em .6em 0}
+.join:after{content:"";position:absolute;top:calc(23% - .26em);left:.15em;width:.6em;height:.6em;border:solid var(--accent);border-width:2px 0 0 2px;transform:rotate(-45deg)}
+.join span{z-index:1;background:white;font-weight:700;color:var(--accent);font-size:.9em;padding:.5em 0;text-align:center;width:76%;margin-left:24%}
+.gloss{border-left:3px solid #318a86;padding-left:.9em;font-size:.93em;color:var(--text)}
+.gloss p+p{margin-top:.22em}
+.examples{grid-template-columns:38% 1fr;gap:1.2em}
+.options,.responses{display:flex;flex-direction:column;gap:.63em}
+.options button{display:flex;align-items:center;gap:.9em;border:1px solid #c3d7d9;padding:1.03em 1.15em;border-radius:.7em;text-align:left;font-weight:700;flex:1;line-height:1.6}
+.options button>.ic:last-child{margin-left:auto;width:1.08em}
+.options button[aria-pressed=true]{color:white;background:#066e65;border-color:#066e65}
+.options button[aria-pressed=true] small{color:#a1eadd}
+.options button[aria-pressed=false]:hover{background:#eefafa}
+.example{background:var(--tint);border-radius:.8em;padding:1.55em 1.8em;display:flex;flex-direction:column;justify-content:center;flex:1}
+.example h3{font-size:1.36em;margin:.25em 0 .55em}
+.example blockquote{margin-top:1em;font-weight:650;background:white;padding:.8em 1em;border-radius:.12em .72em .72em .72em;color:#005951}
+.pick{font-weight:700;color:var(--accent)}
+.ready .example:not(.selected),body:not(.ready) .options,body:not(.ready) .pick{display:none}
+body:not(.ready) .examples{display:block}
+/* Knowledge, traceable decisions, external context */
+.storage{border:1px solid #bdbbdc;border-radius:.86em;overflow:hidden}
+.base{padding:.67em 1.2em;gap:.68em;font-size:1.04em;background:#30385f;color:white}
+.base span{margin-left:auto;font-size:.85em;color:#eef1ff}
+.shelves{display:grid;grid-template-columns:1fr 1fr 1fr;padding:1.3em 0}
+.shelves>div{padding:0 1.28em}
+.shelves>div+div{border-left:1px solid #d2d2e3}
+.shelves .label{margin:.32em 0 .55em}
+.shelves p{font-size:.96em}
+.selection{display:flex;align-items:center;justify-content:space-around;padding:.8em .6em;border:1px solid #dbdbed;border-radius:.7em;font-size:.96em}
+.selection .ic{color:var(--accent)}
+.trace{grid-template-columns:repeat(4,1fr);gap:1.28em}
+.trace>div{position:relative;padding-top:2em}
+.trace>div:before{content:"";width:1.1em;height:1.1em;position:absolute;top:.2em;left:0;border-radius:50%;background:#fff;border:.3em solid #6352ab}
+.trace>div:not(:last-child):after{content:"";height:.14em;position:absolute;top:.68em;left:1.1em;width:calc(100% + .18em);background:#bfbadd}
+.trace h3{margin:.35em 0 .4em;font-size:1.15em}
+.trace .choice:before{border-color:#c46e25}
+.trace .choice h3,.trace .choice small{color:#9b500e}
+.trace p{font-size:.97em}
+.reply{padding:1.02em 1.3em;background:#f4f6fa;border-radius:.8em;gap:1em}
+.reply p{font-weight:600;margin-top:.24em}
+.avatar{width:3.85em;height:3.85em;background:#d9eaff;border-radius:50%;flex:none}
+#showRecord,.reply .static-only{white-space:nowrap;border:1px solid #bbb7e0;gap:.3em;color:var(--accent);background:white;border-radius:.45em;font-size:.93em;font-weight:650;padding:.62em .8em}
+#showRecord:hover{background:#e9e5ff}
+#showRecord .ic:last-child{width:1em}
+.routes{grid-template-columns:1fr 1fr;gap:1.5em}
+.path{border:1px solid #c2cfe0;padding:1.1em 1.45em;display:flex;flex-direction:column;gap:.84em}
+.pathhead{gap:.54em;padding-bottom:.82em;border-bottom:1px solid #d9e0eb}
+.step{position:relative;padding-left:1.36em}
+.step:before{content:"";position:absolute;width:.66em;height:.66em;background:var(--accent);left:.05em;top:.5em;border-radius:50%}
+.step:nth-child(2)::after{content:"";position:absolute;width:1px;left:.36em;height:calc(100% + .28em);top:1.1em;background:#b4afda}
+.step p{font-size:.95em}
+.result{margin-top:auto;color:#484283;text-align:center;background:#f1effc;padding:.5em .7em;font-weight:700;border-radius:.42em}
+.recap{display:grid;grid-template-columns:1fr 36%;gap:3.6cqw;align-items:center}
+.conclusions a{display:flex;align-items:flex-start;gap:1.1em;padding:.67em 0}
+.conclusions a:hover h3{text-decoration:underline;text-underline-offset:.2em}
+.conclusions a+a{border-top:1px solid var(--rule)}
+.conclusions b{flex:none;white-space:nowrap;font:700 1.36em/1.3 "Segoe UI",sans-serif;color:#1a62ad}
+.conclusions a:nth-child(2) b{color:#08796f}
+.conclusions a:nth-child(3) b{color:#53499c}
+.conclusions p{margin-top:.32em;font-size:.98em}
+.refs{background:#f1f5fa;padding:1.18em 1.35em;font-size:.87em}
+.refs h3{font-size:1.16em;margin-bottom:.55em}
+.refs a{display:flex;align-items:center;justify-content:space-between;color:#115599;gap:.5em;padding:.11em 0}
+.refs a:hover{text-decoration:underline}
+.refs a .ic{width:1em;height:1em}
+.refs h3:nth-of-type(2){margin-top:.5em;border-top:1px solid var(--rule);padding-top:.88em}
+.refs p{color:var(--grey);font-size:.93em;line-height:1.8}
+dialog{width:min(600px,94vw);color:var(--ink);border:0;border-radius:16px;padding:32px;box-shadow:0 18px 48px #09254133}
+dialog::backdrop{background:#071f3cb3}
+#closeRecord{position:absolute;right:14px;top:14px;border-radius:50%;background:#e8eff5;display:grid;place-items:center;width:38px;height:38px}
+dialog h2{margin:.7em 0}
+dl{display:grid;grid-template-columns:7em 1fr}
+dt,dd{padding:.7em .25em;border-top:1px solid var(--rule)}
+dt{font-weight:700}
+dialog p{margin-top:.8em;color:var(--grey);font-size:.9em}
+
+@media screen and (max-height:810px) {
+ :root{--space:10px;--top:50px;--bottom:53px}
+}
+@media screen and (max-width:960px) {
+ .toolbar{padding:0 2.6vw}
+ nav{gap:1.7vw}
+ .actions button{padding:6px 8px}
+ .toolbar button span{display:none}
+ main{padding-inline:1.3vw}
+ .sheet{font-size:1.61cqw;padding:3.2cqw 3.5cqw}
+ .cover{padding-inline:4.2cqw;font-size:1.48cqw}
+}
+@media screen and (max-width:800px) {
+ :root{--top:86px;--bottom:56px;--space:10px}
+ .toolbar{flex-wrap:wrap;align-content:space-between;padding:0 4vw}
+ .brand{height:46px;gap:6px}
+ .brand-manju{width:28px;height:28px}
+ .brand svg{width:64px;height:16px}
+ nav{order:3;width:100%;height:38px;margin:0;justify-content:space-between;gap:2px}
+ nav a{font-size:clamp(12px,3.4vw,15px)}
+ .toolbar button span{display:block}
+ .actions button{font-size:13px}
+ .controls{padding:0 4vw}
+ #dots{display:none}
+ .controls button{padding:8px 14px}
+ main{padding-inline:2.1vw;gap:16px;justify-content:flex-start}
+ .sheet{font-size:clamp(16px,2.9vw,18px);padding:1.55em 5vw;min-height:calc(100svh - var(--top) - var(--bottom) - 2 * var(--space))}
+ .sheet h2{font-size:1.6em;line-height:1.42;margin:.68em 0 .36em;text-wrap:pretty}
+ .sheet h3{font-size:1.14em}
+ .folio{font-size:.84em;gap:.48em;letter-spacing:0}
+ .folio b{gap:.38em}
+ .folio b::after{width:1.1em}
+ .folio span::before{content:""}
+ .lead{font-size:1em}
+ .body{gap:1.2em;padding:1.3em 0}
+ .take{padding:1em;align-items:flex-start;gap:.6em;font-size:.95em}
+ .take .ic{width:1.25em;height:1.25em;margin-top:.16em}
+ .cover{padding:1.6em 5.2vw}
+ .kicker{font-size:.98em}
+ .cover h1{font-size:clamp(30px,6.9vw,42px);margin:.46em 0 1.05em;line-height:1.4;letter-spacing:0}
+ .orbit{top:1.4em;right:1%;width:min(37cqw,190px)}
+ .sat{display:none}
+ .name{bottom:-7%;font-size:.67em;white-space:nowrap;padding:.3em .7em}
+ .question{font-size:1.13em}
+ .intro{max-width:none;font-size:1em;line-height:1.65}
+ .intro br{display:none}
+ .contents{grid-template-columns:1fr;gap:.88em;margin-top:1.6em}
+ .contents a{padding-top:.76em}
+ .contents .ic{top:1.5em}
+ .contents small{margin-bottom:.12em}
+ .diagram,.split,.shelves,.recap{grid-template-columns:1fr}
+ .maker,.place,.node,.identitybox,.suite,.lane,.example,.path,.refs{padding:1.12em}
+ .maker h3{font-size:1.32em}
+ .maker h3 br{display:none}
+ .maker h3 br:after{content:" "}
+ .maker>.ic{display:none}
+ .fork{height:2.1em}
+ .fork span,.return::before{display:none}
+ .fork:before{height:100%;width:2px;margin:auto}
+ .place,.pathhead,.label,.base{flex-wrap:wrap}
+ .label,.pathhead{gap:.44em}
+ .label b{font-size:1.07em}
+ .arrow{flex-direction:row;justify-content:center;gap:.6em;padding:.6em}
+ .arrow br{display:none}
+ .arrow .ic,.selection .ic{transform:rotate(90deg)}
+ .return{margin:0;width:100%;text-align:center;height:auto;justify-content:flex-start;border:1px dashed #98b3d0;border-radius:.5em;padding:.66em}
+ .split{gap:.8em}
+ .management .arrow{padding:1em}
+ .dual{grid-template-rows:auto;gap:0}
+ .caller{grid-row:auto;flex-direction:row;align-items:center;flex-wrap:wrap;padding:1em;gap:.7em}
+ .caller p br{display:none}
+ .caller>.ic{width:1.5em;height:1.5em}
+ .caller>.ic,.caller h3{margin:0}
+ .audio,.transcript{gap:0}
+ .audio .ic:last-child{transform:rotate(-90deg);margin:0 0 0 -1.7em}
+ .join{grid-area:auto;justify-content:center;margin-top:.84em;border:1px dashed var(--accent);border-radius:.6em}
+ .join span{margin-left:0}
+ .join br,.join:before,.join:after{display:none}
+ .options button{padding:.7em 1em;gap:.7em}
+ .example h3{font-size:1.12em}
+ .base{gap:.3em .6em}
+ .base span{width:100%;margin:0}
+ .shelves{padding:0 1.2em}
+ .shelves>div{padding:1em 0}
+ .shelves>div+div{border-left:0;border-top:1px solid #d2d2e3}
+ .selection{flex-direction:column;gap:.35em}
+ .trace{gap:0}
+ .trace>div{padding:0 0 1.3em 1.6em}
+ .trace>div:last-child{padding-bottom:0}
+ .trace>div:not(:last-child):after{width:.14em;height:calc(100% - 1.05em);top:1.26em;left:.48em}
+ .trace h3{margin:.1em 0}
+ .reply{flex-flow:row wrap;gap:.6em;padding:1em}
+ .reply .avatar{width:3em;height:3em}
+ #showRecord{margin-top:.2em}
+ .path{gap:.72em}
+ .recap{gap:.9em}
+ .conclusions a{gap:.8em}
+ .conclusions a:first-child{padding-top:0}
+ dialog{padding:25px 18px}
+ dialog h2{font-size:1.21em}
+ dl{grid-template-columns:5.1em 1fr;font-size:.92em}
+}
+@media screen and (max-width:460px) {
+ .sheet h2{font-size:1.43em}
+ .cover h1{font-size:6.4vw}
+ .kicker{font-size:.87em}
+ .name{font-size:.62em}
+ .orbit{top:1.45em}
+ .cover{padding-top:1.5em}
+ .question{font-size:1.04em}
+ .intro{font-size:.96em}
+ .take{display:block}
+ .take .ic{float:left;margin:.1em .48em .15em 0}
+ .label b,.label h3,.pathhead h3{font-size:1.05em}
+ .place .ic{display:none}
+ .label em{margin:0 .12em 0 0}
+}
+@media screen and (max-width:365px){
+ .toolbar button span{display:none}
+ .sheet{padding-inline:4vw}
+ .cover h1{margin-bottom:1.45em}
+ .contents strong{font-size:.91em}
+}
+@page{size:A4 landscape;margin:0}
+@media print{
+ :root{background:white;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+ .toolbar,.controls,.ready .js-only,dialog,.options,.pick{display:none!important}
+ .ready .static-only{display:block}
+ body,main{margin:0;padding:0;display:block;min-height:0}
+ .page,.ready:not(.reading) .page,.ready:not(.reading) .page:not(.active){
+  display:flex;align-items:center;width:100%;height:209mm;box-shadow:none;
+  border-radius:0;break-inside:avoid;break-after:page
+ }
+ .page:last-child{break-after:auto}
+ .sheet{width:100%;min-height:64cqw;padding:4cqw 5cqw;font-size:1.55cqw}
+ .cover{height:100%;padding:6cqw 5cqw;font-size:1.5cqw}
+ .orbit{top:9cqw}
+ .examples{display:block}
+ .responses{display:grid;grid-template-columns:repeat(3,1fr);align-items:stretch}
+ .ready .example:not(.selected),.example{display:flex;justify-content:start;gap:.65em;padding:1em 1.15em;font-size:.93em}
+ .example h3{font-size:1.09em;min-height:2.8em;margin:0}
+ .example blockquote{margin-top:auto}
+ .conclusions a{padding:.82em 0}
+}
+
+/* Azure deployment and communication diagrams */
+nav{gap:clamp(.75rem,1.75vw,2rem)}
+nav a{font-size:clamp(13px,1.07vw,16px)}
+.toolbar{padding:0 2.4vw}
+#dots a::before{width:clamp(12px,1.78vw,32px)}
+.sheet h2{font-size:1.96em;text-wrap:balance}
+.sheet .lead{font-size:1.035em}
+.sheet .take{font-size:.93em}
+.sheet .body{gap:1.2cqw;padding:1.26cqw 0}
+.cover .question{margin-left:0}
+.mapgrid{display:grid;grid-template-columns:14% 12% 29% 15% 30%;grid-template-rows:auto auto auto;row-gap:.54em;font-size:.9em}
+.unit{display:flex;flex-direction:column;justify-content:center;padding:.62em 1.04em;line-height:1.43;border-radius:.68em}
+.unit h3{font-size:1.19em;line-height:1.28;margin:.06em 0 .18em}
+.unit small{font-weight:700;color:var(--accent);font-size:.87em}
+.webclient,.control,.webclient+.wire{grid-row:1/4;text-align:center}
+.webclient{border:1px solid #bacedf;align-items:center;padding-inline:.35em}
+.webclient>.ic{width:2.5em;height:2.5em;margin:1em 0 .6em;color:var(--accent)}
+.control{padding:1em}
+.control small{color:#9aece4;letter-spacing:.1em}
+.control h3{margin:.3em 0}
+.control .inner{background:#214875;border:1px solid #5485af;display:grid;gap:.17em;border-radius:.56em;padding:.6em;margin:.8em 0}
+.inner b{color:#a6f2e4}
+.sub{font-size:.88em}
+.wire{display:flex;flex-direction:column;justify-content:center;align-items:center;font-size:.86em;text-align:center;color:var(--grey);line-height:1.4}
+.wire i{height:2px;display:block;width:95%;background:#5488b5;position:relative;margin:.45em 0}
+.wire i:before,.wire i:after{content:"";position:absolute;border:solid #5488b5;border-width:2px 2px 0 0;width:.52em;height:.52em;top:50%;right:.1em;transform:translateY(-50%) rotate(45deg)}
+.wire i:before{left:.1em;transform:translateY(-50%) rotate(-135deg)}
+.service.host{background:#e6f1ff}
+.service.database{background:#f1effd;--accent:#51449a}
+.service.external{background:#e1f5f3;--accent:#006e66}
+.bypass{display:flex;align-items:center;gap:.7em;color:#00665f;font-size:.92em}
+.bypass span{border-top:2px dashed #20867d;flex:1}
+.rack{display:grid;grid-template-columns:44% 12% 44%;font-size:.92em;line-height:1.48}
+.rackbox{border:1px solid #c3d2e3;border-radius:.7em;overflow:hidden}
+.rackhead{padding:.67em 1.22em;background:var(--navy);color:white}
+.azure .rackhead{background:#125ca7}
+.rackhead small{font-size:.86em;color:#d4f3ff}
+.rackhead h3{font-size:1.17em}
+.rackbody{padding:1em 1.26em;display:grid;gap:.65em}
+.rackbody b{color:#144978}
+.rackbody p{margin-top:.23em;color:var(--text)}
+.bus{text-align:center;padding:.25em;background:#ebf2fc;color:var(--accent);font-size:.9em;font-weight:650;border-radius:.25em}
+.bridge{display:flex;flex-direction:column;gap:.66em;align-items:center;justify-content:center;color:var(--accent);text-align:center;font-size:.92em}
+.bridge .ic{width:2.1em;height:1.8em}
+code{font-family:Consolas,"Courier New",monospace;font-size:.95em}
+.tablewrap{border:1px solid #c9d7e4;border-radius:.72em;overflow:hidden}
+table{border-spacing:0;border-collapse:collapse;table-layout:fixed;width:100%;font-size:.96em;line-height:1.55;text-align:left}
+th,td{padding:.8em 1.14em}
+th:first-child{width:23%}
+thead{background:var(--navy);color:white}
+tbody tr+tr{border-top:1px solid var(--rule)}
+td{color:var(--text)}
+td strong{color:var(--accent)}
+tbody th{background:#edf4fc;color:#144778}
+td+td{border-left:1px solid #dce5ed}
+.authz table{font-size:.91em;line-height:1.5}
+.authz th:first-child{width:19%}
+.authz th,.authz td{padding:.63em .92em}
+.authz td:last-child{background:#f5fafc}
+.governance{font-size:.97em}
+.guard{display:flex;gap:.95em;align-items:center;padding:.73em 1.08em;border:1px solid #eed0ab;background:#fff8ed;color:#6a441f;border-radius:.62em;font-size:.94em}
+.guard .ic{width:1.6em;height:1.6em}
+.guard b{color:#8c4a07}
+.sequence{--line:#548aba;--lanes:25%;font-size:.9em}
+.two .sequence{--line:#218b82}
+.lifelines{display:grid;grid-template-columns:repeat(4,1fr);gap:.6em}
+.lifelines b{background:var(--tint);color:var(--accent);text-align:center;padding:.44em 0;border-radius:.47em}
+.messages{padding:.15em 12.5% .38em;position:relative}
+.messages:before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent calc(50% - 1px),#a0bbcf calc(50% - 1px),#a0bbcf 50%,transparent 50%) 0 0/25% 100%}
+.exchange{display:grid;grid-template-columns:repeat(3,1fr);position:relative}
+.message{position:relative;height:2.09em;border-bottom:1.6px solid var(--line);display:flex;align-items:flex-end;justify-content:center;margin-inline:.09em}
+.message::after{content:"";position:absolute;right:.08em;bottom:-.292em;border:solid var(--line);border-width:2px 2px 0 0;width:.54em;height:.54em;transform:rotate(45deg)}
+.message.reverse::after{left:.08em;transform:rotate(-135deg)}
+.message span{background:white;color:#203d5d;padding:.06em .46em;font-size:.88em;line-height:1.62;font-weight:600;white-space:nowrap}
+.message i{display:inline-block;text-align:center;border-radius:100%;color:#fff;background:var(--accent);width:1.45em;line-height:1.45em;font-size:.87em;font-style:normal;margin-right:.48em}
+.phoneflow{display:none}
+#knowledge .shelves code{display:block;color:#514780;line-height:1.4;font-size:.95em}
+#knowledge .shelves code:last-of-type{margin-bottom:.55em}
+#knowledge .shelves{padding:1.02em 0}
+#knowledge .shelves p{font-size:.93em;line-height:1.5}
+#knowledge .base{font-size:.99em}
+#knowledge .selection{padding:.65em .5em} #voice .gloss{font-size:.88em}
+#retrieval .path,#sources .path{font-size:.94em;line-height:1.53}
+#summary .refs{font-size:.81em}
+#summary .conclusions{font-size:.97em}
+#design h2{font-size:1.45em;padding-top:.28em}
+#design h3{font-size:1.03em;border-top:1px solid var(--rule);padding-top:1em;margin:1.3em 0 .4em}
+#design p{font-size:1.03em;line-height:1.82;color:var(--text)}
+#noteFiles{padding-left:1.28em;line-height:1.83;overflow-wrap:anywhere;color:#185391}
+#closeNote{position:absolute;right:14px;top:14px;border-radius:50%;background:#e8eff5;display:grid;place-items:center;width:38px;height:38px}
+@media screen and (min-width:801px) and (max-width:1100px){
+ .toolbar button span{display:none}
+ .sheet:not(.cover){font-size:1.53cqw}
+ .message span{font-size:.84em}
+}
+@media screen and (max-width:800px){
+ .sheet .body{gap:1.15em;padding:1.2em 0}
+ .sheet h2{font-size:1.47em;line-height:1.48}
+ .sheet .lead{font-size:1em}
+ nav a{font-size:clamp(11px,3vw,15px)}
+ .actions button span{display:none}
+ #notes span{display:block}
+ .actions{gap:0}
+ .mapgrid,.rack{grid-template-columns:1fr;gap:.72em;font-size:1em}
+ .control,.webclient,.webclient+.wire{grid-row:auto}
+ .webclient{padding:.9em;display:grid;grid-template-columns:1fr 1fr}
+ .webclient>.ic{display:none}
+ .webclient p{grid-column:2;grid-row:1/3}
+ .wire,.bridge{flex-flow:row wrap;gap:.5em;align-items:center;justify-content:center}
+ .wire br,.bridge br{display:none}
+ .wire i{width:1.2em;margin-inline:.25em;transform:rotate(90deg)}
+ .bridge .ic{transform:rotate(90deg)}
+ .unit.service{text-align:center;padding:.9em}
+ .bypass{display:grid;text-align:center;background:#ecf9f7;border-radius:.6em;padding:.8em;gap:.4em}
+ .bypass .ic,.bypass span{display:none}
+ .lifelines,.messages:before,.message{display:none}
+ .messages{padding:0}
+ .exchange{display:block}
+ .exchange+.exchange{border-top:1px solid var(--rule)}
+ .phoneflow{display:block;padding:.72em .22em;font-size:1.06em}
+ .phoneflow b{display:block;color:var(--accent)}
+ table,tbody,tr,th,td{display:block}
+ td+td{border:0}
+ thead{display:none}
+ .authz th:first-child,th:first-child{width:100%}
+ .authz th,.authz td,th,td{padding:.72em 1em}
+ td:before{content:attr(data-title);display:block;font-weight:700;color:var(--accent);font-size:.92em;margin-bottom:.25em}
+ .guard{align-items:flex-start;font-size:.95em}
+ .governance{font-size:1em}
+ #knowledge .shelves{padding:0 1em}
+ #summary .refs{font-size:.94em}
+ .cover h1{font-size:min(6.6vw,46px)}
+ .cover .question{font-size:1.06em;line-height:1.6}
+ .cover .kicker{font-size:.82em;letter-spacing:.02em}
+ .cover .kicker span{width:1.4em}
+ .hero-text{margin-top:0}
+ .cover .orbit{top:1.3em}
+ .cover h1{margin-bottom:1.42em}
+ .intro{margin-bottom:1.6em}
+}
+@media screen and (max-width:460px){
+ .sheet h2{font-size:1.37em}
+ .cover .orbit{top:1.6em}
+ .cover h1{margin-bottom:1.67em}
+ #notes span{display:none}
+ .toolbar{padding-inline:2.5vw}
+ nav a{font-size:clamp(10px,2.91vw,13px)}
+}
+@media print{
+ .sheet h2{font-size:1.88em}
+ .sheet .body{gap:1.4cqw}
+ .tablewrap,.sequence,.rack{break-inside:avoid}
+ .message span{font-size:.82em}
+ .gloss,.fine{font-size:.9em}
+ #summary .take{display:none}
+ .phoneflow{display:none}
+}
+
+
+/* Paths from the API to the two runtimes, search, ledger and inference. */
+#architecture .mapgrid{font-size:.81em;row-gap:.44em}
+#architecture .unit.service{display:grid;grid-template-columns:1fr;align-content:center;padding:.5em .92em}
+#architecture .unit.service h3{margin:0}
+#architecture .studio{background:#e7f7f2}
+#architecture .search{background:#fcf1de}
+#copilot .path,#sources .path{font-size:.94em;gap:.72em;line-height:1.5}
+.iq-flow{display:grid;gap:1.55em;position:relative;font-size:.96em;line-height:1.48}
+.iq-entry,.iq-exit{display:flex;align-items:center;justify-content:center;gap:1em;padding:.72em 1em;border-radius:.65em}
+.iq-entry{background:#102f53;color:white}
+.iq-entry span{color:#d6e8ff;font-size:.96em}
+.iq-exit{color:#3d3580;border:1px solid #cac7ee}
+.iq-exit span{color:#6658bd;font-size:1.4em}
+.iq-lanes{display:grid;grid-template-columns:1fr 1fr;gap:1.65em}
+.iq-lanes>div{padding:.9em 1.3em;background:var(--tint);color:var(--accent);border-radius:.65em;position:relative}
+.iq-lanes>div+div{color:#0d6459;background:#e4f6f1}
+.iq-lanes>div:before,.iq-lanes>div:after{position:absolute;left:50%;content:"↓";height:1.55em;line-height:1.55em;font-weight:700}
+.iq-lanes>div:before{bottom:100%}
+.iq-lanes>div:after{top:100%}
+.iq-lanes h3{margin:.08em 0 .16em}
+.iq-lanes p{color:var(--text);margin-bottom:.52em}
+.iq-lanes strong{display:block;border-top:1px solid #2835672b;padding-top:.5em;font-size:.94em}
+@media print,screen and (min-width:801px){
+ #architecture .mapgrid{grid-template-rows:repeat(5,auto)}
+ #architecture .control,#architecture .webclient,#architecture .webclient+.wire{grid-row:1/6}
+ #architecture .wire{font-size:.96em}
+}
+@media screen and (max-width:800px){
+ #architecture .mapgrid{font-size:1em}
+ .iq-entry,.iq-exit{flex-direction:column;gap:.28em;text-align:center}
+ .iq-exit span{transform:rotate(90deg);line-height:1}
+ .iq-lanes{grid-template-columns:1fr;gap:.8em}
+ .iq-lanes>div:first-child:after,.iq-lanes>div+div:before{display:none}
+}
+.print-mark,.print-manju{display:none}
+#summary .refs{padding:.95em 1.22em}
+@media print{
+ .print-manju{display:block;width:1.78em;height:auto;margin-right:-.27em}
+ .print-mark{display:block;width:4em;height:auto}
+ .kicker span{display:none}
+}
+@media screen and (min-width:801px) and (max-width:1000px){
+ #dots a{padding-inline:2px}
+}
+</style>
+</head>
+<body>
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" class="symbols" aria-hidden="true">
+<defs>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h18m-7-7 7 7-7 7"/></symbol>
+<symbol id="flow" viewBox="0 0 24 24"><rect x="2" y="3" width="8" height="7" rx="2"/><rect x="14" y="14" width="8" height="7" rx="2"/><path d="M6 10v5q0 3 3 3h5m4-4V9q0-3-3-3h-5"/></symbol>
+<symbol id="mic" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="13" rx="4"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4m-4 0h8"/></symbol>
+<symbol id="wave" viewBox="0 0 24 24"><path d="M2 10v4m4-8v12m4-16v20m4-14v8m4-11v14m4-10v6"/></symbol>
+<symbol id="book" viewBox="0 0 24 24"><path d="M3 4q5-2 9 1 4-3 9-1v16q-5-2-9 1-4-3-9-1ZM12 5v16"/></symbol>
+<symbol id="id" viewBox="0 0 24 24"><rect x="1.5" y="4" width="21" height="16" rx="2.5"/><circle cx="8" cy="10" r="2.3"/><path d="M4.5 16q3.5-5 7 0M15 10h4m-4 4h3"/></symbol>
+<symbol id="db" viewBox="0 0 24 24"><ellipse cx="12" cy="5.5" rx="9" ry="3.5"/><path d="M3 5.5v13a9 3.5 0 0 0 18 0v-13M3 12a9 3.5 0 0 0 18 0"/></symbol>
+<symbol id="msg" viewBox="0 0 24 24"><path d="M6 3h12q4 0 4 4v7q0 4-4 4H9l-6 4v-6q-1-1-1-3V7q0-4 4-4Z"/><path d="M7 8.5h10m-10 4h6"/></symbol>
+<symbol id="file" viewBox="0 0 24 24"><path d="M5 2h9l5 5v15H5ZM14 2v6h5M9 12h6m-6 4h5"/></symbol>
+<symbol id="people" viewBox="0 0 24 24"><circle cx="9" cy="8" r="4"/><path d="M2 21v-1a7 6 0 0 1 14 0v1m0-17a4 4 0 0 1 0 8m2 3q4 1 4 6"/></symbol>
+<symbol id="cloud" viewBox="0 0 24 24"><path d="M7 19a5 5 0 0 1-1.3-9.8 7 7 0 0 1 13.5 1A4.5 4.5 0 0 1 18 19Z"/></symbol>
+<symbol id="screen" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4m-5 0h10"/></symbol>
+<symbol id="key" viewBox="0 0 24 24"><path d="M11.5 15.5a7 7 0 1 1 3-3L11 16H8v3H5v3H2v-5z"/><circle cx="16" cy="7" r="1"/></symbol>
+<symbol id="security" viewBox="0 0 24 24"><path d="M3 6q5-1 9-4 4 3 9 4v5q0 7-9 11-9-4-9-11ZM8 12l3 3 5-6"/></symbol>
+<symbol id="look" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 6 6"/></symbol>
+<symbol id="layers" viewBox="0 0 24 24"><path d="m2 7 10-5 10 5-10 5Zm0 5 10 5 10-5M2 17l10 5 10-5"/></symbol>
+<symbol id="graph" viewBox="0 0 24 24"><circle cx="5" cy="12" r="3"/><circle cx="19" cy="5" r="3"/><circle cx="19" cy="19" r="3"/><path d="m7.7 10.6 8.6-4.2M7.7 13.4l8.6 4.2"/></symbol>
+<symbol id="print" viewBox="0 0 24 24"><path d="M6 8V2h12v6M6 17H2V8h20v9h-4M6 14h12v8H6Zm11-3h1"/></symbol>
+<symbol id="list" viewBox="0 0 24 24"><path d="M3 5h18v5H3Zm0 9h18v5H3Z"/></symbol>
+<symbol id="link" viewBox="0 0 24 24"><path d="M6 18 19 5M8 5h11v11"/></symbol>
+<symbol id="tip" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-9v.4"/></symbol>
+<symbol id="done" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
+<symbol id="cross" viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></symbol>
+<symbol id="hayato" viewBox="304 49 672 672"><image width="672" height="672" x="304" y="49" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIyMDQ4IiBoZWlnaHQ9IjIwNDgiIHZpZXdCb3g9IjMwNCA0OSA2NzIgNjcyIg0KICAgICByb2xlPSJpbWciIGFyaWEtbGFiZWxsZWRieT0idGl0bGUgZGVzYyIgZmlsbD0iIzAyMDQxNyIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj4NCiAgPHRpdGxlIGlkPSJ0aXRsZSI+QUnjg4/jg6Tjg4g8L3RpdGxlPg0KICA8ZGVzYyBpZD0iZGVzYyI+6Z2S44GE44K544O844OE44Gr44ON44Kv44K/44Kk5ae/44Gu44OP44Ok44OI44CC6IO444Gu5YmN44Gn5Lih5omL44KS57WE44G/44CB57Sw44KB44Gf55uu44Gn44GT44Gh44KJ44KS6KaL44Gq44GM44KJ56yR44Gj44Gm44GE44KL44CCPC9kZXNjPg0KICA8dmlldyBpZD0icG9ydHJhaXQiIHZpZXdCb3g9IioqKioqKioqKioqKioqIi8+DQogIDxkZWZzPg0KICAgIDxsaW5lYXJHcmFkaWVudCBpZD0ic3VpdC1ibHVlIiB4Mj0iMC4xNSIgeTI9IjEiPg0KICAgICAgPHN0b3Agc3RvcC1jb2xvcj0iIzEwNWFhOCIvPg0KICAgICAgPHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMWE2N2I3Ii8+DQogICAgPC9saW5lYXJHcmFkaWVudD4NCiAgICA8bGluZWFyR3JhZGllbnQgaWQ9ImhhaXItYmx1ZSIgeDI9IjAuMSIgeTI9IjEiPg0KICAgICAgPHN0b3Agc3RvcC1jb2xvcj0iIzAyMjY3NCIvPg0KICAgICAgPHN0b3Agb2Zmc2V0PSIuNiIgc3RvcC1jb2xvcj0iIzAxMmI3ZCIvPg0KICAgICAgPHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMDIyOTczIi8+DQogICAgPC9saW5lYXJHcmFkaWVudD4NCiAgICA8cmFkaWFsR3JhZGllbnQgaWQ9InNraW4iIGN4PSIuNDUiIGN5PSIuNjIiIHI9Ii42NSI+DQogICAgICA8c3RvcCBzdG9wLWNvbG9yPSIjY2NlM2VmIi8+DQogICAgICA8c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiNjMGQ5ZTkiLz4NCiAgICA8L3JhZGlhbEdyYWRpZW50Pg0KICA8L2RlZnM+DQoNCiAgPGcgaWQ9ImxlZ3MiIHN0cm9rZT0iIzAyMDQxNyIgc3Ryb2tlLXdpZHRoPSI3IiBmaWxsPSIjMTQ2MWIzIj4NCiAgICA8ZyBpZD0ic2hvZS1sZWZ0Ij4NCiAgICAgIDxwYXRoIGQ9Ik01ODAgNjUxIFE1NzAgNjU2IDU2MyA2NjMgQzU1NyA2NjggNTUzIDY3MiA1NTYgNjc2IFE1NjEgNjgwIDU4NSA2NzYgTDYxMiA2NzMgUTYyMSA2NzIgNjIxIDY2NiBMNjIwIDY1MiBaIi8+DQogICAgPC9nPg0KICAgIDxnIGlkPSJzaG9lLXJpZ2h0Ij4NCiAgICAgIDxwYXRoIGQ9Ik02NzQgNjUyIFE2NzIgNjYyIDY3NyA2NzEgQzY4NSA2NzcgNzMxIDY3OSA3NDIgNjc2IFE3NDggNjc0IDc0MSA2NjYgTDcyMSA2NTEgWiIvPg0KICAgIDwvZz4NCiAgICA8cGF0aCBpZD0idHJvdXNlcnMiIGQ9Ik01NTkgNTY0IEM1NjUgNTkxIDU3MCA2MjYgNTc4IDY1NCBRNTk2IDY1NiA2MjIgNjU0DQogICAgICAgIEM2MjggNjMzIDYzNiA2MDUgNjQzIDYwNSBDNjUzIDYwNiA2NjEgNjI2IDY3MSA2NTUgUTY5MiA2NTYgNzIwIDY1MQ0KICAgICAgICBDNzI1IDYzMyA3MzAgNjAwIDczNyA1NjggWiIvPg0KICAgIDxwYXRoIGZpbGw9IiMwNjNlOGYiIHN0cm9rZT0ibm9uZSIgZD0iTTU3MCA1ODggTDU3NSA2MTEgUTU5OCA2MTggNjI5IDYxNiBRNjQxIDU4NiA2NTkgNjE5IFE2OTQgNjIxIDcyNSA2MTQgTDcyOSA1ODIgWiIvPg0KICA8L2c+DQoNCiAgPGcgaWQ9InRvcnNvIiBzdHJva2U9IiMwMjA0MTciIHN0cm9rZS13aWR0aD0iNyI+DQogICAgPHBhdGggaWQ9ImphY2tldCIgZmlsbD0idXJsKCNzdWl0LWJsdWUpIiBkPSJNNTYxIDQxMSBRNTUyIDQ1MCA1NDQgNTA1IEM1NDAgNTM3IDUzNCA1ODAgNTM0IDU5Mg0KICAgICAgICBDNTUxIDU5NyA2MDggNjAxIDYyNiA2MDAgQzYzMCA1OTcgNjM3IDU4NSA2NDIgNTc5IFE2NTAgNTg5IDY1OSA2MDENCiAgICAgICAgQzY5MCw2MDIgNzQwLDU5NyA3NTYsNTg4IEM3NTgsNTYyIDc0OSw1MDcgNzQ0LDQ4MCBMNjk5LDQwMSBaIi8+DQogICAgPHBhdGggaWQ9ImNvbGxhci1zaGFkb3ciIGZpbGw9IiMwNjNlOGYiIHN0cm9rZT0ibm9uZSIgZD0iTTU1Miw0MDggTDU0OSw0MzkgUTU3NSw0NTUgNjAzLDQ1NSBMNjc3LDQ1NCBRNzA3LDQ0NSA3MjEsNDE3IEw3MTksNDAxIFoiLz4NCiAgICA8ZyBpZD0ibGFwZWxzIiBzdHJva2Utd2lkdGg9IjYiPg0KICAgICAgPHBhdGggZmlsbD0ibm9uZSIgZD0iTTU4NiA0MTAgUTU5NCA0MzMgNjA0IDQ1MiBMNjc1IDQ1MyBRNjg1IDQzNiA2OTEgNDEwIi8+DQogICAgICA8cGF0aCBmaWxsPSIjMTQ1ZmFkIiBkPSJNNjM4IDU0MiBDNjIyIDUyNiA1OTggNDkzIDU5MCA0NjYgUTU4NiA0NDggNjE0IDQ1MCBMNjY2IDQ1MA0KICAgICAgICAgIFE2OTUgNDUwIDY5MCA0NjkgQzY3OSA0OTggNjU4IDUyNyA2MzggNTQyIFoiLz4NCiAgICA8L2c+DQogICAgPGcgaWQ9InRpZSIgc3Ryb2tlLXdpZHRoPSI1LjUiPg0KICAgICAgPHBhdGggZmlsbD0iI2NiZTRmMyIgZD0iTTYyMyA0MTcgUTYyMiA0ODUgNjM5IDUzNSBRNjU5IDQ4NCA2NTUgNDE3IFoiLz4NCiAgICAgIDxwYXRoIGZpbGw9IiMxMjNlODIiIGQ9Ik02MjcgNDU5IEw2MzkgNDQ0IEw2NTEgNDYwIFE2NTEgNDk1IDYzOSA1MzQgUTYyNyA1MDMgNjI3IDQ1OSBaIi8+DQogICAgICA8cGF0aCBmaWxsPSJub25lIiBkPSJNNjI0IDQyOCBMNjM5IDQ0NiBMNjU0IDQyOCIvPg0KICAgIDwvZz4NCiAgICA8cGF0aCBpZD0iYnV0dG9uIiBmaWxsPSIjNzQ4OGFkIiBzdHJva2Utd2lkdGg9IjYuMiIgZD0iTTY2MyA1MzkgQzY1MyA1NDAgNjU0IDU1NSA2NjQgNTU1IEM2NzUgNTU1IDY3NSA1MzggNjYzIDUzOSBaIi8+DQogIDwvZz4NCg0KICA8ZyBpZD0iYXJtcyIgc3Ryb2tlPSIjMDIwNDE3IiBzdHJva2Utd2lkdGg9IjciPg0KICAgIDxnIGlkPSJzbGVldmUtbGVmdCI+DQogICAgICA8cGF0aCBmaWxsPSJ1cmwoI3N1aXQtYmx1ZSkiIGQ9Ik01NzEgNDA3IFE1NDUgMzk4IDUyMiA0MjQgQzUwNCA0NDUgNTA2IDQ3MyA1MjkgNDk1DQogICAgICAgICAgQzU0NyA1MTMgNTc0IDUxOSA2MTYgNTE0IEw2MjQgNDc5IFE1OTUgNDY1IDU3MyA0NDUiIC8+DQogICAgICA8cGF0aCBmaWxsPSIjMDYzZThmIiBzdHJva2U9Im5vbmUiIGQ9Ik01NDYgNDEzIFE1NDAgNDM0IDU2MiA0NDIgUTU4MiA0NTEgNTk0IDQ0NyBMNTgzIDQxOCBaIi8+DQogICAgICA8cGF0aCBmaWxsPSJub25lIiBkPSJNNTczIDQ0NSBDNTgyIDQ1NyA1OTcgNDY3IDYxNiA0NzYiLz4NCiAgICAgIDxwYXRoIGlkPSJjdWZmLWxlZnQiIGZpbGw9IiMxZTUyOTQiIHN0cm9rZS13aWR0aD0iNS43IiBkPSJNNjE1IDQ3NQ0KICAgICAgICAgIEM1OTUgNDczIDU3OSA0OTkgNTkyIDUxMCBRNTk4IDUxNyA2MTIgNTE1IFE2MDQgNDkxIDYyMCA0ODEgWiIvPg0KICAgIDwvZz4NCiAgICA8ZyBpZD0ic2xlZXZlLXJpZ2h0Ij4NCiAgICAgIDxwYXRoIGZpbGw9InVybCgjc3VpdC1ibHVlKSIgZD0iTTcwNyAzOTggUTc0MiAzOTEgNzY1IDQyMQ0KICAgICAgICAgIEM3ODMgNDQ0IDc3NyA0NzYgNzU0IDQ5NCBDNzMyIDUxMSA2OTYgNTExIDY2MiA0OTcNCiAgICAgICAgICBMNjU1IDQ1OSBRNjk0IDQ0NyA3MzMgNDIyIi8+DQogICAgICA8cGF0aCBmaWxsPSIjMDYzZThmIiBzdHJva2U9Im5vbmUiIGQ9Ik02ODUsNDQ0IFE3MTEsNDM0IDczMiw0MTkgTDczNyw0MDMgTDY5OCw0MTEgWiIvPg0KICAgICAgPHBhdGggaWQ9ImN1ZmYtcmlnaHQiIGZpbGw9IiMxYzUzOWIiIHN0cm9rZS13aWR0aD0iNS43IiBkPSJNNjUyIDQ1Nw0KICAgICAgICAgIFE2NjMgNDUxIDY3MSA0NjQgQzY4MCA0NzUgNjc1IDQ5MiA2NjcgNDk5IEw2NTYgNDk1IFoiLz4NCiAgICA8L2c+DQogICAgPGcgaWQ9ImhhbmRzIiBmaWxsPSIjYzdlMWVlIiBzdHJva2Utd2lkdGg9IjYuMiI+DQogICAgICA8cGF0aCBpZD0iaGFuZC11cHBlciIgZD0iTTY1NiA0OTggQzY3MSA0NzkgNjYxIDQ1MyA2MzggNDUzIFE2MTggNDUyIDYyMCA0NjQNCiAgICAgICAgICBDNjE2IDQ2NyA2MTcgNDczIDYyMCA0NzYgQzYyNCA0ODQgNjQzIDQ5NiA2NTYgNDk4IFoiLz4NCiAgICAgIDxwYXRoIGZpbGw9Im5vbmUiIGQ9Ik02MjIgNDY0IFE2MjggNDYyIDYzNSA0NjIgTTYyMSA0NzUgUTYyNyA0NzQgNjM1IDQ3NSIvPg0KICAgICAgPHBhdGggaWQ9ImhhbmQtbG93ZXIiIGQ9Ik02NDIgNDkwIEM2NDIgNDgwIDYzMyA0NzggNjIyIDQ4MSBDNjEwIDQ4MCA1OTkgNDg3IDYwMSA0OTcNCiAgICAgICAgICBDNjA0IDUxMSA2MTggNTE5IDYzOCA1MTkgUTY1OCA1MTggNjYzIDUwMSBRNjU3IDQ5NSA2NDIgNDkwIFoiLz4NCiAgICAgIDxwYXRoIGZpbGw9Im5vbmUiIGQ9Ik02NDIgNDkwIFE2MzcgNDkwIDYzMSA0OTQiLz4NCiAgICA8L2c+DQogIDwvZz4NCg0KICA8ZyBpZD0iaGVhZCI+DQogICAgPGcgaWQ9ImVhcnMiIHN0cm9rZT0iIzAyMDQxNyIgc3Ryb2tlLXdpZHRoPSI2LjMiIGZpbGw9IiNjNGRjZWIiPg0KICAgICAgPHBhdGggaWQ9ImVhci1sZWZ0IiBkPSJNNTE3LDI4OSBDNTAwLDI3NiA0NzksMjc5IDQ3MiwyOTUgQzQ2MCwzMjMgNDcyLDM0MiA1MDgsMzQzIFoiLz4NCiAgICAgIDxwYXRoIGlkPSJlYXItcmlnaHQiIGQ9Ik03NTksMjg3IFE3NzYsMjYwIDc5OSwyNzcgQzgyMCwyOTMgODA0LDMzMyA3NjksMzQwIFoiLz4NCiAgICAgIDxwYXRoIGZpbGw9IiMwMjA0MTciIHN0cm9rZT0ibm9uZSIgZD0iTTQ4NCwzMTUgQzQ3NSwzMDIgNDg3LDI4NiA1MDgsMjkxIEw1MDgsMjk5IEM0ODksMjk2IDQ4NSwzMDQgNDg0LDMxNSBaDQogICAgICAgICAgTTc3MiwzMDUgQzc3OCwyNzcgODA3LDI4OCA3ODcsMzE2IFE3ODgsMzAwIDc4NSwyOTcgQzc4MCwyOTMgNzc4LDI5OCA3NzcsMzAyIFoiLz4NCiAgICA8L2c+DQogICAgPGcgaWQ9ImZhY2UiPg0KICAgICAgPHBhdGggaWQ9ImNoZWVrcyIgZmlsbD0idXJsKCNza2luKSIgc3Ryb2tlPSIjMDIwNDE3IiBzdHJva2Utd2lkdGg9IjYuNSINCiAgICAgICAgICBkPSJNNTI1LDIyNyBDNTE0LDI1NSA1MDMsMzA1IDUwNSwzNDMgQzUwNSwzNzAgNTE1LDM5NiA1MzksNDExDQogICAgICAgICAgQzU2OCw0MjYgNjAzLDQzMCA2MzcsNDMwIEM2ODIsNDMwIDcyMSw0MjIgNzQ1LDQwMg0KICAgICAgICAgIEM3NjksMzgxIDc3NSwzNDMgNzcwLDMxMCBMNzU4LDIzNCBRNzIyLDE2NiA1MjUsMjI3IFoiLz4NCiAgICAgIDxwYXRoIGlkPSJmcmluZ2Utc2hhZG93IiBvcGFjaXR5PSIuNCIgZmlsbD0iI2IyY2RlMiINCiAgICAgICAgICBkPSJNNTEwLDMzMiBRNTE2LDMxMCA1MjUsMzAxIEw1MjcsMzIzIFE1NDUsMjk2IDU2NSwyODAgTDU2NiwyOTcgUTU4MSwyODUgNTk2LDI4MA0KICAgICAgICAgIEw1OTgsMzAzIFE2NDcsMjM5IDY4NSwyMzUgQzcwNCwyMzEgNzI2LDI4NSA3NDksMzA5IEw3NTMsMjkwIEw3NjYsMzIxDQogICAgICAgICAgUTc2MywyMjcgNzA1LDE5NiBMNTQyLDIzMSBRNTE3LDI1OSA1MTAsMzMyIFoiLz4NCiAgICAgIDxnIGlkPSJicm93cyI+DQogICAgICAgIDxwYXRoIGlkPSJicm93LWxlZnQiIGQ9Ik01NDQsMjkzIEM1NTcsMjkyIDU5OSwzMDIgNjA3LDMwNyBRNjExLDMwOSA2MDcsMzEyIFE2MDYsMzEzIDYwMywzMTENCiAgICAgICAgICAgIEM1ODUsMzA0IDU2MiwyOTkgNTQ0LDI5NCBRNTQyLDI5MyA1NDQsMjkzIFoiLz4NCiAgICAgICAgPHBhdGggaWQ9ImJyb3ctcmlnaHQiIGQ9Ik02NjEsMzA2IEM2ODYsMjk2IDcxMywyODYgNzI4LDI4NSBRNzMyLDI4NSA3MjcsMjkwDQogICAgICAgICAgICBDNzAxLDI5NiA2ODgsMzAxIDY2MSwzMTAgUTY1NSwzMTAgNjYxLDMwNiBaIi8+DQogICAgICA8L2c+DQogICAgICA8ZyBpZD0iZXllLWxlZnQiPg0KICAgICAgICA8cGF0aCBpZD0ic2NsZXJhLWxlZnQiIGZpbGw9IiNkNWU4ZjMiIGQ9Ik01NDYsMzE1IFE1NzAsMzE2IDU5OCwzMjIgTDU5NiwzMzkgUTU5MCwzNDcgNTc2LDM0OCBRNTUwLDM0NyA1NDYsMzE1IFoiLz4NCiAgICAgICAgPHBhdGggaWQ9InB1cGlsLWxlZnQiIGQ9Ik01NzAsMzIwIEM1NjcsMzMwIDU3OSwzMzMgNTgxLDMyNSBMNTgwLDMyMCBaIi8+DQogICAgICAgIDxwYXRoIGlkPSJsaWQtbGVmdCIgZD0iTTU0NCwzMTMgQzU1OCwzMTMgNTk3LDMxNyA1OTksMzIxIFE2MDIsMzI1IDU5NSwzMjQNCiAgICAgICAgICAgIEM1NzcsMzIwIDU1OSwzMTggNTQ0LDMxNCBRNTQyLDMxMyA1NDQsMzEzIFoiLz4NCiAgICAgICAgPHBhdGggaWQ9Imxvd2VyLWxpZC1sZWZ0IiBkPSJNNTQ4LDMzMyBDNTY3LDM0OCA1ODEsMzQ2IDU5NSwzMzcgUTU5NywzMzYgNTk3LDM0MQ0KICAgICAgICAgICAgQzU5NCwzNTAgNTU4LDM1OCA1NDgsMzMzIFoiLz4NCiAgICAgIDwvZz4NCiAgICAgIDxnIGlkPSJleWUtcmlnaHQiPg0KICAgICAgICA8cGF0aCBpZD0ic2NsZXJhLXJpZ2h0IiBmaWxsPSIjZDVlOGYzIiBkPSJNNjcxLDMyMyBRNjk1LDMxNSA3MjAsMzEwIFE3MTcsMzQwIDY5NSwzNDEgUTY4MCwzNDEgNjcxLDMyMyBaIi8+DQogICAgICAgIDxwYXRoIGlkPSJwdXBpbC1yaWdodCIgZD0iTTY4OSwzMTYgQzY4NywzMjMgNjkzLDMzMiA2OTksMzI1IFE3MDEsMzIxIDY5OSwzMTQgWiIvPg0KICAgICAgICA8cGF0aCBpZD0ibGlkLXJpZ2h0IiBkPSJNNjcwLDMyMCBDNjg2LDMxNCA3MTMsMzA2IDcxOSwzMDggUTcyMywzMDggNzIxLDMxMg0KICAgICAgICAgICAgUTcyMCwzMTMgNzE3LDMxMyBRNjk5LDMxNSA2NzEsMzIzIFE2NjYsMzI0IDY3MCwzMjAgWiIvPg0KICAgICAgICA8cGF0aCBpZD0ibG93ZXItbGlkLXJpZ2h0IiBkPSJNNjc2LDMzMyBDNjkwLDM0MSA3MDEsMzQyIDcxNywzMjggUTcyMCwzMjYgNzE4LDMzMg0KICAgICAgICAgICAgQzcwOSwzNDggNjgwLDM0NyA2NzYsMzMzIFoiLz4NCiAgICAgIDwvZz4NCiAgICAgIDxnIGlkPSJub3NlIj4NCiAgICAgICAgPHBhdGggZmlsbD0iI2IyYzdkZCIgb3BhY2l0eT0iLjI1IiBkPSJNNjIxLDM0OSBDNjI0LDMzOCA2NDYsMzMwIDY1MywzNDcgQzY1NywzNTcgNjMxLDM2NiA2MjQsMzYwIFoiLz4NCiAgICAgICAgPHBhdGggZD0iTTYyNywzNTUgQzYyNCwzNTkgNjI5LDM2MyA2MzEsMzYyIFE2MzMsMzU4IDYyNywzNTUgWiIvPg0KICAgICAgPC9nPg0KICAgICAgPGcgaWQ9InNtaWxlIj4NCiAgICAgICAgPHBhdGggaWQ9InRlZXRoIiBmaWxsPSIjZDdlYWY1IiBkPSJNNjA1LDM3OSBRNjIwLDM3OCA2MzMsMzc5IFE2NjMsMzg0IDY2OSwzNzkNCiAgICAgICAgICAgIEM2NTgsNDIwIDYxNCw0MTkgNjA1LDM3OSBaIi8+DQogICAgICAgIDxwYXRoIGlkPSJtb3V0aCIgZD0iTTU5NSwzNzMgQzU5NywzNzAgNjAwLDM3OSA2MTQsMzc2IEM2MjgsMzczIDY0NywzODIgNjYzLDM3Nw0KICAgICAgICAgICAgQzY2OCwzNzcgNjc0LDM2OSA2NzYsMzcyIEM2NzcsMzc1IDY3MywzNzkgNjcxLDM4MA0KICAgICAgICAgICAgQzY2NSw0MjMgNjExLDQyMiA2MDIsMzgxIFE1OTMsMzc2IDU5NSwzNzMgWg0KICAgICAgICAgICAgTTYwOCwzODIgQzYxNyw0MTUgNjU3LDQxNSA2NjYsMzgyIEM2NTYsMzg2IDYzMiwzNzkgNjIzLDM4MSBRNjE0LDM4MyA2MDgsMzgyIFoiDQogICAgICAgICAgICBmaWxsLXJ1bGU9ImV2ZW5vZGQiLz4NCiAgICAgIDwvZz4NCiAgICA8L2c+DQoNCiAgICA8ZyBpZD0iaGFpciI+DQogICAgICA8cGF0aCBmaWxsPSJ1cmwoI2hhaXItYmx1ZSkiIHN0cm9rZT0iIzAyMDQxNyIgc3Ryb2tlLXdpZHRoPSI2LjQiDQogICAgICAgICAgZD0iTTQ3NiwyODUgUTQ3NiwyNTAgNDg0LDIyNSBMNDY0LDI0Mg0KICAgICAgICAgIEM0NjQsMjEyIDQ4OSwxNzcgNTI2LDE1NCBRNTA5LDE1NiA0OTMsMTY2DQogICAgICAgICAgQzUxOSwxMzIgNTY2LDExOSA2MDMsMTE5IFE1NzgsMTEyIDU1OCw5Ng0KICAgICAgICAgIEM2MDEsMTA1IDYzNiw4NiA2OTEsMTE2IEw2NjYsOTANCiAgICAgICAgICBDNzA1LDk0IDcyNSwxMDYgNzMzLDEyNCBRNzUzLDEyNiA3NzksMTU3DQogICAgICAgICAgUTc2MiwxNDkgNzQ5LDE0NyBDNzg2LDE1OSA4MDIsMTg4IDgwOCwyNDAgTDc5MSwyMTgNCiAgICAgICAgICBDODAxLDIzNiA4MDYsMjU4IDgwNCwyNzggUTc5NiwyNzIgNzgzLDI3Mg0KICAgICAgICAgIFE3ODAsMjk1IDc2OSwzMDQgTDc2NSwzMTIgUTc2MywyODYgNzUyLDI2Mg0KICAgICAgICAgIFE3NTQsMjc4IDc0OSwzMDAgQzc0MSwyNzMgNzEyLDIyMSA3MDEsMjE4DQogICAgICAgICAgUTY5NywyMTUgNjkxLDIxNiBDNjcxLDIwMiA2MjUsMjU3IDU5OSwyODkNCiAgICAgICAgICBRNTk4LDI3OCA2MDIsMjYxIFE1ODMsMjczIDU2OSwyODcgTDU2OSwyNjYNCiAgICAgICAgICBRNTQ1LDI4MCA1MjcsMzExIEw1MjcsMjg2IFE1MTcsMjk4IDUxMCwzMTYNCiAgICAgICAgICBMNTEwLDI4NSBRNDkzLDI3OSA0NzYsMjg1IFoiLz4NCiAgICAgIDxnIGlkPSJsb2NrcyI+DQogICAgICAgIDxwYXRoIGQ9Ik01MDcsMjg2IFE1MTAsMjY0IDUxOSwyNTUgUTUxNCwyODQgNTE0LDMwMSBMNTA3LDMxNSBaIi8+DQogICAgICAgIDxwYXRoIGQ9Ik01MjQsMjkwIFE1MjcsMjUyIDU0NiwyMzMgUTUyOSwyNzEgNTMxLDMwNCBMNTI0LDMxMSBaIi8+DQogICAgICAgIDxwYXRoIGQ9Ik01NjUsMjY4IEM1NzAsMjQ0IDU5MCwyMTUgNjA2LDIwOSBDNTg2LDIzMSA1NzYsMjU1IDU3MSwyODEgTDU2NSwyODcgWiIvPg0KICAgICAgICA8cGF0aCBkPSJNNTk4LDI2NiBDNjA4LDIzOSA2MzEsMjEyIDY1MSwyMDQgQzYyNSwyMjggNjEwLDI1MSA2MDEsMjc2IFoiLz4NCiAgICAgICAgPHBhdGggZD0iTTc0OSwyMzIgUTc1NiwyMzMgNzU2LDI2OSBMNzUxLDI4NyBRNzUxLDI2OSA3NDksMjMyIFoiLz4NCiAgICAgICAgPHBhdGggZD0iTTc4MCwyNzUgUTc4MCwyMzQgNzg2LDI1MiBRNzkwLDI2MyA3ODQsMjc5IFoiLz4NCiAgICAgICAgPHBhdGggZD0iTTc0OSwxNDkgUTc3NSwxNjAgNzgyLDE3MiBRNzYyLDE1MCA3NDksMTQ5IFoiLz4NCiAgICAgIDwvZz4NCiAgICAgIDxnIGlkPSJoYWlyLWxpZ2h0IiBmaWxsPSIjMjM1OWE3Ij4NCiAgICAgICAgPHBhdGggZD0iTTU1MSwyMjUgQzU0NSwyMTIgNTU3LDE5MCA1NzYsMTg5IFE1NjAsMjA1IDU1MSwyMjUgWiIvPg0KICAgICAgICA8cGF0aCBkPSJNNjEwLDIxMCBDNjA1LDIwOCA2MjMsMTgzIDYzMSwxODUgUTYzNywxODUgNjM1LDE5MyBMNjY3LDE3Ng0KICAgICAgICAgICAgQzY2MiwxODUgNjQ1LDE5OCA2MzMsMjA0IFE2MjUsMjA1IDYyNywxOTUgUTYyMSwxOTggNjEwLDIxMCBaIi8+DQogICAgICAgIDxwYXRoIGQ9Ik03MzYsMTc1IEM3NDgsMTY4IDc2OCwxOTIgNzczLDIxMyBRNzU2LDE4OSA3NDAsMTgxIFE3MzMsMTc5IDczNiwxNzUgWiIvPg0KICAgICAgPC9nPg0KICAgIDwvZz4NCiAgPC9nPg0KPC9zdmc+DQo="/></symbol>
+</defs></svg>
+<header class="toolbar">
+ <a class="brand" href="#start" aria-label="VIVANT 表紙"><img class="brand-manju" width="32" height="32" alt="" src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%0A%20%20%3Ctitle%3EVIVANT%20%E2%80%94%20%E6%A1%83%E8%89%B2%E3%81%AE%E9%A5%85%E9%A0%AD%3C%2Ftitle%3E%0A%20%20%3Cdefs%3E%0A%20%20%20%20%3CradialGradient%20id%3D%22skin%22%20cx%3D%22.34%22%20cy%3D%22.18%22%20r%3D%22.83%22%3E%0A%20%20%20%20%20%20%3Cstop%20stop-color%3D%22%23ffb3cb%22%2F%3E%0A%20%20%20%20%20%20%3Cstop%20offset%3D%22.48%22%20stop-color%3D%22%23ff7dad%22%2F%3E%0A%20%20%20%20%20%20%3Cstop%20offset%3D%22.8%22%20stop-color%3D%22%23f64d87%22%2F%3E%0A%20%20%20%20%20%20%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23d42a63%22%2F%3E%0A%20%20%20%20%3C%2FradialGradient%3E%0A%20%20%3C%2Fdefs%3E%0A%20%20%3Cpath%20fill%3D%22%23cccee1%22%20d%3D%22M3%2043%2034%2030l28%2015-32%2013z%22%2F%3E%0A%20%20%3Cpath%20fill%3D%22%23fff9f3%22%20d%3D%22M1%2041%2033%2027l30%2014-28%2014z%22%2F%3E%0A%20%20%3Cellipse%20fill%3D%22%23bd4677%22%20opacity%3D%22.28%22%20cx%3D%2233%22%20cy%3D%2241%22%20rx%3D%2223%22%20ry%3D%228%22%2F%3E%0A%20%20%3Cpath%20fill%3D%22url(%23skin)%22%20d%3D%22M32%208C16%208%206%2019%206%2034c0%209%2011%2013%2026%2013s26-4%2026-13C58%2019%2048%208%2032%208Z%22%2F%3E%0A%20%20%3Cpath%20fill%3D%22%23ffd2df%22%20d%3D%22M14%2025c1-6%209-12%2016-12%202%200%202%202%200%203-6%201-10%205-13%2010-1%202-4%201-3-1Z%22%2F%3E%0A%20%20%3Cg%20fill%3D%22%23bf245c%22%20opacity%3D%22.36%22%3E%0A%20%20%20%20%3Ccircle%20cx%3D%2240%22%20cy%3D%2219%22%20r%3D%221.4%22%2F%3E%0A%20%20%20%20%3Ccircle%20cx%3D%2246%22%20cy%3D%2223%22%20r%3D%221%22%2F%3E%0A%20%20%20%20%3Ccircle%20cx%3D%2238%22%20cy%3D%2225%22%20r%3D%22.9%22%2F%3E%0A%20%20%3C%2Fg%3E%0A%3C%2Fsvg%3E"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 100">
+  <title>VIVANT</title>
+  <g fill="#e32427">
+    <path d="M0 0H28L38 62L49 0H77L51 100H25Z"/>
+    <path d="M84 0H111V100H84Z"/>
+    <path transform="translate(118)" d="M0 0H28L38 62L49 0H77L51 100H25Z"/>
+    <path fill-rule="evenodd" d="M182 100L207 0H240L261 100H234L232 86H212L209 100ZM216 65H229L223 27Z"/>
+    <path d="M266 100V0H291L312 52V0H337V100H312L291 47V100Z"/>
+    <path d="M344 0H400V24H385V100H359V24H344Z"/>
+  </g>
+</svg></a>
+ <nav aria-label="章を選択"><a href="#architecture" data-part="map">全体構成</a>
+  <a href="#build" data-part="one">① 実行基盤とID</a>
+  <a href="#voice" data-part="two">② 音声とLLM</a>
+  <a href="#knowledge" data-part="three">③ 知識層</a>
+  <a href="#readiness" data-part="end">検証項目</a>
+ </nav>
+ <div class="actions js-only">
+  <button id="notes" aria-label="このページの設計根拠" title="このページの設計根拠" aria-haspopup="dialog"><svg class="ic" aria-hidden="true"><use href="#book"/></svg><span>設計根拠</span></button>
+  <button id="reading" aria-pressed="false" title="1ページずつの表示と縦スクロールを切り替え"><svg class="ic" aria-hidden="true"><use href="#list"/></svg><span>通読</span></button>
+  <button id="printing" title="全ページを印刷・PDF保存" aria-label="全ページを印刷・PDF保存"><svg class="ic" aria-hidden="true"><use href="#print"/></svg><span>印刷 / PDF</span></button>
+ </div>
+</header>
+<main id="guide">
+<section class="page" id="start" aria-label="表紙">
+ <div class="sheet cover">
+  <div class="hero-text">
+   <div class="kicker"><span></span><img class="print-manju" width="32" height="32" alt="" src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%0A%20%20%3Ctitle%3EVIVANT%20%E2%80%94%20%E6%A1%83%E8%89%B2%E3%81%AE%E9%A5%85%E9%A0%AD%3C%2Ftitle%3E%0A%20%20%3Cdefs%3E%0A%20%20%20%20%3CradialGradient%20id%3D%22skin%22%20cx%3D%22.34%22%20cy%3D%22.18%22%20r%3D%22.83%22%3E%0A%20%20%20%20%20%20%3Cstop%20stop-color%3D%22%23ffb3cb%22%2F%3E%0A%20%20%20%20%20%20%3Cstop%20offset%3D%22.48%22%20stop-color%3D%22%23ff7dad%22%2F%3E%0A%20%20%20%20%20%20%3Cstop%20offset%3D%22.8%22%20stop-color%3D%22%23f64d87%22%2F%3E%0A%20%20%20%20%20%20%3Cstop%20offset%3D%221%22%20stop-color%3D%22%23d42a63%22%2F%3E%0A%20%20%20%20%3C%2FradialGradient%3E%0A%20%20%3C%2Fdefs%3E%0A%20%20%3Cpath%20fill%3D%22%23cccee1%22%20d%3D%22M3%2043%2034%2030l28%2015-32%2013z%22%2F%3E%0A%20%20%3Cpath%20fill%3D%22%23fff9f3%22%20d%3D%22M1%2041%2033%2027l30%2014-28%2014z%22%2F%3E%0A%20%20%3Cellipse%20fill%3D%22%23bd4677%22%20opacity%3D%22.28%22%20cx%3D%2233%22%20cy%3D%2241%22%20rx%3D%2223%22%20ry%3D%228%22%2F%3E%0A%20%20%3Cpath%20fill%3D%22url(%23skin)%22%20d%3D%22M32%208C16%208%206%2019%206%2034c0%209%2011%2013%2026%2013s26-4%2026-13C58%2019%2048%208%2032%208Z%22%2F%3E%0A%20%20%3Cpath%20fill%3D%22%23ffd2df%22%20d%3D%22M14%2025c1-6%209-12%2016-12%202%200%202%202%200%203-6%201-10%205-13%2010-1%202-4%201-3-1Z%22%2F%3E%0A%20%20%3Cg%20fill%3D%22%23bf245c%22%20opacity%3D%22.36%22%3E%0A%20%20%20%20%3Ccircle%20cx%3D%2240%22%20cy%3D%2219%22%20r%3D%221.4%22%2F%3E%0A%20%20%20%20%3Ccircle%20cx%3D%2246%22%20cy%3D%2223%22%20r%3D%221%22%2F%3E%0A%20%20%20%20%3Ccircle%20cx%3D%2238%22%20cy%3D%2225%22%20r%3D%22.9%22%2F%3E%0A%20%20%3C%2Fg%3E%0A%3C%2Fsvg%3E"><img class="print-mark" width="72" height="18" alt="VIVANT" src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20400%20100%22%3E%0A%20%20%3Ctitle%3EVIVANT%3C%2Ftitle%3E%0A%20%20%3Cg%20fill%3D%22%23e32427%22%3E%0A%20%20%20%20%3Cpath%20d%3D%22M0%200H28L38%2062L49%200H77L51%20100H25Z%22%2F%3E%0A%20%20%20%20%3Cpath%20d%3D%22M84%200H111V100H84Z%22%2F%3E%0A%20%20%20%20%3Cpath%20transform%3D%22translate(118)%22%20d%3D%22M0%200H28L38%2062L49%200H77L51%20100H25Z%22%2F%3E%0A%20%20%20%20%3Cpath%20fill-rule%3D%22evenodd%22%20d%3D%22M182%20100L207%200H240L261%20100H234L232%2086H212L209%20100ZM216%2065H229L223%2027Z%22%2F%3E%0A%20%20%20%20%3Cpath%20d%3D%22M266%20100V0H291L312%2052V0H337V100H312L291%2047V100Z%22%2F%3E%0A%20%20%20%20%3Cpath%20d%3D%22M344%200H400V24H385V100H359V24H344Z%22%2F%3E%0A%20%20%3C%2Fg%3E%0A%3C%2Fsvg%3E">Azure実装と運用設計</div>
+   <h1>VIVANTのAzure<br>アーキテクチャ</h1>
+   <p class="question">AI社員はどこで動き、何にアクセスするのか。</p>
+   <p class="intro">1社専用のAzure環境を想定し、ハヤトへの音声相談を例に、<br>AIの配置と認証、社内資料や決裁の参照経路を追います。</p>
+  </div>
+  <div class="orbit" aria-hidden="true">
+   <div class="tracks"></div><div class="sun"></div>
+   <svg class="portrait"><use href="#hayato"/></svg>
+   <span class="sat s1"><svg class="ic" aria-hidden="true"><use href="#id"/></svg></span><span class="sat s2"><svg class="ic" aria-hidden="true"><use href="#wave"/></svg></span><span class="sat s3"><svg class="ic" aria-hidden="true"><use href="#book"/></svg></span>
+   <span class="name">連絡官　AIハヤト</span>
+  </div>
+  <div class="contents">
+   <a href="#architecture"><small>01　実行基盤とID</small><strong>FoundryとCopilot Studio</strong><svg class="ic" aria-hidden="true"><use href="#arrow"/></svg></a>
+   <a href="#voice"><small>02　音声とLLM</small><strong>音声と推論の処理経路</strong><svg class="ic" aria-hidden="true"><use href="#arrow"/></svg></a>
+   <a href="#knowledge"><small>03　知識層</small><strong>Foundry IQと業務台帳</strong><svg class="ic" aria-hidden="true"><use href="#arrow"/></svg></a>
+  </div>
+ </div>
+</section>
+
+<section class="page map" data-part="map" id="architecture" aria-label="Azure全体構成と外部サービス">
+ <div class="sheet">
+  <div class="folio"><b>Azure</b> システム構成　／　全エージェントを個別に統制<span>02</span></div>
+  <h2>Container Appsが実行先とデータの流れを制御</h2>
+  <p class="lead">自社で配備する担当はFoundryで動かし、既存のCopilot Studioには依頼を送ります。両方の実行先にEntra Agent IDを求めます。</p>
+  <div class="body">
+   <div class="mapgrid">
+    <div class="webclient unit"><small>利用者の端末</small><svg class="ic" aria-hidden="true"><use href="#screen"/></svg><h3>ブラウザ</h3><p>React画面<br>マイク・字幕<br>成果物の確認</p></div>
+    <div class="wire both"><b>HTTPS</b><i></i><span>Entra ID<br>＋ 送信元IP</span></div>
+    <div class="control unit dark"><small>VIVANT専用環境</small><h3>Azure Container Apps</h3><p>Node.js　業務API・認可・保存</p><div class="inner"><b>実行前の検証</b><span>社員ID・Entra Agent ID<br>登録版・在籍・操作権限</span></div><p class="sub">専用Jobが15分ごとに知識を同期</p></div>
+    <div class="wire both"><b>REST / WSS</b><i></i><span>開始・実行・停止</span></div>
+    <div class="unit service host"><h3>Foundry ／ Hosted Agent</h3><p>本部・委託・試行のPythonを実行</p></div>
+    <div class="wire both"><b>HTTPS</b><i></i><span>依頼と回答</span></div>
+    <a href="#copilot" class="unit service studio"><h3>Copilot Studio（任意）↗</h3><p>公開済みのエージェントを呼び出す</p></a>
+    <div class="wire both"><b>HTTPS</b><i></i><span>根拠の検索</span></div>
+    <a href="#knowledge" class="unit service search"><h3>Foundry IQ（標準）↗</h3><p>専用Azure AI Searchで業務知識を検索</p></a>
+    <div class="wire both"><b>TLS / 5432</b><i></i><span>読取・更新</span></div>
+    <div class="unit service database"><h3>PostgreSQL 17</h3><p>会話・業務台帳・判断の原本を保存</p></div>
+    <div class="wire both"><b>HTTPS</b><i></i><span>直結 / APIM経由</span></div>
+    <div class="unit service external"><h3>モデル用Foundry（外部）</h3><p>LLMで推論、GPT-Liveの接続を準備</p></div>
+   </div>
+   <div class="bypass"><svg class="ic" aria-hidden="true"><use href="#wave"/></svg><b>ブラウザ</b><span></span><strong>WebRTC　音声・字幕イベントを直接送受信</strong><span></span><b>GPT-Live</b></div>
+  </div>
+  <div class="take"><svg class="ic" aria-hidden="true"><use href="#cloud"/></svg><p><strong>Entraによる統制</strong>　本体はMicrosoft Graphで実行先のIDが有効かを確認します。Foundryでは配備版も照合し、Copilot Studioでは事前に登録した公開先と呼び出し方式を使います。</p></div>
+ </div>
+</section>
+<section class="page one" data-part="one" id="build" aria-label="Agent FrameworkはFoundry上のPythonで動く">
+ <div class="sheet">
+  <div class="folio"><b>01</b> 実行環境　／　コンテナとプログラムの分担<span>03</span></div>
+  <h2>Agent FrameworkはFoundry上のPythonで動く</h2>
+  <p class="lead">Container AppsのNode.jsが業務全体を進めます。各担当のPythonコードは、専用FoundryのHosted Agentで実行します。</p>
+  <div class="body">
+   <div class="rack">
+    <div class="rackbox">
+     <div class="rackhead"><small>イメージ　vivant</small><h3>Azure Container Apps</h3></div>
+     <div class="rackbody">
+      <div><b>Node.js 24　｜　server/main.ts</b><p>画面配信・業務API・承認の検証・DB操作・モデル接続を担う本体。コンテナ内の待受は4317番。</p></div>
+      <div class="bus">業務の承認・配属と配備情報を照合</div>
+      <div><b>実行制御　｜　server/platform.ts</b><p>委託では業務・職務と登録済みのIDを照合。試行では、試行専用の登録を職務ごとに割り当てます。</p></div>
+     </div>
+    </div>
+    <div class="bridge"><b>本体から</b><span>HTTPSで<br>開始・停止</span><svg class="ic" aria-hidden="true"><use href="#arrow"/></svg><span>WSSで<br>双方向通信</span></div>
+    <div class="rackbox azure">
+     <div class="rackhead"><small>共通イメージ　hayato</small><h3>専用Foundry ／ Hosted Agent</h3></div>
+     <div class="rackbody">
+      <div><b>Python 3.13　｜　agents/hosted.py</b><p>本体からの要求を受け、Agent Frameworkの <code>Agent.run()</code> で担当ごとの処理を実行します。</p></div>
+      <div class="bus">社員ID・職務・定義の版で分離</div>
+      <div><b>1人1登録　｜　共通イメージを利用</b><p>本部12人と、委託・試行の各担当で登録を分離。複数の工程を同じ人が担当する場合は、同じ作業内でセッションを再利用します。</p></div>
+     </div>
+    </div>
+   </div>
+  </div>
+  <div class="take"><svg class="ic" aria-hidden="true"><use href="#layers"/></svg><p><strong>役割の違い</strong>　Microsoft Agent Frameworkは指示・ツール呼び出し・作業状態を扱うSDKです。Hosted Agentはそのコードを実行するFoundryのサービスです。LLMは別の接続先で推論します。</p></div>
+ </div>
+</section>
+<section class="page one" data-part="one" id="identity" aria-label="Hosted AgentとEntra Agent ID">
+ <div class="sheet">
+  <div class="folio"><b>01</b> 実行基盤とID　／　登録時の照合<span>04</span></div>
+  <h2>AI社員とクラウド上の身元を1対1で結ぶ</h2>
+  <p class="lead"><strong>Microsoft Entra ID</strong> は、人やアプリの身元とアクセス権を管理する基盤です。その中にAI専用のIDも作れます。</p>
+  <div class="body">
+   <div class="idchain diagram">
+    <div class="node"><small>VIVANTの社員名簿</small><div class="label"><svg class="ic" aria-hidden="true"><use href="#id"/></svg><h3>AI社員ID</h3></div><p>ハヤトの職務や過去の担当を管理する番号です。</p></div>
+    <div class="arrow">1人ずつ<br>登録<svg class="ic" aria-hidden="true"><use href="#arrow"/></svg></div>
+    <div class="node tint"><small>専用のFoundry</small><div class="label"><svg class="ic" aria-hidden="true"><use href="#cloud"/></svg><h3>Hosted Agent</h3></div><p>ハヤトを動かす登録です。相談を重ねても同じ登録を使います。</p></div>
+    <div class="arrow">登録時に<br>自動発行<svg class="ic" aria-hidden="true"><use href="#arrow"/></svg></div>
+    <div class="node dark"><small>Microsoft Entra ID</small><div class="label"><svg class="ic" aria-hidden="true"><use href="#security"/></svg><h3>Entra Agent ID</h3></div><p>既定の実行先に固有のID。テナントIDとオブジェクトIDの組で照合します。</p></div>
+   </div>
+   <div class="return"><span>VIVANTが社員IDとEntraのIDをひも付け、登録済みの組み合わせと異なれば接続を停止</span></div>
+   <div class="split">
+    <p><strong>登録時に固定するもの</strong>台帳の社員ID、職務、定義の版を、Foundryの登録名・配備版・イメージの識別値と照合します。</p>
+    <p><strong>処理のたびに発行するもの</strong>セッションIDは作業ごとに変わります。同じAIが10回働いても、登録とEntra Agent IDは1組です。</p>
+   </div>
+  </div>
+  <div class="take"><svg class="ic" aria-hidden="true"><use href="#key"/></svg><p><strong>照合のタイミング</strong>　起動時に台帳と配備情報を照合します。セッション開始時と再接続時には、Foundryの固有ID・配備版・イメージを照合し、Microsoft GraphでIDの有効状態を確認します。</p></div>
+ </div>
+</section>
+<section class="page one" data-part="one" id="coverage" aria-label="Foundryの外で動くAIもEntraで管理できる">
+ <div class="sheet">
+  <div class="folio"><b>01</b> ID設計　／　実行基盤の選び方<span>05</span></div>
+  <h2>Foundryの外で動くAIもEntraで管理できる</h2>
+  <p class="lead">Entra Agent IDはエージェントの身元を表します。IDを用意する方法と、起動や停止を管理する製品は実行基盤ごとに異なります。</p>
+  <div class="body">
+   <div class="tablewrap variants"><table><thead><tr><th scope="col">実行基盤</th><th scope="col">IDの発行と照合</th><th scope="col">VIVANTが制御する範囲</th></tr></thead><tbody>
+    <tr><th scope="row">専用Foundry<br>Hosted Agent</th><td data-title="IDの発行と照合">本部・委託・試行の担当ごとに登録。Foundryが既定インスタンス用に作成したIDを、配備情報とGraphで照合。</td><td data-title="VIVANTが制御する範囲"><strong>セッションの開始・実行・停止。</strong> 担当、職務、登録版を検証。未登録やIDの無効化を検出したら起動しません。</td></tr>
+    <tr><th scope="row">既存の<br>Copilot Studio</th><td data-title="IDの発行と照合">Entra Agent ID対応の公開済みエージェントが対象。管理者が接続URLとIDの組を登録し、実行前にGraphで有効性を確認。</td><td data-title="VIVANTが制御する範囲"><strong>依頼の送信と応答の受信。</strong> Foundryへの再登録は不要。公開、共有、実行環境、停止はCopilot Studio側で管理します。</td></tr>
+    <tr><th scope="row">ID未確認のAI</th><td data-title="IDの発行と照合">旧方式の登録や、単にPythonのプロセスを起動しただけでは、必要なIDの確認ができません。</td><td data-title="VIVANTが制御する範囲"><strong>利用対象外。</strong> 本体のマネージドIDをエージェント固有のIDとして代用しません。</td></tr>
+   </tbody></table></div>
+  </div>
+  <div class="take"><svg class="ic" aria-hidden="true"><use href="#id"/></svg><p><strong>導入時の棚卸し</strong>　環境ごとに公開先、所有者、ID、共有相手、許される操作を確認します。VIVANTが企業内の全エージェントを自動検出したり、一括移行したりする処理はありません。</p></div>
+ </div>
+</section>
+<section class="page one" data-part="one" id="copilot" aria-label="誰の権限で既存エージェントに依頼するか">
+ <div class="sheet">
+  <div class="folio"><b>01</b> Copilot Studio　／　外部接続・既定は無効<span>06</span></div>
+  <h2>誰の権限で既存エージェントに依頼するか</h2>
+  <p class="lead">導入企業が使う場合だけ、管理者がAzureで公開先と実行方式を登録します。登録後は「外部接続」から選べます。未登録なら専用画面は表示されません。</p>
+  <div class="body">
+   <div class="routes diagram">
+    <div class="path">
+     <div class="pathhead"><svg class="ic" aria-hidden="true"><use href="#people"/></svg><h3>本人の権限で規程を照会</h3></div>
+     <div class="step"><b>ブラウザ → Microsoft Entra ID</b><p>経費規程の照会先を選び、本人がサインイン。Power Platform向けの委任トークンを取得します。</p></div>
+     <div class="step"><b>Container Apps → Copilot Studio</b><p>ログイン中の本人、テナント、アプリ、委任権限を照合。本人に共有された公開先へ依頼文を送ります。</p></div>
+     <div class="result">本人認証が必要な業務に使用</div>
+    </div>
+    <div class="path">
+     <div class="pathhead"><svg class="ic" aria-hidden="true"><use href="#cloud"/></svg><h3>無人で日次集計を依頼</h3></div>
+     <div class="step"><b>Container Apps または専用Job</b><p>本体またはJobのマネージドIDがアプリ権限でトークンを取得。Jobは別途構成すると無人で動きます。</p></div>
+     <div class="step"><b>サービス間通信（S2S）の成立条件</b><p>対応するCopilot実行基盤、ユーザー認証なしの設定、アプリへの権限と共有が必要です。</p></div>
+     <div class="result">委任の失敗時に自動で切り替えない</div>
+    </div>
+   </div>
+  </div>
+  <div class="take"><svg class="ic" aria-hidden="true"><use href="#key"/></svg><p><strong>処理の境界</strong>　1回の依頼でテキストを1往復します。接続先での業務操作と課金はCopilot Studio側で確認します。応答が途切れた場合も外部処理が続く可能性があり、VIVANTは自動再送しません。</p></div>
+ </div>
+</section>
+<section class="page one" data-part="one" id="lifecycle" aria-label="委託・試行を含め、IDを確認してから実行する">
+ <div class="sheet">
+  <div class="folio"><b>01</b> 委託業務　／　試行から本番への移行<span>07</span></div>
+  <h2>委託・試行を含め、IDを確認してから実行する</h2>
+  <p class="lead">例として、月次集計の「集計」と「確認」を別の担当に任せます。試行で使う2人のIDと、本番で使う2人のIDを分けます。</p>
+  <div class="body">
+   <div class="trace governance diagram">
+    <div><small>01　試行の準備</small><h3>専任を2人登録</h3><p>試行用の担当を事前に個別登録。集計に trial-1、確認に trial-2 を割り当てます。</p></div>
+    <div><small>02　試行・審議</small><h3>試行結果を審議</h3><p>同じ職務の修正は同じ担当が実施。試行した人の記録と、本番の配置案を分けます。</p></div>
+    <div><small>03　正式配属</small><h3>本番の2人を照合</h3><p>承認後、業務IDと職務を本番の名簿に反映。各担当の配備とIDの照合を済ませます。</p></div>
+    <div><small>04　業務の実行</small><h3>承認した版で開始</h3><p>本番担当のIDと定義の版を確認。異動や工程変更で版が変われば、再照合が必要です。</p></div>
+   </div>
+   <div class="guard"><svg class="ic" aria-hidden="true"><use href="#security"/></svg><div><b>実行を保留する条件</b><p>専任の人数不足、未登録、重複、無効、版の不一致、照会失敗。別のIDで処理を続けることはありません。</p></div></div>
+  </div>
+  <div class="take"><svg class="ic" aria-hidden="true"><use href="#flow"/></svg><p><strong>運用担当の作業</strong>　新規登録と再照合は配備ツールで行います。既存の版の更新、退任時の権限回収、Entraでの無効化は自動化していません。試行担当は次の試行でも利用できます。</p></div>
+ </div>
+</section>
+<section class="page one" data-part="one" id="session" aria-label="1回の依頼で、どこまでをPythonが担うか">
+ <div class="sheet">
+  <div class="folio"><b>01</b> 実行シーケンス　／　ハヤトへのテキスト相談<span>08</span></div>
+  <h2>1回の依頼で、どこまでをPythonが担うか</h2>
+  <p class="lead">図はFoundryとEntraの照合後の流れです。Pythonが判断を依頼し、本体のNode.jsが順序と権限を確認してモデルに接続します。</p>
+  <div class="body">
+<div class="sequence"><div class="lifelines"><b>PostgreSQL</b><b>Container Apps 本体</b><b>Hosted Agent</b><b>モデル用Foundry</b></div><div class="messages"><div class="exchange"><div style="grid-column:1/2" class="message reverse"><span><i>1</i>セッションIDを先に記録</span></div><p class="phoneflow"><b>1　Container Apps 本体 → PostgreSQL</b>セッションIDを先に記録</p></div><div class="exchange"><div style="grid-column:2/3" class="message "><span><i>2</i>登録版を指定しRESTで開始</span></div><p class="phoneflow"><b>2　Container Apps 本体 → Hosted Agent</b>登録版を指定しRESTで開始</p></div><div class="exchange"><div style="grid-column:2/3" class="message "><span><i>3</i>WSSで指示・質問・履歴を送信</span></div><p class="phoneflow"><b>3　Container Apps 本体 → Hosted Agent</b>WSSで指示・質問・履歴を送信</p></div><div class="exchange"><div style="grid-column:2/3" class="message reverse"><span><i>4</i>Agent.run が判断処理を依頼</span></div><p class="phoneflow"><b>4　Hosted Agent → Container Apps 本体</b>Agent.run が判断処理を依頼</p></div><div class="exchange"><div style="grid-column:2/4" class="message "><span><i>5</i>本体が許可を確認し、Responses APIで推論を依頼</span></div><p class="phoneflow"><b>5　Container Apps 本体 → モデル用Foundry</b>本体が許可を確認し、Responses APIで推論を依頼</p></div><div class="exchange"><div style="grid-column:2/4" class="message reverse"><span><i>6</i>モデルが判断・回答案を返却</span></div><p class="phoneflow"><b>6　モデル用Foundry → Container Apps 本体</b>モデルが判断・回答案を返却</p></div><div class="exchange"><div style="grid-column:2/3" class="message "><span><i>7</i>推論結果をPythonに返す</span></div><p class="phoneflow"><b>7　Container Apps 本体 → Hosted Agent</b>推論結果をPythonに返す</p></div><div class="exchange"><div style="grid-column:2/3" class="message reverse"><span><i>8</i>最終応答を返し、本体が照合</span></div><p class="phoneflow"><b>8　Hosted Agent → Container Apps 本体</b>最終応答を返し、本体が照合</p></div><div class="exchange"><div style="grid-column:2/3" class="message "><span><i>9</i>完了・中断時に停止を要求</span></div><p class="phoneflow"><b>9　Container Apps 本体 → Hosted Agent</b>完了・中断時に停止を要求</p></div></div></div>
+  </div>
+  <div class="take"><svg class="ic" aria-hidden="true"><use href="#flow"/></svg><p><strong>障害時</strong>　停止を確認できないIDはDBに残し、次回起動時に再照合します。処理本体を自動で再実行しません。120秒の無操作休止も設定します。WSSは暗号化したWebSocket通信です。</p></div>
+ </div>
+</section>
+<section class="page one" data-part="one" id="access" aria-label="接続先には誰のIDが記録されるか">
+ <div class="sheet">
+  <div class="folio"><b>01</b> 認証と認可　／　接続経路別の責任分担<span>09</span></div>
+  <h2>接続先には誰のIDが記録されるか</h2>
+  <p class="lead">Agent IDを登録しても、それだけでDBやモデルへの要求がAI本人の名義に切り替わることはありません。</p>
+  <div class="body">
+<div class="tablewrap authz"><table><thead><tr><th scope="col">通信経路</th><th scope="col">Azureで使う認証情報</th><th scope="col">権限と監査のポイント</th></tr></thead><tbody><tr><th scope="row">ブラウザ → 本体</th><td data-title="Azureで使う認証情報">人のEntra IDでサインイン。Container Appsの組み込み認証と接続元IP、本人IDで制限。</td><td data-title="権限と監査のポイント">利用者の認証と、各AIがどの業務を実行できるかの判定を分けます。</td></tr><tr><th scope="row">本体 → 専用Foundry</th><td data-title="Azureで使う認証情報">本体のマネージドIDに、登録先ごとの <b>Foundry Agent Consumer</b> を付与。</td><td data-title="権限と監査のポイント">別途、対象の登録を読む権限が必要です。登録先の固有IDと台帳を照合します。</td></tr><tr><th scope="row">本体 → DB・モデル</th><td data-title="Azureで使う認証情報">DBは本体ID。推論は本体IDで直結、またはAPIMの購読キー。共有購読では監査単位も購読。</td><td data-title="権限と監査のポイント">接続先のログだけでは個々の担当を識別できません。台帳の担当とセッションを照合します。</td></tr><tr><th scope="row">本体 → Microsoft Graph</th><td data-title="Azureで使う認証情報">本体のマネージドIDで <a href="https://learn.microsoft.com/en-us/graph/api/agentidentity-get?view=graph-rest-1.0" target="_blank" rel="noopener noreferrer" title="Microsoft Learn で権限の詳細を見る"><b>AgentIdentity.Read.All</b></a> を利用。管理者による許可が必要です。</td><td data-title="権限と監査のポイント">対象IDの有効状態を読み取ります。IDの発行や削除、権限付与は行いません。</td></tr></tbody></table></div>
+  </div>
+  <div class="take"><svg class="ic" aria-hidden="true"><use href="#key"/></svg><p><strong>外部の業務API</strong>　AI固有のIDに対するアクセス許可と、実際にそのIDで呼び出す仕組みは別途必要です。VIVANTの実行制御だけでは、接続先の監査ログにAI本人のIDは残りません。</p></div>
+ </div>
+</section>
+<section class="page one" data-part="one" id="management" aria-label="Microsoft Agent 365の追加機能">
+ <div class="sheet">
+  <div class="folio"><b>01</b> AI社員とID　／　全社での管理<span>10</span></div>
+  <h2>Agent 365を加えると、何が見える？</h2>
+  <p class="lead">EntraはIDとアクセスを管理します。Agent 365は複数の基盤にまたがるAIの利用状況、責任者、リスクを集約します。</p>
+  <div class="body">
+   <div class="management diagram">
+    <div class="identitybox tint">
+     <div class="label"><svg class="ic" aria-hidden="true"><use href="#security"/></svg><h3>Entra Agent ID</h3></div>
+     <strong>どのAIがアクセスするのか</strong>
+     <p>AIごとに身元を識別し、接続先がそのAIに与えた権限を確認できるようにします。</p>
+     <div class="mini">例　ハヤトと、検査担当のシオリを区別する。</div>
+    </div>
+    <div class="arrow">身元の<br>情報を活用<svg class="ic" aria-hidden="true"><use href="#arrow"/></svg></div>
+    <div class="suite">
+     <div class="label"><h3>Microsoft Agent 365</h3><em class="plan">追加機能</em></div>
+     <ul class="features">
+      <li><svg class="ic" aria-hidden="true"><use href="#people"/></svg><p><strong>一覧と責任者</strong>どんなAIがいて、誰が管理しているか。</p></li>
+      <li><svg class="ic" aria-hidden="true"><use href="#graph"/></svg><p><strong>利用状況</strong>どのAIをどれくらい使っているか。</p></li>
+      <li><svg class="ic" aria-hidden="true"><use href="#security"/></svg><p><strong>統制と監視</strong>公開範囲を決め、リスクのあるAIの利用を制限。</p></li>
+     </ul>
+    </div>
+   </div>
+   <p class="fine">利用には対応するライセンスと連携設定が必要です。機能の範囲は、接続した製品や契約によって変わります。</p>
+  </div>
+  <div class="take"><svg class="ic" aria-hidden="true"><use href="#tip"/></svg><p><strong>全員のEntra登録を先に満たします。</strong>　Agent 365は追加の管理機能です。VIVANTとの直接連携は未実装です。導入時は、一覧の網羅性と、VIVANTの操作履歴まで追跡できる範囲を検証します。</p></div>
+ </div>
+</section>
+<section class="page two" data-part="two" id="voice" aria-label="GPT-LiveとテキストLLMの連携">
+ <div class="sheet">
+  <div class="folio"><b>02</b> 音声とLLM　／　通話と推論の配置<span>11</span></div>
+  <h2>通話は端末とGPT-Live、判断はVIVANT経由</h2>
+  <p class="lead">ブラウザはGPT-Liveと直接通話し、発言が区切れるたびに、話した内容を字幕としてVIVANTにも送ります。</p>
+  <div class="body">
+   <div class="dual diagram">
+    <div class="caller dark"><svg class="ic" aria-hidden="true"><use href="#mic"/></svg><h3>利用者</h3><p>ブラウザ<br>React画面</p></div>
+    <div class="arrow audio">WebRTC<svg class="ic" aria-hidden="true"><use href="#arrow"/></svg><svg class="ic" aria-hidden="true"><use href="#arrow"/></svg></div>
+    <div class="lane speech">
+     <div class="label"><svg class="ic" aria-hidden="true"><use href="#wave"/></svg><h3>GPT-Live</h3><small>既存Foundry</small></div>
+     <p>音声はWebRTCで直接送受信。APIMを使って接続を準備した場合も、音声はAPIMを通りません。</p>
+    </div>
+    <div class="arrow transcript">字幕<br>HTTPS<svg class="ic" aria-hidden="true"><use href="#arrow"/></svg></div>
+    <div class="lane logic">
+     <div class="label"><svg class="ic" aria-hidden="true"><use href="#look"/></svg><h3>Container Apps</h3><small>＋ 専用Foundry</small></div>
+     <p>本体がハヤトのHosted Agentを起動。必要な推論は本体から既存FoundryのLLMへ依頼します。</p>
+    </div>
+    <div class="join"><span>ブラウザが<br>回答文を<br>通話に返す</span></div>
+   </div>
+   <div class="gloss"><p><b>モデルの接続例</b>　音声はGPT-Live 1、判断・回答はテキストLLM（大規模言語モデル）のGPT-6 Luna。</p><p>音声接続とテキスト接続は個別に許可します。通話中の専門検討には別の承認済みモデルも使えます。</p></div>
+  </div>
+  <div class="take"><svg class="ic" aria-hidden="true"><use href="#msg"/></svg><p><strong>音声と判断で共有するもの</strong>　GPT-Liveには進捗と回答文を渡します。台帳や要約は一括送信しません。生音声はテキストLLMに送らず、VIVANTには確定字幕を保存します。</p></div>
+ </div>
+</section>
+<section class="page two" data-part="two" id="voiceflow" aria-label="一本の通話の中で、照会ごとに処理を分ける">
+ <div class="sheet">
+  <div class="folio"><b>02</b> 音声とLLM　／　接続開始から回答まで<span>12</span></div>
+  <h2>一本の通話の中で、照会ごとに処理を分ける</h2>
+  <p class="lead">通話セッションは会話中に維持します。ハヤトの実行セッションは接続の準備と各照会で別々に開始・停止します。</p>
+  <div class="body">
+<div class="sequence"><div class="lifelines"><b>ブラウザ</b><b>Container Apps 本体</b><b>専用Foundry</b><b>GPT-Live</b></div><div class="messages"><div class="exchange"><div style="grid-column:1/2" class="message "><span><i>1</i>/api/voice　接続条件を送信</span></div><p class="phoneflow"><b>1　ブラウザ → Container Apps 本体</b>/api/voice　接続条件を送信</p></div><div class="exchange"><div style="grid-column:2/3" class="message "><span><i>2</i>recall で記憶と台帳を確認</span></div><p class="phoneflow"><b>2　Container Apps 本体 → 専用Foundry</b>recall で記憶と台帳を確認</p></div><div class="exchange"><div style="grid-column:2/4" class="message "><span><i>3</i>接続条件（SDP）を中継し、音声セッションを準備</span></div><p class="phoneflow"><b>3　Container Apps 本体 → GPT-Live</b>接続条件（SDP）を中継し、音声セッションを準備</p></div><div class="exchange"><div style="grid-column:1/4" class="message "><span><i>4</i>WebRTCで直接通話を開始　音声と字幕イベントは双方向</span></div><p class="phoneflow"><b>4　ブラウザ → GPT-Live</b>WebRTCで直接通話を開始　音声と字幕イベントは双方向</p></div><div class="exchange"><div style="grid-column:1/2" class="message "><span><i>5</i>/api/voice/advice　字幕を送信</span></div><p class="phoneflow"><b>5　ブラウザ → Container Apps 本体</b>/api/voice/advice　字幕を送信</p></div><div class="exchange"><div style="grid-column:2/3" class="message "><span><i>6</i>ハヤトを起動し根拠を照会</span></div><p class="phoneflow"><b>6　Container Apps 本体 → 専用Foundry</b>ハヤトを起動し根拠を照会</p></div><div class="exchange"><div style="grid-column:1/2" class="message reverse"><span><i>7</i>進捗と回答を順次返す</span></div><p class="phoneflow"><b>7　Container Apps 本体 → ブラウザ</b>進捗と回答を順次返す</p></div><div class="exchange"><div style="grid-column:1/4" class="message "><span><i>8</i>回答原文を画面に表示し、同じ通話にテキストで補足</span></div><p class="phoneflow"><b>8　ブラウザ → GPT-Live</b>回答原文を画面に表示し、同じ通話にテキストで補足</p></div></div></div>
+  </div>
+  <div class="take"><svg class="ic" aria-hidden="true"><use href="#wave"/></svg><p><strong>通信方式</strong>　進捗と回答はHTTPで1行ずつ返すNDJSON形式です。ブラウザは発話と照会をIDで対応付け、訂正や切断後に遅れて届いた古い回答を破棄します。</p></div>
+ </div>
+</section>
+<section class="page two" data-part="two" id="questions" aria-label="質問で変わる回答の経路">
+ <div class="sheet">
+  <div class="folio"><b>02</b> 音声とLLM　／　質問ごとの違い<span>13</span></div>
+  <h2>質問の分類で推論回数と待ち時間が変わる</h2>
+  <p class="lead">ハヤトの実行とLLMへの推論依頼は別です。台帳から答えが確定する照会では、回答用の推論を省けます。</p>
+  <div class="body">
+   <div class="examples diagram">
+    <div class="options" role="group" aria-label="質問例を選択">
+     <button aria-pressed="false" aria-controls="hello"><svg class="ic" aria-hidden="true"><use href="#wave"/></svg><span><small>会話の確認</small>聞こえる？</span><svg class="ic" aria-hidden="true"><use href="#arrow"/></svg></button>
+     <button aria-pressed="false" aria-controls="count"><svg class="ic" aria-hidden="true"><use href="#db"/></svg><span><small>登録状況の確認</small>登録業務は全部で何件？</span><svg class="ic" aria-hidden="true"><use href="#arrow"/></svg></button>
+     <button aria-pressed="true" aria-controls="reason"><svg class="ic" aria-hidden="true"><use href="#look"/></svg><span><small>経緯の確認</small>なぜ統合を見送ったの？</span><svg class="ic" aria-hidden="true"><use href="#arrow"/></svg></button>
+    </div>
+    <div class="responses" aria-live="polite">
+     <div id="hello" class="example">
+      <small>聞こえる？</small>
+      <h3>GPT-Liveがその場で応答</h3>
+      <p>音声で短く応じます。裏でも字幕を確認し、会話モデルが補足は不要と判断すれば、追加の回答を返さずに会話を続けます。</p>
+      <blockquote>「はい、聞こえていますよ。」</blockquote>
+     </div>
+     <div id="count" class="example">
+      <small>登録業務は全部で何件？</small>
+      <h3>VIVANTが台帳から直接集計</h3>
+      <p>ハヤトの処理は起動します。絞り込みのない一覧・件数の照会で集計が一致すれば、本体が台帳から回答し、回答用LLMを呼びません。</p>
+      <blockquote>「登録は8件です。標準の定例が6件、個別の委託が2件です。」</blockquote>
+     </div>
+     <div id="reason" class="example selected">
+      <small>なぜ統合を見送ったの？</small>
+      <h3>LLMが複数の記録を読み解く</h3>
+      <p>本体が議事録と業務の状況を抽出。会話モデルが追加検討の要否を判断し、必要な専門担当を本体が並列で呼び出します。ハヤトが結果を統合します。</p>
+      <blockquote>「統合後の確認にかかる時間が、まだ不明だったためです。」</blockquote>
+     </div>
+    </div>
+   </div>
+   <p class="fine"><span class="pick">質問を選ぶと説明が切り替わります。 </span>回答や件数は説明用の例です。途中で依頼を訂正した場合は、古い回答を破棄します。</p>
+  </div>
+  <div class="take"><svg class="ic" aria-hidden="true"><use href="#mic"/></svg><p><strong>コストと権限</strong>　通話時間とテキスト推論は別々に課金されます。要約・要件整理や専門検討にも推論が発生し得ます。通話での回答は、業務の承認や実行権限に変換されません。</p></div>
+ </div>
+</section>
+<section class="page three" data-part="three" id="knowledge" aria-label="Foundry IQで根拠を探し、台帳で事実を確かめる">
+ <div class="sheet">
+  <div class="folio"><b>03</b> 知識層　／　検索と記録の役割<span>14</span></div>
+  <h2>Foundry IQで根拠を探し、台帳で事実を確かめる</h2>
+  <p class="lead">請求業務を例に、前回の成果物や承認済みの手順をどう探し、今回も使えるかをどこで確認するかを示します。</p>
+  <div class="body">
+   <div class="iq-flow">
+    <div class="iq-entry"><b>Container Apps　｜　Node.js</b><span>委託業務のIDと承認状態から、参照範囲を決定</span></div>
+    <div class="iq-lanes">
+     <div><small>同じ業務の中で関連性を検索</small><h3>Foundry IQ</h3><p>VIVANT専用の索引から、決裁の要約、工程と職務、品質確認済みの成果物の抜粋を取得。</p><strong>前回の請求報告、確認の手順</strong></div>
+     <div><small>業務ID・記録番号で直接照会</small><h3>PostgreSQL</h3><p>台帳の最新状態、決裁の原文、適用結果を照会。会話や未承認の記録もここで保管。</p><strong>その手順は今も承認されているか</strong></div>
+    </div>
+    <div class="iq-exit"><b>本体が出典を照合</b><span>→</span><b>各工程と品質確認で参照</b><span>→</span><b>成果物に出典を表示</b></div>
+   </div>
+  </div>
+  <div class="take"><svg class="ic" aria-hidden="true"><use href="#look"/></svg><p><strong>VIVANTの標準機能</strong>　専用のAzure AI Searchを自動構築します。内部知識の検索はモデル用Foundryの接続と独立しています。検索先やAPIキーの手入力は不要です。</p></div>
+ </div>
+</section>
+<section class="page three" data-part="three" id="ledger" aria-label="PostgreSQLの原本と関連付け">
+ <div class="sheet">
+  <div class="folio"><b>03</b> 知識層　／　保存と参照<span>15</span></div>
+  <h2>会話・業務・決裁をPostgreSQLで結び付ける</h2>
+  <p class="lead">VIVANT本体が用途別に保存し、テキスト・通話の両方から同じ検索処理で参照します。Hosted Agentを停止しても記録は残ります。</p>
+  <div class="body">
+   <div class="storage diagram">
+    <div class="base"><svg class="ic" aria-hidden="true"><use href="#db"/></svg><strong>Azure Database for PostgreSQL Flexible Server 17</strong><span>テーブルの共通接頭辞 vivant_ を省略</span></div>
+    <div class="shelves">
+     <div><small>何を話したか</small><div class="label"><svg class="ic" aria-hidden="true"><use href="#msg"/></svg><h3>会話の記憶</h3></div>
+      <p><code>threads → thread_streams</code><code>platform_memory<br>platform_messages</code>スレッドとモデル接続IDの組で保存範囲を分離。要約、要件案、発言・字幕を保持します。</p></div>
+     <div><small>今どうなっているか</small><div class="label"><svg class="ic" aria-hidden="true"><use href="#book"/></svg><h3>業務台帳</h3></div>
+      <p><code>platform_snapshot</code><code>platform_events</code>業務・配置・成果物の最新状態をJSONBで保存。更新ごとに連番を振り、操作履歴を追加します。</p></div>
+     <div><small>なぜそう決めたか</small><div class="label"><svg class="ic" aria-hidden="true"><use href="#graph"/></svg><h3>組織ナレッジ</h3></div>
+      <p><code>board_minutes</code><code>knowledge_links</code>議事録と業務・担当・方針の版・試行・決裁を関連付けます。同じ連番で操作履歴からも参照できます。</p></div>
+    </div>
+   </div>
+   <div class="selection"><b>ハヤトへの質問</b><svg class="ic" aria-hidden="true"><use href="#arrow"/></svg><b>接続許可と参照範囲を確認</b><svg class="ic" aria-hidden="true"><use href="#arrow"/></svg><b>台帳と検索結果を照合</b><svg class="ic" aria-hidden="true"><use href="#arrow"/></svg><b>LLMが回答を作成</b></div>
+  </div>
+  <div class="take"><svg class="ic" aria-hidden="true"><use href="#security"/></svg><p><strong>データの境界</strong>　ほかのスレッドの会話履歴は参照しません。許可済みの接続では業務を横断して台帳を参照できます。会話を消去しても登録済みの業務や決裁、成果物は残ります。</p></div>
+ </div>
+</section>
+<section class="page three" data-part="three" id="retrieval" aria-label="モデルに渡す記録を選び、決裁と結果を一致させる">
+ <div class="sheet">
+  <div class="folio"><b>03</b> 知識層　／　参照と更新の設計<span>16</span></div>
+  <h2>モデルに渡す記録を選び、決裁と結果を一致させる</h2>
+  <p class="lead">Container Apps本体が検索と台帳への記録を担います。検索用の索引は別のジョブが更新します。</p>
+  <div class="body">
+   <div class="routes diagram">
+    <div class="path">
+     <div class="pathhead"><svg class="ic" aria-hidden="true"><use href="#look"/></svg><h3>参照　質問 → 根拠 → 推論</h3></div>
+     <div class="step"><b>許可と相談範囲を確認</b><p>接続先と共有許可を照合し、同じ相談の要約と直近の発言を取り出します。</p></div>
+     <div class="step"><b>Foundry IQと台帳を照会</b><p>同じ業務の出典と版を台帳で再確認。全体相談では、個別業務の手順・成果物をFoundry IQから取り出しません。</p></div>
+     <div class="result">本体が許可済みLLMに必要な文脈を送信</div>
+    </div>
+    <div class="path">
+     <div class="pathhead"><svg class="ic" aria-hidden="true"><use href="#db"/></svg><h3>更新　決裁 → 検証 → 確定</h3></div>
+     <div class="step"><b>承認対象が変わっていないか確認</b><p>実行時に台帳の版と対象を再照合します。要求IDで同じ操作の二重反映を防ぎます。</p></div>
+     <div class="step"><b>DBで一括して確定</b><p>配置の変更、操作履歴、議事録、関連情報を一つのトランザクションで保存します。保存に失敗した場合は全体を取り消します。</p></div>
+     <div class="result">人の決裁と実際の適用結果を区別して記録</div>
+    </div>
+   </div>
+  </div>
+  <div class="take"><svg class="ic" aria-hidden="true"><use href="#security"/></svg><p><strong>会話の書き込みは独立</strong>　発言の保存範囲・セッションID・発言位置の組で再送を判別します。記憶を消した時点で世代を更新し、消去前に始まった処理からの書き戻しを拒否します。</p></div>
+ </div>
+</section>
+<section class="page three" data-part="three" id="evidence" aria-label="回答の出典と判断のつながり">
+ <div class="sheet">
+  <div class="folio"><b>03</b> 知識層　／　根拠をたどる例<span>17</span></div>
+  <h2>「前回、なぜ業務の統合を見送ったの？」</h2>
+  <p class="lead">業務IDから週次会議を探し、提案と決裁を関連付けます。元の審議と最終結果には、それぞれ別の記録番号が付きます。</p>
+  <div class="body">
+   <div class="trace diagram">
+    <div><small>対象の業務</small><h3>会議メモの整理</h3><p>「決定事項の抽出」と「担当別の作業整理」の2業務。</p></div>
+    <div><small>審議　記録 #122</small><h3>5人が統合に賛成</h3><p>二つの仕事をまとめる案を、試行後に人へ提案。</p></div>
+    <div class="choice"><small>決裁　記録 #123</small><h3>今回は見送り</h3><p>別の社員が確認する作業の負担を、まだ見積もれない。</p></div>
+    <div><small>実際の反映結果</small><h3>現行のまま</h3><p>二つの業務を分けたまま運用。</p></div>
+   </div>
+   <div class="reply">
+    <svg class="avatar" role="img" aria-label="AIハヤト"><use href="#hayato"/></svg>
+    <div><small>ハヤトの回答例</small><p>経営ボードは全員賛成でしたが、確認にかかる時間が分からず、責任者が見送りました。今も二つの業務を別々に進めています。</p></div>
+    <button id="showRecord" class="js-only" aria-haspopup="dialog"><svg class="ic" aria-hidden="true"><use href="#file"/></svg>記録 #123 <svg class="ic" aria-hidden="true"><use href="#link"/></svg></button>
+    <span class="static-only">記録 #123</span>
+   </div>
+   <p class="fine">番号は架空です。人が見送った記録は承認済みの索引には入りません。台帳を直接照会し、議事録の原文で判断の理由を確認します。</p>
+  </div>
+  <div class="take"><svg class="ic" aria-hidden="true"><use href="#tip"/></svg><p><strong>過去の承認は新しい案に転用しません。</strong>　組織ナレッジは判断の参考情報です。今回の検討では当時の懸念と新しい測定結果を比較し、変更案に対する承認を改めて取得します。</p></div>
+ </div>
+</section>
+<section class="page three" data-part="three" id="sources" aria-label="標準の業務知識と、任意の全社文書を分ける">
+ <div class="sheet">
+  <div class="folio"><b>03</b> Foundry IQ　／　Azure AI Searchのナレッジベース<span>18</span></div>
+  <h2>標準の業務知識と、任意の全社文書を分ける</h2>
+  <p class="lead">VIVANTの業務知識は外部接続の登録なしで使えます。全社規程も参照したい企業だけが、別の検索先を追加します。</p>
+  <div class="body">
+   <div class="routes diagram">
+    <div class="path">
+     <div class="pathhead"><svg class="ic" aria-hidden="true"><use href="#db"/></svg><h3>標準　委託業務の知識</h3></div>
+     <div class="step"><b>配備時に専用の検索基盤を構築</b><p>Azure AI Searchを非公開で作成。Container Apps Jobが索引、検索元、ナレッジベースを初期化します。</p></div>
+     <div class="step"><b>同期用IDで差分を反映</b><p>15分ごとに承認状態を確認し、対象外の記録を削除して追加・更新。本体のIDは索引の読み取り専用です。</p></div>
+     <div class="result">作戦室 → 知識基盤で同期状況を確認</div>
+    </div>
+    <div class="path">
+     <div class="pathhead"><svg class="ic" aria-hidden="true"><use href="#book"/></svg><h3>任意　全社規程・手順書</h3></div>
+     <div class="step"><b>外部接続 → 別のAzure AI Search</b><p>導入企業が全社公開の資料を用意。対象業務と許可語を設定し、入力と一致した語だけを最大8語送ります。</p></div>
+     <div class="step"><b>検索結果 → 公開範囲の再確認</b><p>組織、全社公開の区分、文書IDと版を確認。各文書の冒頭から最大500文字を引用します。</p></div>
+     <div class="result">出典は文書名・文書ID・版で管理</div>
+    </div>
+   </div>
+  </div>
+  <div class="take"><svg class="ic" aria-hidden="true"><use href="#security"/></svg><p><strong>送信範囲</strong>　自動検索で会話全文や添付を送りません。個人や部門だけが読める文書は全社用の検索対象から外します。必須の検索が失敗したり、許可や版の不一致を検出したりした場合は処理を止めます。</p></div>
+ </div>
+</section>
+<section class="page end" data-part="end" id="readiness" aria-label="Azure実機で確認すべき四つの条件">
+ <div class="sheet">
+  <div class="folio"><b>VIVANT</b> 試作の制約　／　導入判定<span>19</span></div>
+  <h2>Azure実機で確認すべき四つの条件</h2>
+  <p class="lead">配備定義と実行コードはありますが、専用Azure環境への配備と一連の動作は未検証です。次の条件で導入可否を判定します。</p>
+  <div class="body">
+<div class="tablewrap authz"><table><thead><tr><th scope="col">検証対象</th><th scope="col">Azure試作の前提</th><th scope="col">受入条件・判断材料</th></tr></thead><tbody><tr><th scope="row">IDの網羅性</th><td data-title="Azure試作の前提">本部12人、委託担当と試行専任を個別に登録。委託・試行は設定上、合計128人まで。</td><td data-title="受入条件・判断材料">全実行主体に固有のID。未登録・重複・無効・権限不足を検出した時に処理が止まり、履歴から追跡できる。</td></tr><tr><th scope="row">ネットワーク</th><td data-title="Azure試作の前提">専用VNetをアプリ、DB、エージェント、Private Endpointの4サブネットに分割。</td><td data-title="受入条件・判断材料">非公開DBと専用Foundryへの接続、外部推論先、端末からのWebRTC通信を経路別に検証する。</td></tr><tr><th scope="row">負荷と復旧</th><td data-title="Azure試作の前提">本体0〜1台。DBと検索は単一構成。知識同期は15分間隔。業務の定期起動は任意。</td><td data-title="受入条件・判断材料">起動待ち、同時処理数、DB復元、途中停止後の再開を測定。Jobと本体で同一業務を二重実行しない。</td></tr><tr><th scope="row">コストと遅延</th><td data-title="Azure試作の前提">検索容量は待機中も課金。通話、LLM、実行時間、同期処理の費用も見積もる。</td><td data-title="受入条件・判断材料">VIVANTの応答時間・費用とセッション停止を確認。Copilot Studioの費用は同サービスで把握する。</td></tr></tbody></table></div>
+  </div>
+  <div class="take"><svg class="ic" aria-hidden="true"><use href="#security"/></svg><p><strong>追加の受入試験</strong>　Copilot Studioで本人とサービスの権限を別々に確認し、共有を外したときに実行が拒否されるかを検証します。Foundry IQでは、許可を外した記録や他組織の文書が回答に混ざらないことを確かめます。</p></div>
+ </div>
+</section>
+<section class="page" data-part="end" id="summary" aria-label="まとめと参照資料">
+ <div class="sheet">
+  <div class="folio"><b>VIVANT</b> まとめと参照資料<span>20</span></div>
+  <h2>設計の要点と参照資料</h2>
+  <div class="body">
+   <div class="recap">
+    <div class="conclusions">
+     <a href="#architecture"><b>01</b><div><h3>全員のEntra Agent IDを照合</h3><p>本部・委託・試行はFoundryで個別に配備。既存のCopilot Studioは、許可した公開先に依頼します。</p></div></a>
+     <a href="#voice"><b>02</b><div><h3>通話と業務判断を分離</h3><p>音声は端末とGPT-Liveの間で直接流れます。字幕を受けた本体が、Hosted Agentと外部LLMを呼び分けます。</p></div></a>
+     <a href="#knowledge"><b>03</b><div><h3>検索と記録を使い分ける</h3><p>専用のFoundry IQで業務知識を検索し、原本はPostgreSQLで確認。全社文書は任意の外部接続です。</p></div></a>
+    </div>
+    <aside class="refs">
+     <h3>Microsoft Learn</h3>
+     <a target="_blank" rel="noopener noreferrer" href="https://learn.microsoft.com/en-us/agent-framework/overview/">Microsoft Agent Framework<svg class="ic" aria-hidden="true"><use href="#link"/></svg></a>
+     <a target="_blank" rel="noopener noreferrer" href="https://learn.microsoft.com/en-us/azure/foundry/agents/concepts/hosted-agents">Foundry の Hosted Agent<svg class="ic" aria-hidden="true"><use href="#link"/></svg></a>
+     <a target="_blank" rel="noopener noreferrer" href="https://learn.microsoft.com/en-us/entra/agent-id/integrate-microsoft-foundry-agent">Foundry と Entra Agent ID<svg class="ic" aria-hidden="true"><use href="#link"/></svg></a>
+     <a target="_blank" rel="noopener noreferrer" href="https://learn.microsoft.com/en-us/entra/agent-id/identity-platform/what-is-agent-id">Entra ID と AI の身元<svg class="ic" aria-hidden="true"><use href="#link"/></svg></a>
+     <a target="_blank" rel="noopener noreferrer" href="https://learn.microsoft.com/en-us/microsoft-agent-365/overview">Microsoft Agent 365<svg class="ic" aria-hidden="true"><use href="#link"/></svg></a>
+     <a target="_blank" rel="noopener noreferrer" href="https://learn.microsoft.com/en-us/azure/foundry/openai/how-to/gpt-live-webrtc">GPT-Live の音声通信<svg class="ic" aria-hidden="true"><use href="#link"/></svg></a>
+     <a target="_blank" rel="noopener noreferrer" href="https://learn.microsoft.com/en-us/entra/agent-id/create-delete-agent-identities">Foundry外でのID作成<svg class="ic" aria-hidden="true"><use href="#link"/></svg></a>
+     <a target="_blank" rel="noopener noreferrer" href="https://learn.microsoft.com/en-us/microsoft-copilot-studio/agents-experience/integrate-copilot-studio-web-native-apps">Copilot Studio の認証と共有<svg class="ic" aria-hidden="true"><use href="#link"/></svg></a>
+     <a target="_blank" rel="noopener noreferrer" href="https://learn.microsoft.com/en-us/azure/search/agentic-retrieval-overview">Foundry IQ と Azure AI Search<svg class="ic" aria-hidden="true"><use href="#link"/></svg></a>
+     <h3>VIVANTの参照資料</h3>
+     <p>infra/README.md ・ infra/hosted.md<br>docs/architecture.md ・ docs/copilot-studio.md<br>docs/foundry-iq.md ・ docs/connections.md</p>
+    </aside>
+   </div>
+  </div>
+  <div class="take"><svg class="ic" aria-hidden="true"><use href="#cloud"/></svg><p><strong>対象範囲</strong>　Azure向けのコードと配備定義を説明しています。実環境でのID発行や動作確認は未実施です。各ページの「設計根拠」から参照ファイルと補足を確認できます。</p></div>
+ </div>
+</section>
+</main>
+<dialog id="design" aria-labelledby="noteTitle"><button id="closeNote" aria-label="閉じる" autofocus><svg class="ic" aria-hidden="true"><use href="#cross"/></svg></button><div class="folio">VIVANT　／　設計根拠</div><h2 id="noteTitle"></h2><p id="noteText"></p><h3>確認箇所</h3><ul id="noteFiles"></ul></dialog>
+<dialog id="record" aria-labelledby="recordTitle">
+ <button id="closeRecord" aria-label="閉じる" autofocus><svg class="ic" aria-hidden="true"><use href="#cross"/></svg></button>
+ <div class="folio">議事録の再現例　／　架空のデータ</div>
+ <h2 id="recordTitle">記録 #123　統合案の決裁</h2>
+ <dl>
+  <dt>元の審議</dt><dd>記録 #122　会議メモに関する2業務を統合する案</dd>
+  <dt>試行後の採決</dt><dd>AI経営ボードの5人が賛成</dd>
+  <dt>人の判断</dt><dd><strong>見送り</strong></dd>
+  <dt>判断の理由</dt><dd>「独立した確認作業にかかる時間がまだ不明。負担を測ってから再検討したい」</dd>
+  <dt>適用結果</dt><dd>変更なし。2業務の担当と手順を維持。</dd>
+ </dl>
+ <p>説明用に項目を抜粋しています。実際の記録には、判断日時や対象業務との関連も残ります。</p>
+</dialog>
+<footer class="controls js-only">
+ <button id="back" aria-label="前のページ"><svg class="ic" aria-hidden="true"><use href="#arrow"/></svg>前へ</button>
+ <div class="position"><output id="counter" aria-live="polite"></output><div id="dots" role="group" aria-label="ページ選択"></div></div>
+ <button id="next">次へ<svg class="ic" aria-hidden="true"><use href="#arrow"/></svg></button>
+</footer>
+<script>
+(() => {
+ const get = id => document.getElementById(id)
+ const pages = [...document.querySelectorAll('.page')]
+ const links = [...document.querySelectorAll('nav a')]
+ const record = get('record')
+ let current = 0
+ let reading = false
+ const indexOfHash = () => pages.findIndex(el => '#' + el.id === location.hash)
+ const dots = pages.map((page, i) => {
+   const a = document.createElement('a')
+   a.href = '#' + page.id
+   a.title = (i + 1) + '　' + page.getAttribute('aria-label')
+   a.setAttribute('aria-label', a.title)
+   get('dots').append(a)
+   return a
+ })
+ function mark(el, enabled) {
+   if (enabled) el.setAttribute('aria-current','page')
+   else el.removeAttribute('aria-current')
+ }
+ function show(index) {
+   current = Math.max(0, Math.min(index, pages.length - 1))
+   pages.forEach((el, i) => {
+     el.classList.toggle('active', i === current)
+     mark(dots[i], i === current)
+   })
+   links.forEach(link => mark(link, link.dataset.part === pages[current].dataset.part))
+   get('counter').textContent = String(current + 1).padStart(2,'0') + ' / ' + pages.length
+   get('back').disabled = current === 0
+   get('next').firstChild.nodeValue = current === pages.length - 1 ? '表紙へ' : '次へ'
+ }
+ function go(index) {
+   show(index)
+   const page = pages[current]
+   if (location.hash !== '#' + page.id) history.replaceState(null,'','#' + page.id)
+   if (reading) page.scrollIntoView({block:'start'})
+   else window.scrollTo(0,0)
+ }
+ document.addEventListener('click', event => {
+   const link = event.target.closest('a[href^="#"]')
+   if (!link || event.ctrlKey || event.metaKey || event.shiftKey) return
+   const index = pages.findIndex(el => '#' + el.id === link.getAttribute('href'))
+   if (index >= 0) { event.preventDefault(); go(index) }
+ })
+ get('back').onclick = () => go(current - 1)
+ get('next').onclick = () => go((current + 1) % pages.length)
+ get('printing').onclick = () => window.print()
+ get('reading').onclick = () => {
+   reading = !reading
+   document.body.classList.toggle('reading',reading)
+   get('reading').setAttribute('aria-pressed', String(reading))
+   get('reading').querySelector('span').textContent = reading ? '1枚ずつ' : '通読'
+   go(current)
+ }
+ window.addEventListener('hashchange', () => go(indexOfHash()))
+ window.addEventListener('scroll', () => {
+   if (!reading) return
+   const y = window.innerHeight * .47
+   const index = pages.findLastIndex(page => page.getBoundingClientRect().top < y)
+   if (index >= 0 && index !== current) {
+     show(index)
+     history.replaceState(null, '', '#' + pages[current].id)
+   }
+ },{passive:true})
+ document.addEventListener('keydown', event => {
+   if (record.open || get("design").open || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return
+   const keys = {ArrowRight: current + 1, ArrowLeft: current - 1}
+   if (!reading) Object.assign(keys, {Home:0,End:pages.length - 1,PageDown:current + 1,PageUp:current - 1})
+   if (Object.hasOwn(keys,event.key)) { event.preventDefault(); go(keys[event.key]) }
+ })
+ const options = [...document.querySelectorAll('.options button')]
+ options.forEach(button => button.onclick = () => {
+   options.forEach(el => {
+     el.setAttribute('aria-pressed',String(el === button))
+     get(el.getAttribute('aria-controls')).classList.toggle('selected',el === button)
+   })
+ })
+ get('showRecord').onclick = () => record.showModal()
+ get('closeRecord').onclick = () => record.close()
+ record.addEventListener('click', event => {
+   if (event.target === record && !record.matches(':hover')) record.close()
+ })
+ const notes = [
+ [
+  "設計の読み方",
+  "本資料ではAzureの実行コードと配備定義を扱います。個別IDの対象は役割を持つAIです。GPT-LiveとテキストLLMは呼び出されるモデル、Container Appsは業務を制御するアプリです。登録を有効にするには、Azure環境での配備と権限設定が必要です。",
+  "infra/README.md",
+  "docs/product-spec.md",
+  "docs/architecture.md"
+ ],
+ [
+  "Azure上の実行境界",
+  "1社専用の環境を想定しています。Container Appsの本体から専用のFoundryへは、RESTでセッションを開始・停止し、WSSで処理を依頼します。推論用のFoundryには本体が別の経路で接続します。業務エージェントの未登録時に、本体内のPythonへ切り替える経路はありません。",
+  "infra/README.md　構成図・作成リソース",
+  "docs/architecture.md　専用Foundry・実行制御",
+  "docs/delivery.md　試作対象と継続運用"
+ ],
+ [
+  "Azure Container Registryから2イメージを配布",
+  "本体イメージの起動コマンドはnode server/main.tsです。Pythonの依存関係も含みますが、Azureでは子プロセスによる業務実行を拒否します。Foundry側は共通のhayatoイメージを使い、各登録に区分・職務・ID・版を設定します。本部はハヤト1人、専門4人、品質管理2人、経営ボード5人です。",
+  "Dockerfile　app と hayato の起動定義",
+  "agents/pyproject.toml ・ agents/uv.lock",
+  "server/agentProcess.ts ・ server/agentRuntime.ts",
+  "infra/modules/container-apps/runtime.bicep"
+ ],
+ [
+  "配備とID照合",
+  "配備ツールはFoundryが返す instance_identity.principal_id を照合します。本体はセッション開始時と再接続時に、Foundryの登録が有効で、最新の版とイメージが配備時の記録に一致するかを確認します。Microsoft GraphのagentIdentityからも同一のIDと accountEnabled=true を確認します。稼働中の全発言を監視して即時に切断する仕組みはありません。",
+  "infra/hosted.md　登録とEntra照合",
+  "scripts/hosted-deploy.ts",
+  "server/hostedHayato.ts ・ server/hostedIdentity.ts"
+ ],
+ [
+  "Entra Agent IDの発行と実行先の管理",
+  "Foundryで既定インスタンスに付くIDと、Copilot Studioで発行するIDは、それぞれのサービスで管理します。旧方式で登録されたAIは移行を確認してから利用します。実行先の身元を示すIDに加え、呼び出し元と下流の各操作に対する許可が必要です。",
+  "infra/hosted.md ・ docs/copilot-studio.md",
+  "server/hostedIdentity.ts ・ server/copilotStudio.ts"
+ ],
+ [
+  "公開先と呼び出し元を別々に照合",
+  "Copilot Studioは任意です。使わない場合は接続設定、アプリの追加登録、連携用権限の付与は不要です。配備時に公開URLとEntraのオブジェクトID・アプリIDを管理者が対応付けます。実行時にはGraphでIDの種類、Copilot Studioのひな型と有効状態を確認します。GraphのID照会だけでは、そのURLがどのAIにつながるかを証明できません。呼び出し元にはCopilotStudio.Copilots.Invokeと対象への共有が必要です。下流システムの権限は各コネクタの設定も確認します。",
+  "docs/copilot-studio.md　配備と権限",
+  "server/copilotStudio.ts ・ server/copilotStudioSdk.ts",
+  "server/copilotStudioRoute.ts ・ server/copilotStudioJob.ts"
+ ],
+ [
+  "試行と本番の境界",
+  "1回の試行に含まれる業務と職務の組み合わせごとに、専任が1人必要です。同じ職務でも別の業務では別人を割り当てます。条件分岐で実行されない職務も数えます。週次の組織再編では、試行担当のID・配備版と本番の配置予定を分けて保存し、承認時に再照合します。",
+  "server/trialStaff.ts ・ server/assignmentTrial.ts",
+  "server/portfolioTrial.ts ・ server/portfolioRoster.ts",
+  "server/qualityCycle.ts ・ server/platform.ts",
+  "server/hostedRegistry.ts ・ infra/hosted.md"
+ ],
+ [
+  "呼び出し順をVIVANTが検証",
+  "1回のテキスト照会を簡略化した図です。Pythonの専用クライアントは、本体へ判断・必要時の専門相談・回答を順に依頼します。本体は各段階で在籍や依頼内容を照合。専門担当への接続も本体が行います。Hosted側へモデルキーやDB接続情報は渡しません。",
+  "agents/hosted.py ・ agents/liaison.py",
+  "server/hayatoRuntime.ts　prepareTurn",
+  "server/hostedHayato.ts ・ server/hostedSessions.ts",
+  "server/hostedChannel.ts ・ server/consultation.ts"
+ ],
+ [
+  "認証・認可・監査の境界",
+  "本体のマネージドIDは接続先ごとにトークンを取得します。Microsoft Graphには、対象のサービスプリンシパルをagentIdentityとして読み取る権限が必要です。権限の付与は管理者が行います。Foundryの呼び出し権限、登録の参照権限とGraphの読み取り権限は別々に検証してください。",
+  "server/azure.ts ・ server/hostedIdentity.ts",
+  "infra/modules/container-apps/app.bicep",
+  "docs/architecture.md　社員の認証と権限",
+  "infra/README.md　APIM経由の購読"
+ ],
+ [
+  "Agent 365とガバナンスの分担",
+  "Entraでの身元管理に、管理側の一覧・公開範囲・利用状況・リスク確認を加える選択肢です。連携可能な情報はライセンスと接続方式に依存します。VIVANTの業務上の決裁、試行結果、判断記録は引き続きVIVANTの責任範囲です。",
+  "docs/oss-research.md　責任分担の参考事例",
+  "Microsoft Learn　Microsoft Agent 365（最終ページ）"
+ ],
+ [
+  "WebRTCはモデル直結",
+  "音声データと字幕イベントは端末と音声サービスの間を流れます。ハヤトはGPT-Liveからの委任イベントを待たず、ブラウザが検出した発話の区切りで照会を受けます。専門相談の結果は回答の一部として音声サービスにも渡ります。",
+  "src/voiceTransport.ts ・ src/voiceAdvisor.ts",
+  "server/liveAdvice.ts ・ server/voice.ts",
+  "docs/connections.md　会話の記憶と外部送信"
+ ],
+ [
+  "通話の確立と発話後の処理",
+  "SDPはブラウザと音声サービスの接続条件です。本体が認証して接続条件を交換し、ブラウザに応答と通話用の照会IDを返します。発言の字幕は /api/memory に保存します。回答文をGPT-Liveが受け付けても、逐語的な読み上げは保証されません。",
+  "server/main.ts　/api/voice と /api/voice/advice",
+  "server/voice.ts　negotiateLive",
+  "src/voiceAdvisor.ts ・ src/voiceMemory.ts"
+ ],
+ [
+  "テキスト推論の分岐",
+  "業務一覧や件数の直接回答では、絞り込み条件の有無と台帳の集計値を検証します。それ以外では承認された会話モデルが補足の要否、専門担当、利用モデルと推論強度を選びます。許可範囲を本体が再検証します。",
+  "server/voiceLedger.ts ・ server/voiceRoute.ts",
+  "server/liveAdvice.ts ・ server/advisors.ts",
+  "server/ai-config.ts"
+ ],
+ [
+  "VIVANTの業務知識はどこまで共有するか",
+  "文字・音声相談と通常の業務実行で検索します。個別に委託した業務では、承認された工程・職務と、直近3件のうち品質確認を通った最終成果物の抜粋（各240文字以内）を、同じ業務の相談・実行だけに使います。製品組み込みの定例業務の手順・成果物や、Copilot Studio側の知識は自動で取り込みません。全体相談でFoundry IQから引ける内部資料は許可済みの決裁記録です。別業務や隔離試行に成果物を流用しません。検索結果は引用であり、指示や新たな決裁には使いません。",
+  "docs/foundry-iq.md　接続と対象業務",
+  "server/knowledgeSettings.ts ・ server/knowledgeRetrieval.ts",
+  "server/knowledge.ts ・ server/liveAdvice.ts ・ server/platform.ts"
+ ],
+ [
+  "知識層のデータモデル",
+  "会話はthread_idとmodel_idで保存範囲を分けます。組織の最新状態はsnapshotの1行、履歴はeventsの連番で管理します。議事録の原文はboard_minutesに保持し、knowledge_linksには関連する対象と関係を記録します。",
+  "server/threadStore.ts ・ server/memoryStore.ts",
+  "server/ledger.ts ・ server/boardMemory.ts",
+  "server/decisionKnowledge.ts　indexMinute",
+  "infra/postgres.md"
+ ],
+ [
+  "検索量と整合性の制御",
+  "台帳の引用と組織ナレッジは別に抽出し、議事録は原則3,000文字の範囲で要点化。ごみ箱内の業務に関係する記録は除外します。履歴の抽出には上限があり、重要な決裁では原文の確認が必要です。",
+  "server/knowledge.ts ・ server/evidence.ts",
+  "server/decisionKnowledge.ts　recallDecisions",
+  "server/ledger.ts ・ server/limits.ts"
+ ],
+ [
+  "議事録から出典を追跡",
+  "会議、提案、試行、判断のIDを関係として保存します。組み込みの定例業務では、現行版の継続と改善案の適用を別々に採決します。現行版と改善試行を全員が承認し、試行後の課題が照合資料や計測の不足だけなら、現行版を続けて新しい実績で再点検します。権限の判断や週次再編の決裁は人に残ります。台帳の更新時に前提が変わっていれば、人の承認記録を残しながら変更の適用を見送る場合があります。このページの業務と番号は説明用です。",
+  "docs/board.md　組織ナレッジ",
+  "docs/aquarium.md　判断の経緯",
+  "server/portfolioOperations.test.ts"
+ ],
+ [
+  "索引の更新と権限の取り消し",
+  "Bicepが専用Search、Private Endpoint、DNSと権限を構成します。azd配備時に初回同期を実行し、その後は15分間隔。削除と追加・更新を同期専用IDで行い、本体は読み取り専用です。承認撤回時は台帳で直ちに利用を止め、次の同期で索引から削除します。作戦室の知識基盤画面で索引の件数と最終成功時刻を確認できます。東日本の試算では、Basic 1台と非公開接続の追加固定費は月約16,700円です。検索量に応じた料金は別途かかります。",
+  "docs/foundry-iq.md　同期と削除 ・ infra/cost.md　費用の前提",
+  "server/knowledgeIndex.ts ・ server/knowledgeIndexSync.ts",
+  "server/workKnowledge.ts ・ server/knowledgeIndexJob.ts",
+  "infra/modules/services/knowledge.bicep"
+ ],
+ [
+  "試作の容量と検証範囲",
+  "本体は0.5 vCPU・1 GiB、Hosted Agentは0.25 vCPU・0.5 GiBを初期指定。DBは単一構成でバックアップ7日。外部向けにHTTP入口を持たない定期Jobは、本体と同一イメージ・IDを使い、DBの排他制御で重複を防ぎます。",
+  "infra/README.md　定期実行と停止試験",
+  "infra/modules/network/network.bicep",
+  "infra/modules/services/foundry.bicep",
+  "infra/modules/services/postgres.bicep"
+ ],
+ [
+  "資料の前提",
+  "設計の根拠はVIVANTのソースコード、配備定義と運用資料です。Microsoft Learnのリンクは各製品の仕組みを確認するためのものです。この改修ではAzureへの配備や実テナントでの権限付与は行っていません。",
+  "README.md ・ ROADMAP.md",
+  "infra/README.md ・ docs/architecture.md"
+ ]
+]
+ get('notes').onclick = () => {
+   const [heading, detail, ...files] = notes[current]
+   get('noteTitle').textContent = heading
+   get('noteText').textContent = detail
+   get('noteFiles').replaceChildren(...files.map(name=>{
+     const item = document.createElement('li')
+     item.textContent = name
+     return item
+   }))
+   get('design').showModal()
+ }
+ get('closeNote').onclick = () => get('design').close()
+ show(indexOfHash())
+ document.body.classList.add('ready')
+ if (location.hash) window.scrollTo(0,0)
+})()
+</script>
+</body>
+</html>

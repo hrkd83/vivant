@@ -126,10 +126,23 @@ const inventory = {
     'Microsoft.Authorization/roleAssignments',
     'Microsoft.Authorization/roleAssignments',
   ],
+  knowledge: [
+    'Microsoft.Search/searchServices',
+    'Microsoft.Network/privateEndpoints',
+    'Microsoft.Network/privateEndpoints/privateDnsZoneGroups',
+    'Microsoft.Network/privateDnsZones',
+    'Microsoft.Network/privateDnsZones/virtualNetworkLinks',
+    'Microsoft.ManagedIdentity/userAssignedIdentities',
+    'Microsoft.Authorization/roleAssignments',
+    'Microsoft.Authorization/roleAssignments',
+    'Microsoft.Authorization/roleAssignments',
+    'Microsoft.Authorization/roleAssignments',
+  ],
   application: [
     'Microsoft.CognitiveServices/accounts/projects/agents', // Scope only, must remain existing.
     'Microsoft.Authorization/roleAssignments',
     'Microsoft.App/containerApps',
+    'Microsoft.App/jobs',
     'Microsoft.App/jobs',
     'Microsoft.App/containerApps/authConfigs',
   ],
@@ -159,6 +172,7 @@ function checkConfiguration(main) {
   const sources = {
     'container-apps': ['appResources', 'appScale'],
     'container-registry': ['registrySku'],
+    search: ['searchSku', 'searchReplicas'],
     postgresql: ['postgresSku', 'postgresTier', 'postgresStorageSizeGB', 'postgresBackupRetentionDays'],
   }
   for (const env of profiles) {
@@ -176,12 +190,15 @@ function checkConfiguration(main) {
     assert.ok(sizes.appResources.cpu > 0 && sizes.appResources.cpu <= 4 && Number.isInteger(sizes.appResources.cpu * 4))
     assert.equal(sizes.appResources.memory, `${2 * sizes.appResources.cpu}Gi`)
     assert.ok(sizes.postgresStorageSizeGB >= 32)
+    assert.ok(['basic', 'standard'].includes(sizes.searchSku))
+    assert.ok([1, 2, 3].includes(sizes.searchReplicas))
     assert.ok(sizes.postgresBackupRetentionDays >= 7 && sizes.postgresBackupRetentionDays <= 35)
     assert.ok(['Basic', 'Standard', 'Premium'].includes(sizes.registrySku))
   }
   const args = {
     postgres: { skuName: 'postgresSku', skuTier: 'postgresTier', storageSizeGB: 'postgresStorageSizeGB', backupRetentionDays: 'postgresBackupRetentionDays' },
     runtime: { registrySku: 'registrySku' },
+    knowledge: { searchSku: 'searchSku', searchReplicas: 'searchReplicas' },
     application: { appResources: 'appResources', appScale: 'appScale' },
   }
   for (const [module, fields] of Object.entries(args)) {
@@ -350,6 +367,101 @@ function checkScheduledJob(main, { application }) {
   }
 }
 
+function checkInternalKnowledge(main, { application, knowledge }) {
+  const deployment = main.resources.knowledge
+  assert.equal(deployment.condition, undefined)
+  assert.ok(main.resources.application.dependsOn.includes('knowledge'))
+  const inputs = deployment.properties.parameters
+  assert.equal(inputs.appPrincipalId.value, "[reference('runtime').outputs.appPrincipalId.value]")
+  assert.equal(inputs.vnetId.value, "[reference('network').outputs.vnetId.value]")
+  assert.equal(inputs.endpointSubnetId.value, "[reference('network').outputs.endpointSubnetId.value]")
+  const { search, endpoint, zone, link, zoneGroup, appRead, sourceRead, syncDocuments, syncDefinitions } = knowledge.resources
+  assert.match(knowledge.variables.serviceName, /iq-\{0\}-\{1\}.*prefix.*suffix/)
+  assert.equal(search.sku.name, "[parameters('searchSku')]")
+  assert.equal(search.identity.type, 'SystemAssigned')
+  assert.equal(search.properties.publicNetworkAccess, 'Disabled')
+  assert.equal(search.properties.disableLocalAuth, true)
+  assert.equal(search.properties.semanticSearch, 'standard')
+  assert.equal(search.properties.partitionCount, 1)
+  assert.equal(search.properties.replicaCount, "[parameters('searchReplicas')]")
+  assert.equal(endpoint.properties.subnet.id, "[parameters('endpointSubnetId')]")
+  const connection = endpoint.properties.privateLinkServiceConnections[0].properties
+  assert.deepEqual(connection.groupIds, ['searchService'])
+  assert.equal(connection.privateLinkServiceId, "[resourceId('Microsoft.Search/searchServices', variables('serviceName'))]")
+  assert.equal(zone.name, 'privatelink.search.windows.net')
+  assert.equal(link.properties.virtualNetwork.id, "[parameters('vnetId')]")
+  assert.equal(link.properties.registrationEnabled, false)
+  assert.equal(link.properties.resolutionPolicy, 'NxDomainRedirect')
+  assert.ok(zoneGroup.dependsOn.includes('link') && zoneGroup.dependsOn.includes('endpoint'))
+  assert.ok(zoneGroup.properties.privateDnsZoneConfigs[0].properties.privateDnsZoneId.includes(zone.name))
+  assert.match(knowledge.variables.reader, /1407120a-92aa-4202-b7e9-c0e197c71c8f/)
+  assert.match(knowledge.variables.definitions, /7ca78c08-252a-4471-8644-bb5ff32d4ba0/)
+  assert.match(knowledge.variables.documents, /8ebe5a00-799e-43f5-93ac-243d3dce84a7/)
+  for (const [role, permission] of [[appRead, 'reader'], [sourceRead, 'reader'], [syncDocuments, 'documents'], [syncDefinitions, 'definitions']]) {
+    assert.equal(role.scope, connection.privateLinkServiceId)
+    assert.equal(role.properties.principalType, 'ServicePrincipal')
+    assert.equal(role.properties.roleDefinitionId, "[variables('" + permission + "')]")
+  }
+  assert.equal(appRead.properties.principalId, "[parameters('appPrincipalId')]")
+  assert.match(sourceRead.properties.principalId, /reference\('search'.*identity\.principalId/)
+  assert.equal(syncDefinitions.properties.principalId, "[reference('syncIdentity').principalId]")
+  assert.equal(syncDocuments.properties.principalId, syncDefinitions.properties.principalId)
+  const params = main.resources.application.properties.parameters
+  assert.equal(params.knowledgeOrganization.value, "[reference('knowledge').outputs.organization.value]")
+  assert.equal(params.knowledgeSyncIdentityId.value, "[reference('knowledge').outputs.syncIdentityId.value]")
+  assert.equal(params.knowledgeSyncClientId.value, "[reference('knowledge').outputs.syncClientId.value]")
+  const { settings, syncSettings, knowledgeName } = application.variables
+  const env = Object.fromEntries(settings.map(({ name, value }) => [name, value]))
+  assert.match(knowledgeName, /knowledgeOrganization.*iq-.*name.*fail/)
+  assert.equal(env.VIVANT_KNOWLEDGE_ENDPOINT, "[format('https://{0}.search.windows.net', variables('knowledgeName'))]")
+  assert.equal(env.VIVANT_KNOWLEDGE_ORGANIZATION, "[variables('knowledgeName')]")
+  assert.match(env.VIVANT_KNOWLEDGE_RETRIEVAL, /knowledgeRetrieval/)
+  assert.match(env.VIVANT_ENTERPRISE_KNOWLEDGE_RETRIEVAL, /enterpriseKnowledgeRetrieval/)
+  assert.equal(env.VIVANT_KNOWLEDGE_SYNC_CLIENT_ID, undefined)
+  const { app, scheduler, knowledgeSync } = application.resources
+  for (const other of [app, scheduler]) assert.doesNotMatch(JSON.stringify(other), /knowledgeSyncIdentityId|knowledgeSyncClientId/)
+  assert.ok(knowledgeSync.dependsOn.includes('app'))
+  assert.equal(knowledgeSync.identity.type, 'UserAssigned')
+  assert.deepEqual(Object.keys(knowledgeSync.identity.userAssignedIdentities).sort(), [
+    "[format('{0}', parameters('appIdentityId'))]",
+    "[format('{0}', parameters('knowledgeSyncIdentityId'))]",
+  ])
+  assert.match(knowledgeSync.name, /'k-\{0\}-\{1\}'.*prefix.*suffix/)
+  assert.match(JSON.stringify(knowledgeSync.identity), /appIdentityId.*knowledgeSyncIdentityId/)
+  assert.equal(knowledgeSync.properties.environmentId, app.properties.environmentId)
+  const { configuration, template } = knowledgeSync.properties
+  assert.equal(application.variables.syncDisabled, "[equals(tryGet(parameters('knowledgeRetrieval'), 'mode'), 'off')]")
+  assert.equal(configuration.triggerType, "[if(variables('syncDisabled'), 'Manual', 'Schedule')]")
+  assert.equal(configuration.manualTriggerConfig,
+    "[if(variables('syncDisabled'), createObject('parallelism', 1, 'replicaCompletionCount', 1), null())]")
+  assert.equal(configuration.scheduleTriggerConfig,
+    "[if(variables('syncDisabled'), null(), createObject('cronExpression', '*/15 * * * *', 'parallelism', 1, 'replicaCompletionCount', 1))]")
+  assert.equal(configuration.replicaRetryLimit, 0)
+  assert.ok(configuration.replicaTimeout > 0 && configuration.replicaTimeout < 900)
+  assert.deepEqual(configuration.registries, app.properties.configuration.registries)
+  const [sync] = template.containers
+  assert.deepEqual(sync.command, ['node'])
+  assert.deepEqual(sync.args, ['server/knowledgeIndexCli.ts', '--sync'])
+  assert.equal(sync.image, app.properties.template.containers[0].image)
+  assert.match(sync.env, /syncSettings.*VIVANT_KNOWLEDGE_SYNC_CLIENT_ID.*knowledgeSyncClientId/)
+  for (const key of ['VIVANT_KNOWLEDGE_RETRIEVAL', 'VIVANT_KNOWLEDGE_ENDPOINT', 'VIVANT_KNOWLEDGE_ORGANIZATION', 'VIVANT_PG_HOST', 'VIVANT_HOST', 'AZURE_CLIENT_ID']) {
+    assert.ok(env[key] && syncSettings.includes(key))
+  }
+  assert.doesNotMatch(JSON.stringify(knowledgeSync) + syncSettings, /VIVANT_ENTERPRISE|COPILOT_STUDIO|APIM|MODEL_|secret|scheduledJobMinutes/i)
+  assert.match(main.outputs.VIVANT_KNOWLEDGE_SYNC_JOB.value, /foundation.*application.*knowledgeSyncJob/)
+  const deploymentSpec = readFileSync(join(cwd, '../azure.yaml'), 'utf8').replaceAll('\r\n', '\n')
+  assert.ok(deploymentSpec.includes('\nworkflows:\n  up:\n    - azd: provision\n'))
+  assert.ok(deploymentSpec.includes([
+    '\nhooks:',
+    '  preprovision:',
+    '    shell: pwsh',
+    '    run: ./scripts/deployment/validate-params.ps1',
+    '  postprovision:',
+    '    shell: pwsh',
+    '    run: ./scripts/deployment/start-knowledge-sync.ps1',
+  ].join('\n')))
+}
+
 function checkModelProfile(main, { application }) {
   const names = (...kinds) => definitions.filter(d => kinds.includes(d.kind)).map(d => d.id).sort()
   const lists = {
@@ -438,7 +550,20 @@ function checkHosted(main, { application }) {
     }
     assert.equal(receipt.properties.role.type, 'string')
     assert.deepEqual(receipt.properties.role.allowedValues.toSorted(), Object.keys(hostedPosts).sort())
-    assert.doesNotMatch(JSON.stringify(template.outputs), /specialistBindings/)
+    const jobList = inputFields(template).workerBindings
+    assert.equal(jobList.type, 'array')
+    assert.equal(jobList.maxLength, 128)
+    if (template === application) assert.deepEqual(jobList.defaultValue, [])
+    assert.deepEqual(jobList.items, { $ref: '#/definitions/WorkerBinding' })
+    const job = template.definitions.WorkerBinding
+    assert.equal(job.additionalProperties, false)
+    assert.deepEqual(Object.keys(job.properties).sort(), [...keys, 'role', 'kind', 'scope'].sort())
+    for (const field of keys) assert.deepEqual(job.properties[field], receipt.properties[field])
+    assert.deepEqual(job.properties.kind.allowedValues.toSorted(), ['trial', 'worker'])
+    for (const field of ['scope', 'role']) {
+      assert.deepEqual(job.properties[field], { type: 'string', minLength: 1, maxLength: 256 })
+    }
+    assert.doesNotMatch(JSON.stringify(template.outputs), /specialistBindings|workerBindings/)
   }
   assert.equal(params.specialistBindings.value, "[parameters('configuration').specialistBindings]")
   const specialistField = vars.settings.filter((e) => e.name === 'VIVANT_SPECIALIST_BINDINGS')
@@ -448,11 +573,20 @@ function checkHosted(main, { application }) {
   assert.match(vars.bound, /modelProfile.*hayatoBinding.*specialistBindings.*false\(\).*validProfile.*validBindings.*fail\(/)
   assert.match(vars.validProfile, /fields.*textRoute.*voiceRoute.*decisionRoute.*approval/)
   assert.doesNotMatch(vars.validProfile, /keyResourceGroup|keyEnv|keyHeader|url/)
-  assert.equal(vars.bindings, "[concat(createArray(parameters('hayatoBinding')), parameters('specialistBindings'))]")
+  assert.match(main.variables.bindingsMatch, /workerBindings.*not.*empty.*hayatoBinding/)
+  assert.match(params.workerBindings.value, /coalesce.*configuration.*workerBindings.*createArray/)
+  const jobs = vars.settings.filter((e) => e.name === 'VIVANT_WORKER_BINDINGS')
+  assert.equal(jobs.length, 1)
+  assert.equal(jobs[0].value,
+    "[if(and(variables('bound'), not(empty(parameters('workerBindings')))), string(parameters('workerBindings')), '')]")
+  assert.match(vars.bound, /workerBindings.*validBindings.*fail/)
+  assert.equal(vars.bindings, "[concat(createArray(parameters('hayatoBinding')), parameters('specialistBindings'), parameters('workerBindings'))]")
+  assert.match(vars.workerPosts, /workerBindings.*kind.*scope.*role/)
+  assert.match(vars.validBindings, /base64.*workerBindings.*163840.*11.*kind.*scope.*role.*trial.*revision.*trial-.*platform/)
   assert.equal(vars.approvedAgents, "[if(variables('bound'), variables('bindings'), createArray())]")
   assert.match(vars.roles, /map\(parameters\('specialistBindings'\).*\.role/)
   assert.match(vars.identifiers, /flatten\(map\(variables\('bindings'\).*employeeId.*objectId/)
-  for (const list of ["variables('roles')", "variables('identifiers')"]) {
+  for (const list of ["variables('roles')", "variables('workerPosts')", "variables('identifiers')"]) {
     assert.ok(vars.validBindings.includes(`equals(length(union(${list}, ${list})), length(${list}))`))
   }
   assert.match(vars.validBindings, /hayatoBinding.*8.*fields.*receiptKeys.*specialistBindings.*9.*fields.*receiptKeys.*role/)
@@ -531,6 +665,7 @@ const modules = checkModules(main)
 checkData(modules)
 checkRuntime(modules)
 checkScheduledJob(main, modules)
+checkInternalKnowledge(main, modules)
 checkModelProfile(main, modules)
 checkHosted(main, modules)
 checkAccess(main, modules)

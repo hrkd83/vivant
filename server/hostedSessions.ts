@@ -70,6 +70,7 @@ export const localSessions: SessionManager = {
 export function hostedSessions(
   target: SessionTarget,
   journal: SessionJournal,
+  authorize: (signal: AbortSignal) => Promise<void>,
   request: typeof fetch = fetch,
   credential = (signal: AbortSignal) => managedToken(foundryResource, signal),
   pause: (ms: number) => Promise<void> = wait,
@@ -169,6 +170,8 @@ export function hostedSessions(
       let mustStop = false
       let cancel: (() => void) | undefined
       try {
+        await authorize(signal)
+        signal.throwIfAborted()
         await journal.reserve(session)
         if (signal.aborted) {
           await journal.release(session)
@@ -216,7 +219,10 @@ export function hostedSessions(
             session,
           bearer,
           lifetime: signal,
-          refresh: credential,
+          async refresh(next) {
+            await authorize(next)
+            return credential(next)
+          },
         })
         return await Promise.race([result, cancelled])
       } finally {

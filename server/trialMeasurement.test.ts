@@ -65,6 +65,10 @@ test('生成の下書き・自己確認と、各1回の品質確認を別に集�
   assert.match(preflightMeter(assignment, agent), /生成工程は計2〜4応答。.*計2応答。合計4〜6応答/)
   assert.match(preflightMeter(assignment, agent), /最大3回修正.*試行は最大24応答/)
   const blog = responseBudget({ ...assignment, presetId: 'blog' })
+  assert.match(
+    preflightMeter({ ...assignment, presetId: 'advisory' }, agent),
+    /接続改善会議.*入力準備として別掲.*初回生成・修正・初回検査・再検査の実測と差分/,
+  )
   assert.deepEqual(blog.initial, { 最小: 4, 上限: 6 })
   assert.equal(blog.trialMaximum, 24)
   assert.deepEqual(blog.total, { 最小: 4, 上限: 27 })

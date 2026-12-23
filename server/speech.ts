@@ -57,7 +57,7 @@ export async function synthesizeJapanese(text: string, signal: AbortSignal) {
     redirect: 'error',
     headers: {
       ...headers,
-      'User-Agent': 'Vivant',
+      'User-Agent': 'VIVANT',
       'Content-Type': 'application/ssml+xml',
       'X-Microsoft-OutputFormat': gateway ? 'riff-16khz-16bit-mono-pcm' : 'ogg-16khz-16bit-mono-opus',
     },

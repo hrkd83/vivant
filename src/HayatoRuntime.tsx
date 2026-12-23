@@ -76,7 +76,7 @@ export function HayatoRuntime({ runtime, azure }: { runtime: Runtime; azure: boo
           {runtime.agent && (
             <>
               <dt>実行時の定義</dt>
-              <dd>Vivant 第{runtime.agent.revision}版</dd>
+              <dd>VIVANT 第{runtime.agent.revision}版</dd>
               <dt>{hosted ? '登録名' : '登録予定名'}</dt>
               <dd>
                 <code>{runtime.agent.name}</code>

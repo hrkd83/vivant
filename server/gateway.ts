@@ -300,7 +300,7 @@ async function source(c: Connection, signal: AbortSignal) {
       params: {
         protocolVersion: mcpVersion,
         capabilities: {},
-        clientInfo: { name: 'Vivant', version: '0.1.0' },
+        clientInfo: { name: 'VIVANT', version: '0.1.0' },
       },
     })
     const resources = c.tool ? init.capabilities?.tools : init.capabilities?.resources
@@ -408,6 +408,40 @@ function validateConsultation(system: string, user: string, options: ReasoningOp
   return { effort, maxOutputTokens, signal }
 }
 
+// Seats keep separate sessions and receive the same evidence. Bound the
+// burst on the shared APIM board route without replaying failed requests.
+const boardQueue = new Set<() => void>()
+let boardSlots = 2
+
+async function withBoardSlot(signal: AbortSignal | undefined, send: () => Promise<string>) {
+  signal?.throwIfAborted()
+  if (boardSlots > 0) boardSlots--
+  else {
+    await new Promise<void>((resolve, reject) => {
+      const start = () => {
+        signal?.removeEventListener('abort', cancel)
+        resolve()
+      }
+      const cancel = () => {
+        boardQueue.delete(start)
+        reject(signal?.reason)
+      }
+      boardQueue.add(start)
+      signal?.addEventListener('abort', cancel, { once: true })
+    })
+  }
+  try {
+    signal?.throwIfAborted()
+    return await send()
+  } finally {
+    const next = boardQueue.values().next().value
+    if (next) {
+      boardQueue.delete(next)
+      next()
+    } else boardSlots++
+  }
+}
+
 export async function consultModel(
   model: AdvisorModel,
   system: string,
@@ -419,27 +453,28 @@ export async function consultModel(
   const reasoning = validateConsultation(system, user, options)
   const credential = await advisorCredential(model, reasoning.signal)
   const { url, model: deployment, headers } = credential
-  const choices =
+  const gatewayBoard =
     model === 'sol' &&
     schemaName === 'vivant_agent' &&
     schema &&
     'gateway' in credential &&
     credential.gateway
-      ? boardChoices(system, schema)
-      : undefined
+  const choices = gatewayBoard ? boardChoices(system, schema) : undefined
   if (choices) validatePrompt(choices.instructions, user)
-  const answer = await modelText(
-    'responses',
-    url,
-    deployment,
-    headers,
-    choices?.instructions ?? system,
-    user,
-    false,
-    reasoning,
-    choices?.schema ?? schema,
-    schemaName,
-  )
+  const send = () =>
+    modelText(
+      'responses',
+      url,
+      deployment,
+      headers,
+      choices?.instructions ?? system,
+      user,
+      false,
+      reasoning,
+      choices?.schema ?? schema,
+      schemaName,
+    )
+  const answer = await (gatewayBoard ? withBoardSlot(reasoning.signal, send) : send())
   return choices ? choices.decode(answer) : answer
 }
 

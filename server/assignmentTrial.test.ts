@@ -4,7 +4,12 @@ import test, { type TestContext } from 'node:test'
 import { fixtureNarrative } from '../scripts/fixtures/board.ts'
 import { agentNameFor, type EmployeeBinding } from './agentTypes.ts'
 import { aiTextId, initAIConfig, installLocalFoundry } from './ai-config.ts'
-import { runAssignmentTrial } from './assignmentTrial.ts'
+import { runAssignmentTrial, TrialExecutionFailure } from './assignmentTrial.ts'
+import { measuredRun, responseComparison, verifiedBaseline } from './trialComparison.ts'
+import { hashFields } from './recurring.ts'
+import { limits } from './limits.ts'
+import type { AgentView } from './agentTypes.ts'
+import { localSessions } from './hostedSessions.ts'
 import { compareProposal } from './portfolioTrial.ts'
 import { trialRoster } from './portfolioRoster.ts'
 import { reviewedVersion } from './portfolioPlan.ts'
@@ -218,6 +223,22 @@ function branchedFixture(t: TestContext) {
   trial.pre.fingerprint = designDigest(trial.job)
   return setup
 }
+
+test('隔離試行での通信失敗はHTTP状態だけを残し、再送や原文の転記をしない', async (t) => {
+  const { trial } = fixture(t)
+  const request = t.mock.method(
+    globalThis,
+    'fetch',
+    async () => new Response('非公開の応答', { status: 503 }),
+  )
+  await assert.rejects(runAssignmentTrial(trial), (error) => {
+    assert.ok(error instanceof TrialExecutionFailure)
+    assert.match(error.message, /隔離試行.*HTTP 503/)
+    assert.doesNotMatch(error.message, /非公開の応答/)
+    return true
+  })
+  assert.equal(request.mock.callCount(), 1)
+})
 
 test('試行の判定を再訪して別工程を飛ばし、通過した担当だけで品質検査・分析を行う', async (t) => {
   const { trial, calls, decisions } = branchedFixture(t)
@@ -473,20 +494,196 @@ test('日次は同じ入力の比較結果を検査担当だけに渡す。未�
   trial.job.results.push(baseline)
   trial.job.approved = true
   trial.pre.kind = 'improvement'
+  const state = { ...trial.state, portfolioInputs: { [trial.job.id]: structuredClone(trial.input) } }
   const before = structuredClone(trial.state)
   outcome.reason = '確認事項。'.repeat(160) + '条件不足'
   for (const status of ['unknown', 'unmet']) {
     outcome.status = status
-    const report = await runAssignmentTrial({ ...trial, baseline })
+    const report = await runAssignmentTrial({ ...trial, state, baseline })
     assert.equal(report.passed, false)
     assert.equal(report.remedy, undefined)
     assert.match(report.evidence, /条件不足$/u)
+    assert.match(report.evidence, /応答回数差は未測定/)
+    assert.equal(JSON.parse(calls.at(-1)!).審議資料.隔離試行.応答回数の比較.試行と現行の差, undefined)
     assert.equal(JSON.parse(calls.at(-1)!).審議資料.隔離試行.現行成果, '現行の成果')
     assert.doesNotMatch(calls.at(-2)!, /現行の成果/)
   }
   assert.deepEqual(trial.state, before)
   outcome.status = 'approved'
-  await assert.rejects(runAssignmentTrial({ ...trial, baseline }))
+  await assert.rejects(runAssignmentTrial({ ...trial, state, baseline }))
+})
+
+test('最新成果であっても保存した参照資料と異なれば成果本文も応答差も検査へ渡さない', async (t) => {
+  const { trial, calls } = fixture(t)
+  const { job, input } = trial
+  const baseline: Result = {
+    at: input.at,
+    model: job.model,
+    steps: [{ ...job.steps[0], id: crypto.randomUUID(), output: '現行の比較禁止文' }],
+  }
+  job.approved = true
+  job.results.push(baseline)
+  trial.pre.kind = 'improvement'
+  const state = { ...trial.state, portfolioInputs: { [job.id]: structuredClone(input) } }
+  input.references[0].text += '変更'
+  const report = await runAssignmentTrial({ ...trial, state, baseline })
+  const inspection = JSON.parse(calls.at(-1)!).審議資料.隔離試行
+  assert.equal(inspection.現行成果, undefined)
+  assert.equal(inspection.応答回数の比較.現行, undefined)
+  assert.equal(inspection.応答回数の比較.試行と現行の差, undefined)
+  assert.match(report.evidence, /同一入力での比較不可/)
+  assert.doesNotMatch(calls.join(' '), /現行の比較禁止文/)
+})
+
+test('接続改善会議の記録を再利用し、会議準備・生成・修正・各版の検査を重複なく区分する', (t) => {
+  const {
+    trial: { job, state, input },
+  } = fixture(t, true)
+  job.presetId = 'advisory'
+  job.approved = true
+  const session = (role: string, turns = 1): AgentView => ({
+    id: crypto.randomUUID(),
+    employeeId: role,
+    runtime: { name: 'Microsoft Agent Framework', version: 'mock', sessionId: crypto.randomUUID(), pid: 1 },
+    role,
+    model: job.model,
+    state: 'released',
+    outcome: 'completed',
+    turns,
+    limit: limits.turnsPerStep,
+    tools: [],
+    startedAt: input.at,
+    endedAt: input.at,
+  })
+  const step = job.steps[0]
+  const initial = session(step.role, 2)
+  const correction = session(step.role, 3)
+  const final = '検査済みの修正版'
+  const checks = () =>
+    (['ファクトチェッカー', '独立レビュー担当'] as const).map((role) => ({
+      role,
+      agent: session(role),
+      status: 'pass' as const,
+      reason: '照合済み',
+    }))
+  const first = checks()
+  const last = checks()
+  const digest = (text: string) => createHash('sha256').update(text).digest('hex')
+  const result: Result = {
+    at: input.at,
+    model: job.model,
+    advisory: {
+      agents: ['分析担当', '接続設計担当', ...seats].map((role, i) => session(role, i ? 1 : 2)),
+      votes: [],
+      candidate: false,
+    },
+    agents: [initial],
+    steps: [{ ...step, id: correction.id, output: final }],
+    quality: last,
+    qualityHistory: {
+      stop: 'passed',
+      revisions: [correction],
+      rounds: [
+        { digest: digest('初稿'), checks: [first[0], { ...first[1], status: 'revise' }] },
+        { digest: digest(final), checks: last },
+      ],
+    },
+    reviewDigest: hashFields(input.text, input.references, final),
+  }
+  input.digest = designDigest(job)
+  job.results.push(result)
+  const saved = { ...state, portfolioInputs: { [job.id]: structuredClone(input) } }
+  const proposal = { ...job, steps: [{ ...step, instruction: '変更後の指示' }] }
+  assert.notEqual(designDigest(proposal), input.digest)
+  const control = verifiedBaseline(proposal, saved, input, structuredClone(result))
+  const again = session(step.role, 2)
+  const reviewed = checks()
+  const run = measuredRun(proposal, {
+    agents: [again],
+    steps: [{ ...proposal.steps[0], id: again.id, output: final }],
+    quality: reviewed,
+    qualityHistory: {
+      stop: 'passed',
+      revisions: [],
+      rounds: [{ digest: digest(final), checks: reviewed }],
+    },
+  })!
+  const { summary, record } = responseComparison(proposal, control, run)
+  assert.match(summary, /同一入力を確認.*確定本文の検査番号/)
+  assert.match(summary, /接続改善会議.*8応答。試行は保存資料を再利用/)
+  assert.match(summary, /試行前の審議、試行分析、再審議は比較対象外/)
+  assert.deepEqual(record.現行, {
+    初回生成: 2,
+    修正: 3,
+    業務計: 5,
+    初回検査: 2,
+    再検査: 2,
+    検査計: 4,
+    合計: 9,
+  })
+  assert.deepEqual(record.試行, {
+    初回生成: 2,
+    修正: 0,
+    業務計: 2,
+    初回検査: 2,
+    再検査: 0,
+    検査計: 2,
+    合計: 4,
+  })
+  assert.deepEqual(record.試行と現行の差, {
+    初回生成: 0,
+    修正: -3,
+    業務計: -3,
+    初回検査: 0,
+    再検査: -2,
+    検査計: -2,
+    合計: -5,
+  })
+  assert.doesNotMatch(summary + JSON.stringify(record), /検査済みの修正版|凍結済み資料|sessionId/)
+  for (const mutate of [
+    (r: Result) => {
+      r.agents![0].endedAt = undefined
+    },
+    (r: Result) => {
+      r.qualityHistory!.revisions[0].runtime = r.agents![0].runtime
+    },
+    (r: Result) => {
+      r.qualityHistory!.rounds[0].checks.pop()
+    },
+    (r: Result) => {
+      r.qualityHistory!.rounds[1].digest = '異なる版'
+    },
+    (r: Result) => {
+      r.qualityHistory!.initialAuthor = r.agents![0]
+    },
+    (r: Result) => {
+      r.steps[0].id = r.agents![0].id
+    },
+  ]) {
+    const incomplete = structuredClone(result)
+    mutate(incomplete)
+    const unknown = responseComparison(proposal, { ...control, result: incomplete }, run)
+    assert.equal(unknown.record.現行, undefined)
+    assert.equal(unknown.record.試行と現行の差, undefined)
+    assert.match(unknown.summary, /応答回数差は未測定/)
+  }
+  assert.equal(verifiedBaseline(proposal, saved, { ...input, audio: '録音追加' }, result).result, undefined)
+  assert.equal(verifiedBaseline(proposal, saved, { ...input, text: '別件' }, result).result, undefined)
+  assert.equal(verifiedBaseline(proposal, saved, input, { ...result, steps: [] }).result, undefined)
+  result.inputDigest = hashFields(
+    input.text,
+    undefined,
+    input.references.map((r) => [r.source, r.text]),
+  )
+  assert.ok(verifiedBaseline(proposal, saved, input, result).result)
+  result.inputDigest = '異なる資料'
+  assert.equal(verifiedBaseline(proposal, saved, input, result).result, undefined)
+  delete result.inputDigest
+  result.knowledgeSources = ['追加の情報源']
+  assert.equal(verifiedBaseline(proposal, saved, input, result).result, undefined)
+  delete result.knowledgeSources
+  result.reviewDigest = '異なる本文'
+  assert.equal(verifiedBaseline(proposal, saved, input, result).result, undefined)
 })
 
 test('未達原因と再試行の条件を明示し、設計では解決できない入力不足と測定不足を区別する', async (t) => {
@@ -534,5 +731,17 @@ test('異なる版の決議や入力、欠票、試行後決議、古い役員�
   await assert.rejects(runAssignmentTrial(trial))
   controller.abort()
   await assert.rejects(runAssignmentTrial(trial))
+  assert.equal(calls.length, 0)
+})
+
+test('Azure の個別試行は試行専任の配備が足りないときモデルを呼ばずに保留する', async (t) => {
+  const { trial, calls, roster } = fixture(t)
+  process.env.VIVANT_RUNTIME = 'azure'
+  const resolve = Object.assign(trial.resolve, {
+    specialists: new Map(
+      [...roster].map(([role, binding]) => [role, { manager: localSessions, version: '7', binding }]),
+    ),
+  })
+  await assert.rejects(runAssignmentTrial({ ...trial, resolve }), /試行専任.*不足/)
   assert.equal(calls.length, 0)
 })

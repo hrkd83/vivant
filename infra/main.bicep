@@ -1,7 +1,7 @@
 targetScope = 'subscription'
 
 import { ConfigFile, capacity } from './modules/capacity.bicep'
-import { ModelProfile, ScheduleInterval, SpecialistBinding } from './modules/container-apps/app.bicep'
+import { ModelProfile, ScheduleInterval, SpecialistBinding, WorkerBinding } from './modules/container-apps/app.bicep'
 import { NetworkConfiguration } from './modules/network/network.bicep'
 
 @sealed()
@@ -37,10 +37,19 @@ type DeploymentConfiguration = {
   operatorObjectId: string
   allowedIPv4: string
   loginClientId: string
+  @maxLength(64)
+  copilotStudioBindings: object[]?
+  copilotStudioClientId: string?
+  copilotStudioBlueprintId: string?
+  powerPlatformAppId: string?
+  knowledgeRetrieval: object?
+  enterpriseKnowledgeRetrieval: object?
   modelProfile: ModelProfile
   hayatoBinding: object
   @maxLength(11)
   specialistBindings: SpecialistBinding[]
+  @maxLength(128)
+  workerBindings: WorkerBinding[]?
 }
 
 param configuration DeploymentConfiguration
@@ -59,6 +68,7 @@ var bindingsMatch = !contains([
   phase != 'foundation' || (empty(gatewayOrigin) && interval == 0)
   phase != 'foundation' || empty(configuration.hayatoBinding)
   empty(configuration.specialistBindings) || !empty(configuration.hayatoBinding)
+  empty(configuration.?workerBindings ?? []) || !empty(configuration.hayatoBinding)
 ], false)
 var prefix = !targetMatches
   ? fail('サブスクリプションとテナントが配備設定に一致しません。')
@@ -125,6 +135,22 @@ module runtime './modules/container-apps/runtime.bicep' = {
   }
 }
 
+// Internal knowledge is part of every Azure installation, independent of
+// optional enterprise sources and of the business scheduler.
+module knowledge './modules/services/knowledge.bicep' = {
+  name: '${prefix}-knowledge-${suffix}'
+  scope: vivant
+  params: {
+    prefix: prefix
+    suffix: suffix
+    vnetId: network.outputs.vnetId
+    endpointSubnetId: network.outputs.endpointSubnetId
+    appPrincipalId: runtime.outputs.appPrincipalId
+    searchSku: sizing.searchSku
+    searchReplicas: sizing.searchReplicas
+  }
+}
+
 module application './modules/container-apps/app.bicep' = if (phase != 'foundation') {
   name: '${prefix}-app-${suffix}'
   scope: vivant
@@ -142,11 +168,21 @@ module application './modules/container-apps/app.bicep' = if (phase != 'foundati
     appIdentityId: runtime.outputs.appIdentityId
     appClientId: runtime.outputs.appClientId
     appPrincipalId: runtime.outputs.appPrincipalId
+    knowledgeOrganization: knowledge.outputs.organization
+    knowledgeSyncIdentityId: knowledge.outputs.syncIdentityId
+    knowledgeSyncClientId: knowledge.outputs.syncClientId
     projectEndpoint: foundry.outputs.projectEndpoint
     projectPrincipalId: foundry.outputs.projectPrincipalId
+    copilotStudioBindings: configuration.?copilotStudioBindings ?? []
+    copilotStudioClientId: configuration.?copilotStudioClientId ?? ''
+    copilotStudioBlueprintId: configuration.?copilotStudioBlueprintId ?? ''
+    powerPlatformAppId: configuration.?powerPlatformAppId ?? ''
+    knowledgeRetrieval: configuration.?knowledgeRetrieval ?? {}
+    enterpriseKnowledgeRetrieval: configuration.?enterpriseKnowledgeRetrieval ?? {}
     modelProfile: configuration.modelProfile
     hayatoBinding: configuration.hayatoBinding
     specialistBindings: configuration.specialistBindings
+    workerBindings: configuration.?workerBindings ?? []
     pgHost: postgres.outputs.fqdn
     imageDigest: configuration.imageDigest
     operatorObjectId: configuration.operatorObjectId
@@ -165,4 +201,6 @@ output appPrincipalId string = runtime.outputs.appPrincipalId
 output registryServer string = runtime.outputs.registryServer
 output loginRedirectUri string = 'https://${stem}.${runtime.outputs.defaultDomain}/.auth/login/aad/callback'
 output projectEndpoint string = foundry.outputs.projectEndpoint
+output knowledgeEndpoint string = 'https://${knowledge.outputs.organization}.search.windows.net'
+output VIVANT_KNOWLEDGE_SYNC_JOB string = phase == 'foundation' ? '' : application!.outputs.knowledgeSyncJob
 output appUrl string = phase == 'access' ? application!.outputs.url : ''

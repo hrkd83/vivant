@@ -203,7 +203,7 @@ test('手渡しなら入力待ちを保ち、過去資料を自動送信しな�
   await f.db.change('elapse', saved!.seq, (prev) => {
     const state = structuredClone(prev!)
     state.assignments[0].schedule!.nextAt = new Date(Date.now() - 1000).toISOString()
-    return { state, event: { action: 'tick', target: f.target, label: '時刻', actor: 'Vivant' } }
+    return { state, event: { action: 'tick', target: f.target, label: '時刻', actor: 'VIVANT' } }
   })
   await apply(
     f.db,
@@ -374,7 +374,7 @@ for (const phase of ['ready', 'sending'] as const) {
       }
       work.phase = phase
       work.steps = [{ ...job.steps[0], id: 'first', output: '確定済み' }]
-      return { state, event: { action: 'checkpoint', target: job.id, label: '確定', actor: 'Vivant' } }
+      return { state, event: { action: 'checkpoint', target: job.id, label: '確定', actor: 'VIVANT' } }
     })
     await recoverActive(f.db, partial)
     if (phase === 'ready') {

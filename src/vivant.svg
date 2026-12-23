@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 100">
+  <title>VIVANT</title>
+  <g fill="#e32427">
+    <path d="M0 0H28L38 62L49 0H77L51 100H25Z"/>
+    <path d="M84 0H111V100H84Z"/>
+    <path transform="translate(118)" d="M0 0H28L38 62L49 0H77L51 100H25Z"/>
+    <path fill-rule="evenodd" d="M182 100L207 0H240L261 100H234L232 86H212L209 100ZM216 65H229L223 27Z"/>
+    <path d="M266 100V0H291L312 52V0H337V100H312L291 47V100Z"/>
+    <path d="M344 0H400V24H385V100H359V24H344Z"/>
+  </g>
+</svg>

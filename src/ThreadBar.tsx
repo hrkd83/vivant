@@ -257,7 +257,7 @@ export function ThreadBar({ data, send, busy, locked, thread, draft }: BarProps)
           ) : (
             <small>
               {id === 'general'
-                ? 'Vivant全体の状況や複数の業務について相談できます'
+                ? 'VIVANT全体の状況や複数の業務について相談できます'
                 : draft
                   ? '要件を整理中　·　業務は未登録'
                   : '相談中　·　関連する業務なし'}

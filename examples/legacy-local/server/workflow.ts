@@ -128,14 +128,14 @@ export function initial(): Transition {
       paused: false,
       lessons: [],
     },
-    event: { actor: 'Vivant', target: 'org', action: 'initialize', label: 'ローカル台帳を作成' },
+    event: { actor: 'VIVANT', target: 'org', action: 'initialize', label: 'ローカル台帳を作成' },
   }
 }
 
 export function initialExercise(): Transition {
   return {
     state: {
-      company: 'Vivant',
+      company: 'VIVANT',
       paused: false,
       articles: createArticles(),
       lessons: [],
@@ -164,7 +164,7 @@ export function initialExercise(): Transition {
       ],
     },
     event: {
-      actor: 'Vivant',
+      actor: 'VIVANT',
       target: 'org',
       action: 'initialize',
       label: '広報原稿3件を準備し、架空の通知6件を3案件に集約',
@@ -211,7 +211,7 @@ export function transition(
         news = result.event.label
       }
       state.lastRun = { news, security, newsOK: !!extra?.items, securityOK, at: new Date().toISOString() }
-      return done('朝の業務　' + news + ' ／ ' + security, 'Vivant')
+      return done('朝の業務　' + news + ' ／ ' + security, 'VIVANT')
     }
     case 'reset':
       return {

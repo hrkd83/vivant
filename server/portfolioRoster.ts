@@ -3,6 +3,7 @@ import { agentNameFor, sameBinding, type EmployeeBinding, type Employee } from '
 import { completeBoard, currentBoard, designDigest, validDecisionReason } from './boardPolicy.ts'
 import { proposalFor } from './portfolioPlan.ts'
 import { hasFlow } from './flow.ts'
+import { checkedTrialRoster } from './trialStaff.ts'
 import { Conflict } from './conflict.ts'
 import { syncEmployees, transferEmployees, type Transfer, type createDirectory } from './directory.ts'
 import { isEmployeeName } from './employeeNames.ts'
@@ -245,6 +246,7 @@ async function project(
       agent: { name: source.agent.name, revision: source.agent.revision + 1 },
     })
   }
+  const tested = await checkedTrialRoster(query, previous.pendingPortfolio!.portfolio.trialAgents ?? [])
   for (const [scope, posts] of teams) {
     // The trial digest and the human decision cover the complete roster,
     // including employees whose branch the saved input did not exercise.
@@ -266,16 +268,13 @@ async function project(
     }
     for (const [role, binding] of posts) {
       if (visited && !visited.has(role)) {
-        check(
-          !previous.pendingPortfolio!.portfolio.trialAgents?.some(
-            (a) => a.employeeId === binding.employeeId,
-          ),
-        )
+        check(!tested.some((a) => a.employeeId === binding.employeeId))
         continue
       }
       check(
-        previous.pendingPortfolio!.portfolio.trialAgents?.some(
+        tested.some(
           (a) =>
+            (!a.trialPosting || a.trialPosting.scope === scope) &&
             a.role === role &&
             a.name === roster.get(scope)!.get(role) &&
             a.state === 'released' &&

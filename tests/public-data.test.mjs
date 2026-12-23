@@ -152,6 +152,16 @@ test("local data paths remain blocked after forced staging and examples are chec
     .some(({ rule }) => rule === "ip-address"));
 });
 
+test("Foundry IQ built-in role IDs match only the reviewed deployment and verification lines", () => {
+  for (const path of ["infra/modules/services/knowledge.bicep", "scripts/check-azure-infra.mjs"]) {
+    const text = readFileSync(join(source, path), "utf8");
+    assert.deepEqual(checkText(text, path), []);
+    const added = text + "\n" + randomUUID();
+    assert.ok(checkText(added, path).some(({ rule }) => rule === "cloud-identifier"));
+    assert.ok(checkText(text, "unreviewed.bicep").some(({ rule }) => rule === "cloud-identifier"));
+  }
+});
+
 test("PR metadata uses the same rules and invalid ranges and dictionaries stop the check", (t) => {
   const { directory, env, scan } = fixture(t);
   const token = syntheticToken();

@@ -1,8 +1,10 @@
 import { limits } from '../server/limits.ts'
+import { productLabel } from '../server/productName.ts'
 import { QualityTrace, qualityLabels, revisionNotice } from './QualityHistory'
 import { AdvisoryReport } from './AdvisoryReport'
 import { PriceDetails } from './PriceDetails'
 import { isWebTool, officialTools, webDescription, webTools } from '../server/webTools'
+import { CopilotStudio } from './CopilotStudio'
 import { WebInputs, WebReferences } from './WebInputs'
 import { businessDay } from '../server/businessDay'
 import { useState, useEffect } from 'react'
@@ -169,7 +171,7 @@ function SourceLine({
       <b>{source.name}</b>
       <p>{source.scope}</p>
       <small>
-        {automated && source.route === 'manual' ? 'Vivantが自動で用意' : routes[source.route]}　
+        {automated && source.route === 'manual' ? 'VIVANTが自動で用意' : routes[source.route]}　
         {webDescription(source.endpoint, source.operation)}{' '}
         {endpoint ? ' · ' + endpoint.name : source.route === 'manual' ? '' : ' · 未解決'}
         {!onTools && source.route !== 'manual' && (
@@ -235,7 +237,7 @@ function registeredModels(data: Dashboard) {
     const common = {
       key: 'foundry:' + id,
       name,
-      purpose,
+      purpose: plugin.operation === 'foundryIQ' ? '外部文書の検索用。VIVANTの業務知識は登録不要です。' : purpose,
       deployment,
       efforts: meta?.efforts,
     }
@@ -511,6 +513,12 @@ export function Connections(props: Props & { section?: string; error?: string })
   const { groups, filtered: models, active, setFilter, editing, edit } = useConnectionFilter(registered)
   const serviceTags = useConnectionFilter(services)
   const [query, setQuery] = useState('')
+  useEffect(() => {
+    if (props.section === 'knowledge') {
+      setQuery('Foundry IQ')
+      showCandidates('service-candidates')
+    }
+  }, [props.section])
   const terms = query.trim().split(/\s+/).map(modelKey).filter(Boolean)
   const matches = serviceTags.filtered.filter(({ key, name, facts, method, purpose, group }) =>
     terms.every((term) =>
@@ -615,6 +623,7 @@ export function Connections(props: Props & { section?: string; error?: string })
           </div>
         </details>
       </section>
+      {data.copilotStudioEnabled && <CopilotStudio />}
       <FoundryCatalog
         candidates={candidates}
         index={index}
@@ -778,7 +787,7 @@ export function Tools(props: Props) {
               連絡官の業務設計で「情報源」を編集し、「Web検索・公開ページ」を選びます。公開可能な検索語か、利用条件を確認したURLを指定してください。試行前に経営ボードが取得条件を審議します。
             </p>
             <p>
-              VivantBotはサイトごとのrobots.txtと取得間隔を守ります。巡回は同じサイト内の1階層、開始ページを含め最大5ページです。制限を受けたら停止し、ログインやアクセス制限の回避は行いません。
+              VIVANTのWeb巡回機能はサイトごとのrobots.txtと取得間隔を守ります。巡回は同じサイト内の1階層、開始ページを含め最大5ページです。制限を受けたら停止し、ログインやアクセス制限の回避は行いません。
             </p>
             {!rows.some((r) => r.key === 'vivant-web-browser') && (
               <p>動的ページの取得は未設定です。隔離レンダラを接続すると利用できます。</p>
@@ -1068,7 +1077,7 @@ function Design({ job, data, busy, send, onDirty }: Inside & { onDirty: (dirty: 
         チームと工程
       </h2>
       <WorkflowEditor
-        steps={steps}
+        steps={job.presetId ? steps.map((step) => ({ ...step, instruction: productLabel(step.instruction) })) : steps}
         factCheck={stepsChanged ? undefined : current.factCheck}
         executionPlan={executionPlan}
         modelNote={modelNote}
@@ -1329,13 +1338,13 @@ function RunWork({ job, data, busy, send }: Inside) {
                       ...(!job.presetId && audio.payload),
                     },
                     job.presetId
-                      ? 'Vivantが用意した資料と業務要件・各工程の成果を必要な範囲で ' +
+                      ? 'VIVANTが用意した資料と業務要件・各工程の成果を必要な範囲で ' +
                           presetModel +
                           ' に送信し、品質確認に合格した成果を保存します。改善案の試行で資料と成果を再利用します。' +
                           (job.presetId === 'blog'
                             ? '執筆担当の' +
                               boardModel +
-                              'に組織の活動と審議の匿名集計を共有します。記事は品質確認に合格した場合のみVivant内の経営ブログに掲載します。'
+                              'に組織の活動と審議の匿名集計を共有します。記事は品質確認に合格した場合のみVIVANT内の経営ブログに掲載します。'
                             : job.presetId === 'advisory'
                               ? '経営ボード（' +
                                 boardModel +
@@ -1533,9 +1542,9 @@ function JobDesign({ onDirty, ...props }: Inside & { onDirty: (dirty: boolean) =
       )}
       <h2>依頼と業務要件</h2>
       {job.presetId && (
-        <small>Vivantの定例業務です。要件と接続先は固定で、工程の改善は経営ボードが審議します。</small>
+        <small>VIVANTの定例業務です。要件と接続先は固定で、工程の改善は経営ボードが審議します。</small>
       )}
-      <p>{job.brief}</p>
+      <p>{job.presetId ? productLabel(job.brief) : job.brief}</p>
       <IntakeQuestions job={job} />
       {!!job.outcome && (
         <section className="surface list">
@@ -1587,7 +1596,7 @@ function JobDesign({ onDirty, ...props }: Inside & { onDirty: (dirty: boolean) =
             <div className="item">
               <div>
                 <small>手順と承認条件</small>
-                <p>{job.rules}</p>
+                <p>{job.presetId ? productLabel(job.rules) : job.rules}</p>
               </div>
               {editable && (
                 <button className="link" aria-label="手順の編集" onClick={() => setEditing('rules')}>
@@ -1749,6 +1758,14 @@ function JobResults({
             <p className="job-output">{result.steps.at(-1)?.output}</p>
           )}
           <WorkOutputs result={result} />
+          {!!result.knowledgeSources?.length && (
+            <section className="web-references">
+              <h3>Foundry IQ で参照した資料</h3>
+              {result.knowledgeSources.map((source) => (
+                <div key={source}>{source}</div>
+              ))}
+            </section>
+          )}
           <WebReferences result={result} />
           <small>
             {result.executionPlan ? '業務の既定モデル' : '実行モデル'}　
@@ -1781,7 +1798,7 @@ function JobResults({
                       <StaffLabel name={name} role={step.role} />
                       {agent && <code>実行ID {step.id.slice(0, 8)}…</code>}
                     </div>
-                    <small>{step.instruction}</small>
+                    <small>{job.presetId ? productLabel(step.instruction) : step.instruction}</small>
                     <p>{step.output}</p>
                   </li>
                 )
@@ -1964,7 +1981,7 @@ export function Job({
                       </small>
                     )}
                   </div>
-                  <p>{step.instruction}</p>
+                  <p>{job.presetId ? productLabel(step.instruction) : step.instruction}</p>
                 </li>
               )
             })}

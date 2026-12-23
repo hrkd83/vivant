@@ -208,7 +208,7 @@ def create_specialist(init: dict, request=local_request):
         client=VivantClient(init["maximum"], init["requireDraft"], request),
         id=init["id"],
         name=init.get("name") or init["role"],
-        description="Vivantの担当。今回割り当てられた工程と受け取った資料に限って作業する。",
+        description="VIVANTの担当。今回割り当てられた工程と受け取った資料に限って作業する。",
     )
     session = agent.create_session()
     binding = init.get("agent")

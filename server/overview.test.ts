@@ -130,7 +130,7 @@ test('会話と資料準備は担当の生成に含めず、同じ職務を繰�
     action,
     target: 'a',
     at: active.since,
-    actor: 'Vivant',
+    actor: 'VIVANT',
     seq: 5 - index,
     label: '',
   }))

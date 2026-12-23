@@ -42,9 +42,9 @@ test('各名簿の名前・職務・登録名・所属・各IDと本部の担当
     entra: { tenantId: 'tenant', objectId: 'entra-id' },
   }
   for (const term of ['aiリツ', '独立レビュー', 'va-ritsu', '品質管理', reviewer.id, 'entra-id', '法務'])
-    assert.ok(employeeMatches(reviewer, term, 'Vivant本部 · 品質管理'), term)
-  assert.equal(employeeMatches(reviewer, 'tenant', 'Vivant本部'), false)
-  assert.ok(employeeMatches(fixed[0], '連絡官', 'Vivant本部'))
+    assert.ok(employeeMatches(reviewer, term, 'VIVANT本部 · 品質管理'), term)
+  assert.equal(employeeMatches(reviewer, 'tenant', 'VIVANT本部'), false)
+  assert.ok(employeeMatches(fixed[0], '連絡官', 'VIVANT本部'))
   assert.equal(employeeMatches({ ...reviewer, scope: 'job' }, '法務', '業務'), false)
 })
 

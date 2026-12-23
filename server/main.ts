@@ -64,7 +64,13 @@ import {
 import { createVoiceService, localOrigin } from './voice.ts'
 import type { Session, Command, Dashboard } from './schema.ts'
 
+import { createCopilotStudio, CopilotStudioError } from './copilotStudio.ts'
+import { knowledgeSearchView } from './knowledgeSettings.ts'
+import { knowledgeHealth } from './knowledgeHealth.ts'
+import { studioRoute } from './copilotStudioRoute.ts'
+
 const { azure, bind, dedicatedPg } = runtimeConfig()
+const studio = azure && studioRoute(createCopilotStudio())
 const scheduled = process.argv.includes('--scheduled')
 if (scheduled && (!azure || !dedicatedPg)) throw Error('定期ジョブにはAzure専用台帳が必要です。')
 initAIConfig()
@@ -235,6 +241,8 @@ async function dashboard(record: LedgerRecord<Session>): Promise<Dashboard> {
     modelPlugins: modelPlugins(state.modelGrants ?? []).map((p) =>
       p.status !== 'candidate' && checks.has(p.id) ? { ...p, check: checks.get(p.id) } : p,
     ),
+    ...(studio?.enabled && { copilotStudioEnabled: true }),
+    ...(azure && { knowledgeSearch: knowledgeSearchView(state.modelGrants) }),
     modelConnectionDefaults: { directKey: directKeys(), gateway: gatewayOrigin() },
     setupOptions: setupOptions(),
     catalogIssue: state.catalogIssue,
@@ -256,7 +264,9 @@ const app = createServer(async (req, res) => {
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(self)')
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; frame-src 'self'" +
+    "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' blob:" +
+      (studio?.delegated ? ' https://login.microsoftonline.com' : '') +
+      "; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; frame-src 'self'" +
       readerFrame,
   )
   const json = (code: number, obj: unknown) => {
@@ -281,6 +291,19 @@ const app = createServer(async (req, res) => {
     // using a retired workspace, even if the request version happens to match.
     if (req.headers['x-vivant-organization'] !== undefined)
       return json(404, { error: 'この接続先は廃止されました。作戦室を開き直してください。' })
+    if (studio?.enabled && path === '/api/copilot-studio') {
+      const lifetime = new AbortController()
+      res.once('close', () => lifetime.abort())
+      const result = await studio.handle(req.method, req.headers, () => readBody(req, 96_000), lifetime.signal)
+      if (!res.destroyed) json(200, result)
+      return
+    }
+    // MSAL's same-origin popup landing page must leave the response fragment intact.
+    if (studio?.delegated && path === '/copilot-auth.html' && req.method === 'GET') {
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+      res.end('<!doctype html><html lang="ja"><title>VIVANT</title><body>サインインを確認中です。</body></html>')
+      return
+    }
     const serviceRun = path === '/api/azure-service/run'
     if (req.method === 'POST' && (path === '/api/model-connection/check' || serviceRun)) {
       if (
@@ -328,7 +351,7 @@ const app = createServer(async (req, res) => {
     if (!azure && req.method === 'GET' && (path === '/experiment/' || path === '/experiment')) {
       res.writeHead(410, { 'Content-Type': 'text/html; charset=utf-8' })
       return res.end(
-        '<!doctype html><html lang="ja"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Vivant</title><p>このページの提供は終了しました。</p><a href="/#home">Vivantの作戦室を開く</a></html>',
+        '<!doctype html><html lang="ja"><meta name="viewport" content="width=device-width,initial-scale=1"><title>VIVANT</title><p>このページの提供は終了しました。</p><a href="/#home">VIVANTの作戦室を開く</a></html>',
       )
     }
     if (
@@ -421,6 +444,15 @@ const app = createServer(async (req, res) => {
     }
     if (path === '/api/state' && req.method === 'GET') {
       return json(200, await dashboard((await db.read())!))
+    }
+    if (path === '/api/knowledge-status' && req.method === 'GET') {
+      if (!azure || req.headers['x-vivant'] !== 'local')
+        return json(403, { error: 'Azure の作戦室から知識基盤を確認してください。' })
+      const lifetime = new AbortController()
+      res.once('close', () => lifetime.abort())
+      const health = await knowledgeHealth(db.knowledgeSyncStatus, lifetime.signal)
+      if (!res.destroyed) json(200, health)
+      return
     }
     if (path === '/api/board' && req.method === 'GET') {
       if (req.headers['x-vivant'] !== 'local')
@@ -753,6 +785,7 @@ const app = createServer(async (req, res) => {
     if (res.destroyed) return
     const issue = adviceTiming ? logVoiceAdviceFailure(adviceTiming, e) : undefined
     if (res.headersSent) return res.end(JSON.stringify({ error: true, issue }))
+    if (e instanceof CopilotStudioError) return json(e.status, { error: e.message })
     if (e instanceof Conflict || e instanceof Invalid || e instanceof InvalidMemory)
       return json(e instanceof Conflict ? 409 : 422, { error: e.message, issue })
     if (e instanceof SyntaxError) return json(400, { error: 'データを読み取れません。', issue })
@@ -795,7 +828,7 @@ if (scheduled) {
 }
 if (!foundryChannel) await startJobs()
 app.listen(port, bind, () =>
-  console.log(azure ? 'Vivant Azure ready' : 'Vivant   http://127.0.0.1:' + port),
+  console.log(azure ? 'VIVANT Azure ready' : 'VIVANT   http://127.0.0.1:' + port),
 )
 let closing = false
 for (const signal of ['SIGINT', 'SIGTERM'])

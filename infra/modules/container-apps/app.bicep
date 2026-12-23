@@ -18,6 +18,30 @@ type SpecialistBinding = {
   imageDigest: string
 }
 
+// A commissioned or trial post uses a job-scoped role, never a headquarters
+// role. Keep the kind explicit even when the names happen to coincide.
+@export()
+@sealed()
+type WorkerBinding = {
+  kind: 'worker' | 'trial'
+  @minLength(1)
+  @maxLength(256)
+  scope: string
+  @minLength(1)
+  @maxLength(256)
+  role: string
+  employeeId: string
+  name: string
+  endpoint: string
+  tenantId: string
+  objectId: string
+  @minValue(1)
+  @maxValue(9007199254740991)
+  revision: int
+  version: string
+  imageDigest: string
+}
+
 // Match the deployment IDs accepted by server/modelCatalog.ts. The CLI
 // checks both parameter schemas against that catalog before deployment.
 type ExecutionModel = 'gpt-6-luna' | 'gpt-6-terra' | 'gpt-6-sol' | 'gpt-6-astra' | 'gpt-6.1-luna' | 'gpt-6.1-terra' | 'gpt-6.1-sol' | 'gpt-6.1-astra' | 'gpt-6.2-sol' | 'gpt-6.2-astra' | 'gpt-6.3-astra'
@@ -95,12 +119,24 @@ param registryServer string
 param appIdentityId string
 param appClientId string
 param appPrincipalId string
+param knowledgeOrganization string
+param knowledgeSyncIdentityId string
+param knowledgeSyncClientId string
 param projectEndpoint string
 param projectPrincipalId string
+@maxLength(64)
+param copilotStudioBindings object[] = []
+param copilotStudioClientId string = ''
+param copilotStudioBlueprintId string = ''
+param powerPlatformAppId string = ''
+param knowledgeRetrieval object = {}
+param enterpriseKnowledgeRetrieval object = {}
 param modelProfile ModelProfile = {}
 param hayatoBinding object = {}
 @maxLength(11)
 param specialistBindings SpecialistBinding[] = []
+@maxLength(128)
+param workerBindings WorkerBinding[] = []
 param pgHost string
 
 @description('専用ACRのvivantリポジトリにあるイメージのダイジェスト。タグは不可。')
@@ -130,7 +166,7 @@ param enableIngress bool = false
 
 var name = resourceGroup().name == 'rg-${prefix}-svc'
   ? '${prefix}-${suffix}'
-  : fail('試作用Vivantのリソースグループと一致しません。')
+  : fail('試作用VIVANTのリソースグループと一致しません。')
 var publicHost = '${name}.${defaultDomain}'
 var port = 4317
 var secretName = 'entra-client-secret'
@@ -193,13 +229,26 @@ func agentNameFor(id string) string => 'va-${replace(id, '-', '')}'
 func validVersion(version string) bool => length(version) <= 16 && !empty(version) && !startsWith(version, '0') && only(version, '0123456789')
 var receiptKeys = ['employeeId', 'name', 'endpoint', 'tenantId', 'objectId', 'revision', 'version', 'imageDigest']
 var roles = map(specialistBindings, binding => binding.role)
-var bindings = concat([hayatoBinding], specialistBindings)
+var workerPosts = map(workerBindings, binding => string([binding.kind, binding.scope, binding.role]))
+var bindings = concat([hayatoBinding], specialistBindings, workerBindings)
 // Check both namespaces together, including Hayato, before any RBAC assignment.
 var identifiers = flatten(map(bindings, binding => [string(binding.?employeeId ?? ''), string(binding.?objectId ?? '')]))
 var validBindings = !contains([
   projectEndpoint == 'https://${accountName}.services.ai.azure.com/api/projects/${projectName}'
   length(hayatoBinding) == 8 && fields(hayatoBinding, receiptKeys)
   empty(filter(specialistBindings, binding => length(binding) != 9 || !fields(binding, concat(receiptKeys, ['role']))))
+  // 120 KiB of UTF-8 JSON corresponds to 160 KiB in Base64.
+  length(base64(string(workerBindings))) <= 163840
+  empty(filter(workerBindings, binding => contains([
+    length(binding) == 11
+    fields(binding, concat(receiptKeys, ['kind', 'scope', 'role']))
+    trim(binding.scope) == binding.scope
+    trim(binding.role) == binding.role
+    binding.kind == 'trial'
+      ? binding.scope == 'trial' && binding.revision == 1 && take(binding.role, 6) == 'trial-' && length(binding.role) <= 10 && validVersion(skip(binding.role, 6))
+      : binding.scope != 'platform' && binding.scope != 'trial'
+  ], false)))
+  length(union(workerPosts, workerPosts)) == length(workerPosts)
   length(union(roles, roles)) == length(roles)
   length(union(identifiers, identifiers)) == length(identifiers)
   empty(filter(bindings, binding => contains([
@@ -214,7 +263,7 @@ var validBindings = !contains([
     digest(string(binding.?imageDigest ?? ''))
   ], false)))
 ], false)
-var bound = empty(modelProfile) && empty(hayatoBinding) && empty(specialistBindings) ? false
+var bound = empty(modelProfile) && empty(hayatoBinding) && empty(specialistBindings) && empty(workerBindings) ? false
   : (empty(modelProfile) ? !empty(gateway) : validProfile) && validBindings ? true
   : fail('本部の社員とEntra IDの対応、専用プロジェクト、モデル設定を確認してください。')
 var approvedAgents = bound ? bindings : []
@@ -249,6 +298,9 @@ var gatewaySecret = 'gateway-subscription'
 var gatewaySecrets = empty(gateway) ? [] : [
   { name: gatewaySecret, value: gatewayKey }
 ]
+var knowledgeName = knowledgeOrganization == 'iq-${name}'
+  ? knowledgeOrganization
+  : fail('VIVANT の配備先と内部検索の名前が一致しません。')
 var settings = [
   { name: 'VIVANT_RUNTIME', value: 'azure' }
   { name: 'PORT', value: string(port) }
@@ -258,9 +310,18 @@ var settings = [
   { name: 'VIVANT_HOST', value: publicHost }
   { name: 'VIVANT_TENANT_ID', value: tenant().tenantId }
   { name: 'VIVANT_AI_CONFIG', value: '' }
+  { name: 'VIVANT_COPILOT_STUDIO_BINDINGS', value: !empty(copilotStudioBindings) ? string(copilotStudioBindings) : '' }
+  { name: 'VIVANT_COPILOT_STUDIO_CLIENT_ID', value: copilotStudioClientId }
+  { name: 'VIVANT_COPILOT_STUDIO_BLUEPRINT_ID', value: copilotStudioBlueprintId }
+  { name: 'VIVANT_POWER_PLATFORM_APP_ID', value: powerPlatformAppId }
+  { name: 'VIVANT_KNOWLEDGE_ENDPOINT', value: 'https://${knowledgeName}.search.windows.net' }
+  { name: 'VIVANT_KNOWLEDGE_ORGANIZATION', value: knowledgeName }
+  { name: 'VIVANT_KNOWLEDGE_RETRIEVAL', value: !empty(knowledgeRetrieval) ? string(knowledgeRetrieval) : '' }
+  { name: 'VIVANT_ENTERPRISE_KNOWLEDGE_RETRIEVAL', value: !empty(enterpriseKnowledgeRetrieval) ? string(enterpriseKnowledgeRetrieval) : '' }
   { name: 'VIVANT_MODEL_PROFILE', value: !empty(modelProfile) && bound ? string(modelProfile) : '' }
   { name: 'VIVANT_HAYATO_BINDING', value: bound ? string(hayatoBinding) : '' }
   { name: 'VIVANT_SPECIALIST_BINDINGS', value: bound && !empty(specialistBindings) ? string(specialistBindings) : '' }
+  { name: 'VIVANT_WORKER_BINDINGS', value: bound && !empty(workerBindings) ? string(workerBindings) : '' }
   { name: 'VIVANT_MODEL_GATEWAY_ORIGIN', value: gateway }
 ]
 var runtimeEnv = concat(settings, empty(gateway) ? [] : [
@@ -318,6 +379,70 @@ resource scheduler 'Microsoft.App/jobs@2025-01-01' = {
           command: ['node']
           args: scheduled ? ['server/main.ts', '--scheduled'] : ['--version']
           env: scheduled ? runtimeEnv : []
+        }
+      ]
+    }
+  }
+  dependsOn: [app]
+}
+
+// Reuse vivant_app for TLS PostgreSQL and AcrPull. Only this job has
+// the second identity needed for Search definition and document updates.
+var syncSettings = filter(settings, setting => contains([
+  'VIVANT_RUNTIME'
+  'VIVANT_PG_HOST'
+  'AZURE_CLIENT_ID'
+  'VIVANT_OPERATOR_ID'
+  'VIVANT_HOST'
+  'VIVANT_TENANT_ID'
+  'VIVANT_KNOWLEDGE_ENDPOINT'
+  'VIVANT_KNOWLEDGE_ORGANIZATION'
+  'VIVANT_KNOWLEDGE_RETRIEVAL'
+], setting.name))
+
+// Updating the existing job to Manual removes a previously deployed schedule.
+var syncDisabled = knowledgeRetrieval.?mode == 'off'
+resource knowledgeSync 'Microsoft.App/jobs@2025-01-01' = {
+  name: 'k-${replace(prefix, '-', '')}-${suffix}'
+  location: resourceGroup().location
+  identity: {
+    type: 'UserAssigned'
+    userAssignedIdentities: {
+      '${appIdentityId}': {}
+      '${knowledgeSyncIdentityId}': {}
+    }
+  }
+  properties: {
+    environmentId: environmentId
+    workloadProfileName: 'Consumption'
+    configuration: {
+      triggerType: syncDisabled ? 'Manual' : 'Schedule'
+      manualTriggerConfig: syncDisabled ? { parallelism: 1, replicaCompletionCount: 1 } : null
+      scheduleTriggerConfig: syncDisabled ? null : {
+        cronExpression: '*/15 * * * *'
+        parallelism: 1
+        replicaCompletionCount: 1
+      }
+      replicaTimeout: 840
+      replicaRetryLimit: 0
+      registries: [
+        {
+          server: registryServer
+          identity: appIdentityId
+        }
+      ]
+    }
+    template: {
+      containers: [
+        {
+          name: 'knowledge-sync'
+          image: image
+          resources: appResources
+          command: ['node']
+          args: ['server/knowledgeIndexCli.ts', '--sync']
+          env: concat(syncSettings, [
+            { name: 'VIVANT_KNOWLEDGE_SYNC_CLIENT_ID', value: knowledgeSyncClientId }
+          ])
         }
       ]
     }
@@ -432,3 +557,4 @@ resource auth 'Microsoft.App/containerApps/authConfigs@2025-01-01' = {
 
 // The external URL is needed to register the redirect before opening ingress.
 output url string = 'https://${publicHost}'
+output knowledgeSyncJob string = knowledgeSync.name

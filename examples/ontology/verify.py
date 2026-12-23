@@ -1,4 +1,4 @@
-"""Vivant の設計実験。Python 標準ライブラリのみ。外部接続や実際の承認は行わない。"""
+"""VIVANT の設計実験。Python 標準ライブラリのみ。外部接続や実際の承認は行わない。"""
 from dataclasses import dataclass, replace
 import unittest
 

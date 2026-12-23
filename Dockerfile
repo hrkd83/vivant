@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# Vivant application for Azure Container Apps. Build with --platform linux/amd64.
+# VIVANT application for Azure Container Apps. Build with --platform linux/amd64.
 # The application and Foundry Hosted Agent have different entry points.
 FROM node:24.24.0-bookworm-slim AS node-deps
 WORKDIR /app

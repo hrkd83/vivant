@@ -1,4 +1,6 @@
-# Vivant（ヴィヴァン）
+# VIVANT（ヴィヴァン）
+
+[Azureアーキテクチャ解説（HTML）](docs/vivant-guide.html)　・　[Copilot Studio連携](docs/copilot-studio.md)　・　[Foundry IQの構成](docs/foundry-iq.md)
 
 > **WIP / Work in Progress（開発中）**
 >
@@ -6,7 +8,7 @@
 
 <a href="art/hayato/README.md"><img src="src/hayato.svg" alt="紺色の髪で青いスーツを着たAIハヤト" width="136" align="right" /></a>
 
-Vivantは、**繰り返し発生する仕事をAIのチームに引き継ぎ、成果を確かめながら仕事の進め方を見直せるアプリ**です。
+VIVANTは、**繰り返し発生する仕事をAIのチームに引き継ぎ、成果を確かめながら仕事の進め方を見直せるアプリ**です。
 
 たとえば「会議のたびに、決まったことと担当別の作業を整理してほしい」と連絡官のAIハヤトに伝えます。ハヤトと話しながら、使ってよい資料、成果物の形、人が最後に判断することを決めます。一度試して承認された手順は、次の会議のメモにも使えます。
 
@@ -14,7 +16,7 @@ Vivantは、**繰り返し発生する仕事をAIのチームに引き継ぎ、�
 
 ## 仕事を引き継ぐ
 
-| 流れ | Vivantでできること |
+| 流れ | VIVANTでできること |
 | --- | --- |
 | 相談する | 「連絡官」でハヤトにテキストか音声で相談します。同じスレッドで要件を訂正し、工程と担当の案を確認できます。 |
 | 試す | 業務を登録すると、5人のAI経営ボードが設計を審議します。全員が賛成すると、試行用の入力で手順を試します。独立した検査と試行後の全員承認を経て、通常の実行に進めます。 |
@@ -72,7 +74,7 @@ docker compose up --build -d --wait
 | `.local/<environment>/` | 環境固有の入力は `params.local.json`、秘密情報は `secrets/`、状態は `state/`、生成した入力は `generated/`、検証記録は `evidence/` に保存します。 |
 | `.azure/` | Azure Developer CLI（azd）が管理する環境設定と配備出力 |
 
-push前に[変更内容に応じてローカルで検証](docs/local-guide.md#verify)します。`pnpm verify` でビルド、配備設定のテスト、サーバーテストをまとめて実行できます。GitHubで同じ検証が必要なときは[ActionsのVivant CI](https://github.com/hrkd83/vivant/actions/workflows/ci.yml)を手動で実行します。機微情報の検査は引き続き自動で実行されます。
+push前に[変更内容に応じてローカルで検証](docs/local-guide.md#verify)します。`pnpm verify` でビルド、配備設定のテスト、サーバーテストをまとめて実行できます。GitHubで同じ検証が必要なときは[ActionsのVIVANT CI](https://github.com/hrkd83/vivant/actions/workflows/ci.yml)を手動で実行します。機微情報の検査は引き続き自動で実行されます。
 
 承認済みの業務には[繰り返し実行](docs/local-guide.md#recurring)を設定できます。中断時は確定済みの工程を保持し、外部処理の結果が不明な回は照合を待ちます。Azureでの動作検証や外部への自動配信は今後の課題です。[現行仕様](docs/platform.md) · [検証記録](WORKPLAN.md) · [技術設計](docs/architecture.md)
 

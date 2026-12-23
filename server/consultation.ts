@@ -29,6 +29,19 @@ type Conversation = {
   judge?: typeof consultHayato
 }
 
+function withSources(answer: string, input: Context, channel: Channel) {
+  const sources = input.組織情報?.検索出典
+  if (!answer || !sources?.length) return answer
+  if (channel === 'text') return answer + '\n\n検索資料　' + sources.join('、')
+  // Preserve room for the provenance when Live's answer is capped at 300.
+  const brief = sources.map((source) => {
+    const text = source.replace(/^Foundry IQ・/, '')
+    return text.startsWith('決裁記録#') ? text : Array.from(text).slice(0, 20).join('')
+  })
+  const suffix = '　検索資料は' + brief.join('、') + 'です。'
+  return answer.slice(0, 300 - suffix.length).replace(/[\uD800-\uDBFF]$/, '') + suffix
+}
+
 // Only this request's allowed callbacks can access model credentials and data.
 // The SDK chooses whether to invoke the specialist tool from the routing reply.
 // The child cannot select new endpoints, modify the plan or add specialists.
@@ -93,7 +106,7 @@ export async function askLiaison({
       },
       signal,
     )
-    return { ...advice, answer: spoken?.action === 'wait' ? '' : result.value }
+    return { ...advice, answer: spoken?.action === 'wait' ? '' : withSources(result.value, input, channel) }
   } catch (e) {
     if (e === noAdvice) return
     throw e

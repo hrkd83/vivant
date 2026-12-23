@@ -11,10 +11,12 @@ var profiles = {
 var apps = loadJsonContent('../config/capacity/container-apps.json')
 var db = loadJsonContent('../config/capacity/postgresql.json')
 var registry = loadJsonContent('../config/capacity/container-registry.json')
+var knowledge = loadJsonContent('../config/capacity/search.json')
 
 @export()
 var capacity = toObject(items(profiles), item => item.key, item => union(
   apps.common, apps.profiles[item.value],
   db.common, db.profiles[item.value],
-  registry.common, registry.profiles[item.value]
+  registry.common, registry.profiles[item.value],
+  knowledge.common, knowledge.profiles[item.value]
 ))

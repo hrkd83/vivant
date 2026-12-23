@@ -1,4 +1,4 @@
-# Vivant をローカルのコンテナで起動する
+# VIVANT をローカルのコンテナで起動する
 
 <a id="requirements"></a>
 
@@ -160,4 +160,4 @@ pnpm container:check --hosted
 
 ## 長時間処理の検証
 
-`node scripts/check-long-operation.mjs` は一時台帳、ローカルのモデル応答サーバー、Vivant本体を別に起動します。追加で `--five-minutes` を付けると、最初のモデル応答を310秒遅らせます。202受付、状態照会、成果物が一度だけ保存されること、次の処理を明示中止できることを検証します。Azureの実リソースを使用しません。
+`node scripts/check-long-operation.mjs` は一時台帳、ローカルのモデル応答サーバー、VIVANT本体を別に起動します。追加で `--five-minutes` を付けると、最初のモデル応答を310秒遅らせます。202受付、状態照会、成果物が一度だけ保存されること、次の処理を明示中止できることを検証します。Azureの実リソースを使用しません。

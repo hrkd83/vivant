@@ -106,7 +106,7 @@ function Start({ data, job }: { data: Dashboard; job?: Assignment }) {
           <p>
             どんな理由で業務を変えたのか。何を守るために、あえて変えなかったのか。経営ボードの5人が日替わりで綴ります。
           </p>
-          <p>AIシオリの事実照合とAIリツの独立レビューを経て、Vivant内に掲載します。</p>
+          <p>AIシオリの事実照合とAIリツの独立レビューを経て、VIVANT内に掲載します。</p>
         </div>
         {job && <PublicationStatus data={data} job={job} />}
       </section>

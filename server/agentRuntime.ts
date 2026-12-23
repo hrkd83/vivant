@@ -1,5 +1,6 @@
 import { limits } from './limits.ts'
 import { startProcess } from './agentProcess.ts'
+import type { SpecialistRuntime } from './hostedHayato.ts'
 import { headquartersName } from './headquarters.ts'
 import { RedactedPublication } from './publicationReview.ts'
 import { ModelError } from './model.ts'
@@ -37,6 +38,41 @@ export function interrupted(agents: AgentView[]): AgentView[] {
   )
 }
 
+// Job titles can recur across assignments, trials and headquarters.
+export function resolveHostedEmployee(
+  resolve: ResolveEmployee | undefined,
+  role: string,
+  binding?: EmployeeBinding,
+): SpecialistRuntime | undefined {
+  const worker = resolve?.worker
+  const remote = worker
+    ? binding && resolve?.workers?.get(binding.employeeId)
+    : resolve?.specialists?.get(role)
+  const azure = process.env.VIVANT_RUNTIME === 'azure'
+  if (!remote) {
+    if (azure) throw Error('担当の Hosted Agent と Entra Agent ID の登録・照合が必要です。')
+    return
+  }
+  const registeredRole = worker?.kind === 'trial' && worker.roleFor ? worker.roleFor(role) : role
+  if (
+    !binding ||
+    (remote.binding ? !sameBinding(remote.binding, binding) : azure || !!worker) ||
+    (worker?.kind === 'trial' &&
+      (worker.scope !== 'trial' ||
+        !/^trial-[1-9][0-9]{0,3}$/.test(registeredRole) ||
+        binding.agent.revision !== 1)) ||
+    (worker?.kind === 'worker' && (!worker.scope || ['platform', 'trial'].includes(worker.scope))) ||
+    (worker
+      ? !remote.worker ||
+        remote.worker.scope !== worker.scope ||
+        remote.worker.kind !== worker.kind ||
+        remote.worker.role !== registeredRole
+      : !!remote.worker)
+  )
+    throw Error('配備済みの社員と登録情報が一致しません。')
+  return remote
+}
+
 // One supervisor per run. The map is never shared between jobs or reruns.
 // Each actor is a separate, fixed Python application running an SDK agent.
 export function createAgents(owner: AbortSignal, resolveEmployee?: ResolveEmployee) {
@@ -45,6 +81,7 @@ export function createAgents(owner: AbortSignal, resolveEmployee?: ResolveEmploy
     string,
     {
       process: ReturnType<typeof startProcess>
+      remote?: SpecialistRuntime
       view: AgentView
       nextModels?: string[]
       done?: Promise<void>
@@ -52,7 +89,7 @@ export function createAgents(owner: AbortSignal, resolveEmployee?: ResolveEmploy
   >()
   const snapshots = () => structuredClone([...roster.values()].map((a) => a.view))
   type Actor = NonNullable<ReturnType<typeof roster.get>>
-  function spawn(order: Order, binding?: EmployeeBinding): Actor {
+  function spawn(order: Order, binding?: EmployeeBinding, remote?: SpecialistRuntime): Actor {
     owner.throwIfAborted()
     const view: AgentView = {
       id: crypto.randomUUID(),
@@ -66,10 +103,11 @@ export function createAgents(owner: AbortSignal, resolveEmployee?: ResolveEmploy
       tools: [],
       startedAt: new Date().toISOString(),
     }
-    const remote = resolveEmployee?.specialists?.get(order.role)
-    if (remote && (!binding || (remote.binding && !sameBinding(remote.binding, binding))))
-      throw Error('配備済みの社員と登録情報が一致しません。')
-    const actor: Actor = { process: startProcess(view, maxTurns, !!order.requireDraft, remote), view }
+    const actor: Actor = {
+      process: startProcess(view, maxTurns, !!order.requireDraft, remote),
+      remote,
+      view,
+    }
     roster.set(order.role, actor)
     return actor
   }
@@ -98,13 +136,18 @@ export function createAgents(owner: AbortSignal, resolveEmployee?: ResolveEmploy
     })
     async function checkBinding() {
       signal.throwIfAborted()
-      if (resolveEmployee && !sameBinding(view, await resolveEmployee(view.role)))
+      const binding = await resolveEmployee?.(view.role)
+      if (
+        !sameBinding(view, binding ?? {}) ||
+        resolveHostedEmployee(resolveEmployee, view.role, binding) !== actor.remote
+      )
         throw Error('担当または定義の版が変更されています。')
       signal.throwIfAborted()
     }
     async function exchange() {
       signal.throwIfAborted()
-      await agent.start(order.task)
+      let revised = false
+      await agent.start(order.task, order.last === false, checkBinding)
       for (let turn = 1; ; turn++) {
         const message = await agent.next(turn)
         signal.throwIfAborted()
@@ -117,8 +160,10 @@ export function createAgents(owner: AbortSignal, resolveEmployee?: ResolveEmploy
         view.state = message.input.draft === undefined ? 'working' : 'checking'
         await order.update?.(structuredClone(view), snapshots(), turn)
         await checkBinding()
-        const result = await order.think({ ...message.input, task: order.task }, signal)
-        signal.throwIfAborted()
+        const result = await order.think({ ...message.input, task: order.task, revised }, signal)
+        if (result.action === 'revise') revised = true
+        if (actor.remote) await checkBinding()
+        else signal.throwIfAborted()
         agent.reply(result)
       }
     }
@@ -127,8 +172,8 @@ export function createAgents(owner: AbortSignal, resolveEmployee?: ResolveEmploy
       return await Promise.race([exchange(), stopped])
     } catch (error) {
       if (!owner.aborted && !view.runtime)
-        view.issue = resolveEmployee?.specialists?.has(view.role)
-          ? '本部のエージェントの配備先と起動状態を確認してください。'
+        view.issue = actor.remote
+          ? '担当の Hosted Agent の配備先と起動状態を確認してください。'
           : 'Microsoft Agent Framework を開始できません。pnpm agents:setup で環境を確認してください。'
       else if (error instanceof ModelError || error instanceof RedactedPublication) view.issue = error.issue
       failure.abort()
@@ -144,17 +189,19 @@ export function createAgents(owner: AbortSignal, resolveEmployee?: ResolveEmploy
     if (resolveEmployee?.headquarters) order = { ...order, name: headquartersName(order.role) }
     owner.throwIfAborted()
     if (closed || (resolveEmployee && !binding?.employeeId)) throw Error('担当の在籍を確認できません。')
+    const remote = resolveHostedEmployee(resolveEmployee, order.role, binding)
     const existing = roster.get(order.role)
     if (
       existing &&
       (existing.view.state !== 'waiting' ||
+        existing.remote !== remote ||
         existing.view.name !== order.name ||
         !(existing.nextModels ?? [existing.view.model]).includes(order.model) ||
         existing.done ||
         !sameBinding(existing.view, binding ?? {}))
     )
       throw Error('担当が利用できません。')
-    const actor = existing ?? spawn(order, binding)
+    const actor = existing ?? spawn(order, binding, remote)
     actor.view.model = order.model
     actor.view.state = 'starting'
     try {

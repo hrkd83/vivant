@@ -8,7 +8,7 @@ import { generalId, linkAssignment } from './threads.ts'
 
 const operations = {
   id: 'vivant-operations',
-  title: 'Vivantの安定運用と継続改善',
+  title: 'VIVANTの安定運用と継続改善',
   outcome: '最新の単価とモデル情報に基づき、業務の品質と費用を点検し、改善を継続する。',
 }
 const transparency = {

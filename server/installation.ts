@@ -19,6 +19,7 @@ import { serviceOperations } from './azureServices.ts'
 import { preparePreset, presetSources } from './presetWork.ts'
 import { publishFeed } from './presets.ts'
 import { ensurePresetAssignments, presetSeats } from './presetAssignments.ts'
+import { restoreFollowUps } from './improvementFollowUp.ts'
 import { standardDesign } from './presetDesign.ts'
 import type { Assignment, Command, Session } from './schema.ts'
 import type { openLedger } from './ledger.ts'
@@ -53,16 +54,21 @@ export async function installDefaults(db: DB, prior?: Set<string>) {
     state.roleBindings = roles
     setRoleBindings(roles)
   }
-  if (!ensurePresetAssignments(state, await presetSeats(db.headquarters)) && !first && !pinned)
-    return current
+  const installed = ensurePresetAssignments(state, await presetSeats(db.headquarters))
+  const restored = await restoreFollowUps(state, db)
+  if (!installed && !first && !pinned && !restored.length) return current
   return db.change('install-presets:' + crypto.randomUUID(), current.seq, () => ({
     state,
-    teamChanges: managed(state),
+    ...((installed || first || pinned) && { teamChanges: managed(state) }),
     event: {
       action: 'presets',
       target: 'platform',
-      actor: 'Vivant',
-      label: '標準承認済みの定例業務と専用スレッドを設定。既存の運用判断は維持しました。',
+      actor: 'VIVANT',
+      label: restored.length
+        ? '継続承認を議事録で照合し、定例業務' +
+          restored.length +
+          '件を現行版で継続。改善案は新しい実績で再点検します。'
+        : '標準承認済みの定例業務と専用スレッドを設定。既存の運用判断は維持しました。',
     },
   }))
 }
@@ -341,7 +347,7 @@ export async function retrySetupRates(
       event: {
         action: 'refreshSetupRates',
         target: job.id,
-        actor: 'Vivant',
+        actor: 'VIVANT',
         label: rates ? '初期設定の費用概算用に公開単価を取得しました。' : state.setupRatesIssue!,
       },
     }
@@ -385,7 +391,7 @@ export function initialDiscovery(
           event: {
             action: 'serviceDiscovery',
             target: job.id,
-            actor: 'Vivant',
+            actor: 'VIVANT',
             label:
               'Microsoft公式のAzure AIサービス一覧を取得。提供中 ' +
               update.services.filter((s) => s.state === 'available').length +
@@ -433,7 +439,7 @@ export function initialDiscovery(
           const state = prev!
           state.catalogAttemptAt = new Date().toISOString()
           const entry = state.assignments.find((j) => j.id === job.id)!
-          const event = { action: 'catalogDiscovery', actor: 'Vivant', target: job.id, label: issue }
+          const event = { action: 'catalogDiscovery', actor: 'VIVANT', target: job.id, label: issue }
           if (!update || update.feed.id !== 'catalog') {
             state.catalogIssue = issue
             return { state, event }

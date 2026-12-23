@@ -1,4 +1,4 @@
-# Vivant v0.3 案　固定メンバーと話し、その場で仕事を決める
+# VIVANT v0.3 案　固定メンバーと話し、その場で仕事を決める
 
 > 第3問で[専属AI秘書だけを固定する方針](organization.md)に更新。以下の二人は会話を試すための初期案。現行案でも秘書とその時点の担当者が同席できる。
 
@@ -10,7 +10,7 @@
 
 [上杉です「落ちてくるお菓子を正確に数えられるのはどっち？」](https://www.youtube.com/watch?v=3dxK9u7bVRQ)（2026年12月15日公開、16分55秒）。プレイヤーで該当箇所の映像、冒頭の発話音声、日本語の自動字幕、説明欄を照合した。名前は映像上の表記に合わせた。編集済みの動画から実際の待ち時間、無編集での同時接続、会議ソフトの実装、モデルの実力までは断定できない。
 
-| 場面 | 観察 | Vivantの設計 |
+| 場面 | 観察 | VIVANTの設計 |
 |---|---|---|
 | [0分41秒](https://www.youtube.com/watch?v=3dxK9u7bVRQ&t=41s)〜[0分56秒](https://www.youtube.com/watch?v=3dxK9u7bVRQ&t=56s) | 左に人、右上に田口さん、右下にリョウさん。人が二人に尋ね、声と口調の違う二人が順に応答。発言に合わせて緑の枠が移る | 参加者には名前、職務、AI表示、話し手の印を出す。呼びかけの相手が曖昧なら司会が順番を決める |
 | [1分02秒](https://www.youtube.com/watch?v=3dxK9u7bVRQ&t=62s) | 司会が直前の発言をもう一人に振る。二人に関係性がある | 「いまの意見、真田さんはどう思う？」で直前の発言と根拠を指定。互いの回答を読み上げ直さない |
@@ -21,7 +21,7 @@
 | [12分14秒](https://www.youtube.com/watch?v=3dxK9u7bVRQ&t=734s) | 渡された画像の枚数、道具の制限、途中経過の図が表示される | 説明用に入力・未参照部分・使えた道具・検査結果を示す。内部推論の全文は取得しない |
 | [16分15秒](https://www.youtube.com/watch?v=3dxK9u7bVRQ&t=975s) | 投稿者がリアルタイムアバターの動きと処理負荷の関係に言及 | まず顔と音声、相づち、視線、聞く姿勢を検証。全身の表現は保留 |
 
-指定動画の説明欄には音声生成の [Fish Audio](https://fish.audio/) とリアルタイムチャットの [Anam](https://lab.anam.ai/) が掲載されている。さらに[田口さんの初登場回の制作解説](https://www.youtube.com/watch?v=Fez2tIUCWRk&t=559s)で、上杉さんはChatGPTで生成した顔画像をAnamで動かし、日本語の音声をFish Audioで作ったと説明している。指定回での二人の音声配線や編集の手順は未確認。Vivantは独自の社員の外見・声を用いる。[旧試作と外部サービスの選定案](cloud-demo.md)を参照。
+指定動画の説明欄には音声生成の [Fish Audio](https://fish.audio/) とリアルタイムチャットの [Anam](https://lab.anam.ai/) が掲載されている。さらに[田口さんの初登場回の制作解説](https://www.youtube.com/watch?v=Fez2tIUCWRk&t=559s)で、上杉さんはChatGPTで生成した顔画像をAnamで動かし、日本語の音声をFish Audioで作ったと説明している。指定回での二人の音声配線や編集の手順は未確認。VIVANTは独自の社員の外見・声を用いる。[旧試作と外部サービスの選定案](cloud-demo.md)を参照。
 
 ## 2　固定メンバーとは
 
@@ -57,21 +57,21 @@
 
 ```mermaid
 flowchart TB
-  U[利用者 音声・文字・資料] --> V[Vivantの会話画面]
+  U[利用者 音声・文字・資料] --> V[VIVANTの会話画面]
   V --> O[会議の進行 発言順・割込・参加権]
   O --> M[固定社員台帳 人物像・職務・モデル]
   O --> E[許可された資料と会議ごとの記録]
   O --> A[発言者ごとの声とアバター]
   A --> V
   O --> D[共有する依頼案]
-  D -->|人が確認| T[Vivantの担当・タスク・定例業務]
+  D -->|人が確認| T[VIVANTの担当・タスク・定例業務]
   T --> R[成果物と検査・保留・完了]
   R -->|許可範囲だけ| V
 ```
 
-- **会話を仕事に引き継ぐ仕様の参考例。** Paperclipの [Agent Chat](https://docs.paperclip.ing/experimental/agent-chat/) は [会社・人・AIの組に一つの会話](https://github.com/paperclipai/paperclip/blob/v2026.1214.0/packages/db/src/schema/issues.ts#L120-L128)を持つ。個人の[主担当](https://docs.paperclip.ing/guides/org/agents/#your-primary-agent)や[画面へのピン留め](https://docs.paperclip.ing/experimental/coordinator-workspace/)を参考にする。Vivantでは個別相談の閲覧範囲を独立させ、本人が確認した依頼と資料だけを担当者に渡す。
+- **会話を仕事に引き継ぐ仕様の参考例。** Paperclipの [Agent Chat](https://docs.paperclip.ing/experimental/agent-chat/) は [会社・人・AIの組に一つの会話](https://github.com/paperclipai/paperclip/blob/v2026.1214.0/packages/db/src/schema/issues.ts#L120-L128)を持つ。個人の[主担当](https://docs.paperclip.ing/guides/org/agents/#your-primary-agent)や[画面へのピン留め](https://docs.paperclip.ing/experimental/coordinator-workspace/)を参考にする。VIVANTでは個別相談の閲覧範囲を独立させ、本人が確認した依頼と資料だけを担当者に渡す。
 - **1対1の通話の参考例。** [Speko音声連携](https://docs.paperclip.ing/connectors/speko/) は一つの接続に声の人格と社員をひも付け、担当タスクから通話を始められる。ミュート、再読、終話、文字起こし、[割込状態の処理](https://github.com/paperclipai/paperclip/blob/v2026.1214.0/ui/src/lib/voice-session-controller.ts#L125-L139)がある。実験機能で初期オフ、公開HTTPS、別契約と別料金が必要。公式ガイドの通話上限は10分。発話を中断しても仕事を取り消さないという[設計](https://github.com/paperclipai/paperclip/blob/v2026.1214.0/server/src/services/voice/voice-prompts.ts#L3-L11)は参考になる。
-- **複数AIの映像会議。** この版の [Conference Room](https://github.com/paperclipai/paperclip/blob/v2026.1214.0/server/src/routes/board-chat.ts#L99-L122) はローカル単独運用に限定された実験機能。Vivantで会議を管理し、[LiveKitの発話制御](https://docs.livekit.io/agents/logic/turns/)と[Anamのアバター連携](https://docs.livekit.io/agents/models/avatar/plugins/anam/)を別の候補として試す。[Anam側の説明](https://anam.ai/integrations/livekit)では、生成した音声に同期する映像と音声を会議に配信できる。二人同時の接続、発言者ごとの音声分離、自分の声を拾って応答し続けないこと、日本語での品質・費用は未検証。SpekoからAnamへ直接音声が渡せる前提は置かない。
+- **複数AIの映像会議。** この版の [Conference Room](https://github.com/paperclipai/paperclip/blob/v2026.1214.0/server/src/routes/board-chat.ts#L99-L122) はローカル単独運用に限定された実験機能。VIVANTで会議を管理し、[LiveKitの発話制御](https://docs.livekit.io/agents/logic/turns/)と[Anamのアバター連携](https://docs.livekit.io/agents/models/avatar/plugins/anam/)を別の候補として試す。[Anam側の説明](https://anam.ai/integrations/livekit)では、生成した音声に同期する映像と音声を会議に配信できる。二人同時の接続、発言者ごとの音声分離、自分の声を拾って応答し続けないこと、日本語での品質・費用は未検証。SpekoからAnamへ直接音声が渡せる前提は置かない。
 - **応答速度と記録。** 相づちや聞き直しは通話側で扱い、金額や作業状態の断定は照合結果が届いてから行う。発話の途中結果は決定に使わない。各発話に話者ID・共有先・参照版・中断の有無を付ける。録音は初期オフ。外部サービスで保持条件を満たせない場合は文字に戻す。
 
 ## 5　試す順番と合格条件

@@ -222,6 +222,9 @@ export function preflightMeter(job: Assignment, connection: AgentView) {
   if (!measured || connection.role !== '接続設計担当' || !connection.runtime?.sessionId)
     throw new Error('接続設計の実行記録から計測機能を確認できません。')
   return (
+    (job.presetId === 'advisory'
+      ? '接続改善会議の分析・接続設計・意見収集は入力準備として別掲。試行では同一資料を受領した後の報告作成と検査を測る。'
+      : '') +
     (job.presetId === 'blog'
       ? '当番役員による原稿準備は試行外。以下は原稿と根拠の受領後だけの計測。'
       : '') +
@@ -248,7 +251,7 @@ export function preflightMeter(job: Assignment, connection: AgentView) {
     (revisions
       ? `同じ試行内で最終の文章工程を最大${revisions}回修正し、各回の生成は最大${limits.turnsPerStep}応答、再検査は計${checks}応答。修正込みで試行は最大${trialMaximum}応答。`
       : '判定や追加モデルを伴う最終工程の自動修正は行わない。') +
-    '試行分析と審議は別集計。' +
+    '試行分析と審議は別集計。現行の保存入力と最新成果を照合できる場合、初回生成・修正・初回検査・再検査の実測と差分を記録する。実行記録が欠けた場合は差分を算出しない。' +
     '試行では当該設計の各生成担当の応答数の合計と、初回生成と各修正の起動から回収までの経過時間を自動取得。担当・応答上限・時刻の欠測や矛盾があれば試行を停止する。検査と審議を除き、結果は独立検査に渡し、決議と一緒に保存する。'
   )
 }

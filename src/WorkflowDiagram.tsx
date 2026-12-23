@@ -26,7 +26,7 @@ type FlowStep = Step & {
   employeeId?: string
 }
 
-// These checks belong to Vivant. Keep them outside the job's editable steps,
+// These checks belong to VIVANT. Keep them outside the job's editable steps,
 // employee assignments and history, even while previewing an unapproved plan.
 const research: FlowStep = {
   role: 'ファクトチェッカー',

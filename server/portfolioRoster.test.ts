@@ -51,7 +51,7 @@ async function setup(db: DB, single = false, branched?: ExecutionPlan) {
     steps: [{ ...first.steps[0], id: '記録', output: '前回の成果' }],
   })
   const id = crypto.randomUUID()
-  const event = { action: 'begin', actor: 'Vivant', label: '再編を検討', target: first.id }
+  const event = { action: 'begin', actor: 'VIVANT', label: '再編を検討', target: first.id }
   const baseline = await db.change('begin', 0, () => ({
     state: { chat: [], assignments: [first, second, other], narrative: fixtureNarrative },
     event,

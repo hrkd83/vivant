@@ -100,6 +100,9 @@ async function setup(
     stepCount: 1,
     missingLast: false,
     reuseName: false,
+    rejectStaff: false,
+    firstStaff: 1 as number | string,
+    newStaff: undefined as number | undefined,
     malformedLabel: false,
     failSol: false,
     workOutput: '内部成果物本文' as string | ReturnType<typeof advisoryFixture>,
@@ -112,6 +115,7 @@ async function setup(
     factCheck: undefined as FactCheckPlan | undefined,
     remedy: '',
     rejectPost: false,
+    technicalObjection: '',
     disposition: '',
     identicalPlan: false,
     advisoryDissent: false,
@@ -303,14 +307,21 @@ async function setup(
       const slots = Array.from({ length: mode.stepCount }, (_, i) => 'step_' + (i + 1))
       assert.deepEqual(Object.keys(agenda.改善工程), slots)
       if (mode.missingLast) slots.pop()
-      assert.equal(agenda.在籍者.member_1.name, typeof mode.workOutput === 'string' ? 'AIソラ' : 'AIリン')
+      const roster = agenda.在籍者
+      for (const [i, p] of roster.entries()) {
+        assert.deepEqual(p, { id: i + 1, role: p.role })
+        assert.ok(p.role)
+      }
+      const id = mode.newStaff ?? roster.length + 1
+      if (mode.rejectStaff)
+        return Response.json({ error: { code: 'PII_MASKING_DOCUMENT_REJECTED' } }, { status: 422 })
       return response({
-        staff: Object.fromEntries(slots.map((id, i) => [id, i % 2 ? 'new_1' : 'member_1']).reverse()),
+        staff: Object.fromEntries(slots.map((slot, i) => [slot, i % 2 ? id : mode.firstStaff]).reverse()),
         additions:
           slots.length > 1
             ? [
                 {
-                  id: 'new_1',
+                  id,
                   name: mode.reuseName ? 'AIソラ' : 'AIアオ',
                   role: mode.malformedLabel && !payload.出力形式の補正 ? '長い役職'.repeat(20) : '確認',
                 },
@@ -330,11 +341,13 @@ async function setup(
       assert.ok((responses ? body.instructions : body.messages[0].content).includes(qualityBallotRule))
     await mode.beforeVote(role)
     if (role === 'CAIO' && mode.malformed) return response({ approve: true })
+    const objection = role === 'CTO' && agenda.段階 === 'post' && mode.technicalObjection
     const reject =
-      role === 'CRO' && (agenda.段階 === 'post' ? mode.rejectPost : agenda.審議回 <= mode.rejectUntil)
+      !!objection ||
+      (role === 'CRO' && (agenda.段階 === 'post' ? mode.rejectPost : agenda.審議回 <= mode.rejectUntil))
     return response({
       approve: !reject,
-      ...(mode.disposition && { remedy: reject ? mode.disposition : 'none' }),
+      ...(mode.disposition && { remedy: reject ? objection || mode.disposition : 'none' }),
       reason: mode.details + (reject ? '根拠不足' : '担当範囲を確認'),
       risk: reject ? mode.details + '見落とし' : '',
       directive:
@@ -356,6 +369,80 @@ async function setup(
     })
   return { db, mode, register, target, inputs, current, send, scheduler, requests }
 }
+
+function staffingRequests(requests: string[]) {
+  return requests.map((raw) => JSON.parse(raw)).filter((b) => b.text?.format.schema.properties.staff)
+}
+
+test('組織設計には担当番号と職務を渡し、現行の名簿と接続資料を重複送信しない', async (t) => {
+  const { register, send, current, target, mode, requests } = await setup(t, false, { sol: true })
+  await register()
+  mode.rejectUntil = 1
+  mode.stepCount = 2
+  mode.factCheck = withFacts
+  mode.connectionReason = '接続に限定した根拠'
+  await send({ action: 'approve', target })
+  const [body] = staffingRequests(requests)
+  const agenda = JSON.parse(body.input).審議資料
+  assert.deepEqual(agenda.現行, {
+    目的: '整理',
+    成果と完了条件: '一覧',
+    手順と制約: '不明点は記録',
+    確認事項: [],
+  })
+  assert.deepEqual(agenda.在籍者, [{ id: 1, role: '整理' }])
+  assert.deepEqual(agenda.新規担当番号, [2, 3])
+  assert.deepEqual(agenda.改善後の事実照合の計画, withFacts)
+  assert.match(agenda.改善指示[0], /照合してから提出/)
+  assert.doesNotMatch(body.input, /AIソラ|元の工程|接続に限定した根拠|分析結果/)
+  const schema = body.text.format.schema
+  assert.ok(body.instructions.includes(JSON.stringify(schema)))
+  const choice = { type: 'integer', enum: [1, 2, 3] }
+  assert.deepEqual(schema.properties.staff.properties, { step_1: choice, step_2: choice })
+  assert.deepEqual(schema.properties.additions.items.properties.id, { type: 'integer', enum: [2, 3] })
+  const steps = (await current()).candidate?.decision.proposal?.steps
+  assert.deepEqual(
+    steps?.map((step) => step.name),
+    ['AIソラ', 'AIアオ'],
+  )
+})
+
+test('組織設計を接続先が拒否した場合は再送・別モデルでの再試行・配置をしない', async (t) => {
+  const { register, send, current, target, mode, requests } = await setup(t, false, { sol: true })
+  await register()
+  mode.rejectUntil = 1
+  mode.rejectStaff = true
+  await assert.rejects(send({ action: 'approve', target }), Invalid)
+  const calls = staffingRequests(requests)
+  assert.equal(calls.length, 1)
+  assert.equal(calls[0].model, 'gpt-6.1-sol')
+  const job = await current()
+  assert.match(job.boardError ?? '', /個人情報保護処理.*422/)
+  assert.equal(job.approved, false)
+  assert.equal(job.candidate, undefined)
+  assert.equal(job.steps[0].instruction, '元の工程')
+})
+
+test('文字列と範囲外の担当番号、現職番号を使った新規採用は拒否する', async (t) => {
+  const { register, send, current, target, mode } = await setup(t)
+  await register()
+  mode.rejectUntil = 1
+  mode.stepCount = 2
+  for (const [first, added] of [
+    ['1', 2],
+    [4, 2],
+    [1, 1],
+    [1, 4],
+  ] as const) {
+    mode.firstStaff = first
+    mode.newStaff = added
+    await assert.rejects(send({ action: 'approve', target }), Invalid)
+    const job = await current()
+    assert.equal(job.approved, false)
+    assert.equal(job.candidate, undefined)
+    assert.equal(job.steps.length, 1)
+  }
+})
 
 async function trialPending(send: (cmd: Command) => Promise<unknown>, job: Session['assignments'][number]) {
   assert.ok(job.candidate)
@@ -789,7 +876,7 @@ test('日次の議題・審議・選定は初期設定の共通モデルの廃�
     return {
       state,
       teamChanges: state.assignments.filter((j) => j.presetApproval),
-      event: { target: 'platform', actor: 'Vivant', action: 'presets', label: '製品承認で登録' },
+      event: { target: 'platform', actor: 'VIVANT', action: 'presets', label: '製品承認で登録' },
     }
   })
   publishCatalog({
@@ -886,7 +973,7 @@ test('初期設定導入前の定例は組織の既定モデルの廃止を日�
     return {
       state,
       teamChanges: state.assignments.filter((j) => j.presetApproval),
-      event: { target: 'platform', actor: 'Vivant', action: 'presets', label: '製品承認で登録' },
+      event: { target: 'platform', actor: 'VIVANT', action: 'presets', label: '製品承認で登録' },
     }
   })
   assert.equal(installed.state.setup, undefined)
@@ -1591,6 +1678,7 @@ test('不足した資料で保留された日次改善は、再検討しても�
   await send({ action: 'reviewBoard', target })
   const held = await current()
   assert.equal(held.lastReview?.trial?.remedy, 'input')
+  assert.equal(held.improvementFollowUp, undefined)
   assert.equal((await db.priorMinutes(target))[0].rounds.filter((r) => r.stage === 'post').length, 1)
   const info = await db.organizationKnowledge((await db.read())!.state, { targets: [target] })
   assert.match(info ?? '', /独立検査.*入力資料の補完/)
@@ -1640,7 +1728,7 @@ test('経営ブログは役員の隔離試行・独立レビュー保留・形�
     const state = structuredClone(prev!)
     pausePresetsForBoardReview(state)
     const job = state.assignments.find((j) => j.presetId === 'blog')!
-    return { state, event: { actor: 'Vivant', action: 'preset', label: '登録', target: job.id } }
+    return { state, event: { actor: 'VIVANT', action: 'preset', label: '登録', target: job.id } }
   })
   const target = seeded.events[0].target
   const state = async () => (await db.read())!.state
@@ -1735,7 +1823,7 @@ test('単価の定例委託は試行・保留では原本を更新せず、審�
     pausePresetsForBoardReview(state)
     const job = state.assignments.find((j) => j.presetId === 'prices')!
     job.steps[0].name = 'AIソラ'
-    return { state, event: { actor: 'Vivant', action: 'preset', label: '登録', target: job.id } }
+    return { state, event: { actor: 'VIVANT', action: 'preset', label: '登録', target: job.id } }
   })
   const target = seeded.events[0].target
   const job = async () => (await db.read())!.state.assignments.find((j) => j.id === target)!
@@ -1863,7 +1951,7 @@ test('接続改善は分析・設計と全役員の別セッションで検討�
     const state = structuredClone(prev!)
     pausePresetsForBoardReview(state)
     const job = state.assignments.find((j) => j.presetId === 'advisory')!
-    return { state, event: { actor: 'Vivant', action: 'preset', label: '定例登録', target: job.id } }
+    return { state, event: { actor: 'VIVANT', action: 'preset', label: '定例登録', target: job.id } }
   })
   const target = seeded.events[0].target
   const state = async () => (await db.read())!.state
@@ -1945,11 +2033,179 @@ async function installPresets(db: Awaited<ReturnType<typeof setup>>['db']) {
     return {
       state,
       teamChanges: state.assignments.filter((j) => j.presetApproval),
-      event: { target: 'platform', actor: 'Vivant', action: 'presets', label: '製品承認で登録' },
+      event: { target: 'platform', actor: 'VIVANT', action: 'presets', label: '製品承認で登録' },
     }
   })
   return { roster, installed }
 }
+
+async function routineImprovement(
+  t: TestContext,
+  remedy: 'input' | 'measurement',
+  technicalObjection = '',
+) {
+  const { register, send, db, mode, requests } = await setup(t, false, { sol: true })
+  await register()
+  const { installed } = await installPresets(db)
+  const target = installed.state.assignments.find((j) => j.presetId === 'daily')!.id
+  const read = async () => (await db.read())!.state.assignments.find((j) => j.id === target)!
+  const run = () => send({ action: 'run', target, text: '' })
+  const inspect = () => send({ action: 'reviewBoard', target })
+  const latest = async () => (await db.priorMinutes(target))[0]
+  const trials = () =>
+    requests.map((raw) => JSON.parse(JSON.parse(raw).input).審議資料?.隔離試行).filter(Boolean)
+
+  mode.workOutput = '初回の点検報告'
+  await run()
+  const before = await read()
+  mode.workOutput = '見直し後の試行報告'
+  mode.improve = true
+  mode.assessment = 'unknown'
+  mode.remedy = remedy
+  mode.rejectPost = true
+  mode.disposition = remedy
+  mode.technicalObjection = technicalObjection
+  await inspect()
+  const current = await read()
+  const meeting = await latest()
+  assert.deepEqual(
+    meeting.rounds.map((r) => [r.stage, r.status]),
+    [
+      ['monitor', 'approved'],
+      ['pre', 'approved'],
+      ['post', 'held'],
+    ],
+  )
+  const [monitor, pre, post] = meeting.rounds
+  assert.equal(post.trial?.preId, pre.id)
+  assert.equal(post.trial?.passed, false)
+  assert.equal(post.trial?.remedy, remedy)
+  assert.deepEqual(
+    post.votes
+      .filter((v) => !v.approve)
+      .map((v) => v.remedy)
+      .sort(),
+    [remedy, technicalObjection].filter(Boolean).sort(),
+  )
+  assert.ok(authorized(current))
+  assert.deepEqual(current.steps, before.steps)
+  assert.deepEqual(current.results, before.results)
+  assert.deepEqual(current.board, before.board)
+  assert.deepEqual(current.presetApproval, before.presetApproval)
+  assert.equal(current.candidate, undefined)
+  assert.equal(trials().length, 1)
+  assert.equal(trials()[0].現行成果, '初回の点検報告')
+  return { db, read, run, inspect, latest, trials, current, mode, monitor, post }
+}
+
+test('定例改善の資料不足は現行版を継続し、新しい正常納品まで再試行せず、その納品と比較して切り替える', async (t) => {
+  const { read, run, inspect, latest, trials, current, mode, monitor, post } = await routineImprovement(
+    t,
+    'input',
+    'measurement',
+  )
+  assert.equal(current.lastReview, undefined)
+  assert.deepEqual(current.improvementFollowUp, { monitorId: monitor.id, decision: post })
+  assert.ok(current.nextReviewAt)
+
+  // Keep the improvement directive active. A replay would now pass, so the
+  // absence of an extra trial must come from the evidence check.
+  mode.assessment = 'met'
+  mode.remedy = 'none'
+  mode.rejectPost = false
+  mode.technicalObjection = ''
+  await inspect()
+  const waiting = await read()
+  assert.ok(authorized(waiting))
+  assert.equal(waiting.lastReview, undefined)
+  assert.deepEqual(waiting.improvementFollowUp, current.improvementFollowUp)
+  assert.deepEqual(waiting.steps, current.steps)
+  assert.deepEqual(
+    (await latest()).rounds.map((r) => [r.stage, r.status]),
+    [['monitor', 'approved']],
+  )
+  assert.equal(mode.counts, 1)
+  assert.equal(trials().length, 1)
+
+  mode.workOutput = '新しい点検報告'
+  await run()
+  const delivered = await read()
+  assert.equal(delivered.results.length, 2)
+  assert.deepEqual(delivered.improvementFollowUp, current.improvementFollowUp)
+  mode.workOutput = '次の改善案による試行報告'
+  await inspect()
+  const updated = await read()
+  assert.ok(authorized(updated))
+  assert.equal(updated.lastReview, undefined)
+  assert.equal(updated.improvementFollowUp, undefined)
+  assert.equal(updated.board?.stage, 'post')
+  assert.equal(updated.board?.trial?.passed, true)
+  assert.deepEqual(
+    (await latest()).rounds.map((r) => r.stage),
+    ['monitor', 'pre', 'post'],
+  )
+  assert.equal(trials().length, 2)
+  assert.equal(trials()[1].現行成果, '新しい点検報告')
+  assert.equal(updated.steps[0].instruction, '検証を追加2')
+  assert.deepEqual(updated.results, delivered.results)
+})
+
+test('定例改善の測定不足でも不合格の決議を残し、現行の実行に人の判断を求めない', async (t) => {
+  const { db, current, monitor, post, latest, mode, inspect, read, trials } = await routineImprovement(
+    t,
+    'measurement',
+  )
+  assert.equal(current.lastReview, undefined)
+  assert.deepEqual(current.improvementFollowUp, { monitorId: monitor.id, decision: post })
+  const { restoreFollowUps } = await import('./improvementFollowUp.ts')
+  const { pendingDecision } = await import('../src/overview.ts')
+  const original = await latest()
+  const state = (await db.read())!.state
+  const routine = state.assignments.find((j) => j.id === current.id)!
+  // Reconstruct an old snapshot without changing the ledger or inventing a new vote.
+  delete routine.improvementFollowUp
+  routine.lastReview = structuredClone(post)
+  assert.equal(pendingDecision(routine)?.id, post.id)
+  for (const variation of ['monitor', 'charter', 'pre', 'roster', 'objection', 'target', 'missing']) {
+    const minute = structuredClone(original)
+    const [health, before] = minute.rounds
+    if (variation === 'monitor') health.votes[0].approve = false
+    if (variation === 'charter') health.charter = 99
+    if (variation === 'pre') before.id = 'different-pre'
+    if (variation === 'roster') health.votes[0].revision++
+    if (variation === 'objection') minute.rounds.at(-1)!.votes[0].reason = '別の指摘'
+    if (variation === 'target') minute.target = 'another-job'
+    const priorMinutes = async () => (variation === 'missing' ? [] : [minute])
+    assert.deepEqual(
+      await restoreFollowUps(state, { headquarters: db.headquarters, priorMinutes }),
+      [],
+      variation,
+    )
+    assert.deepEqual(routine.lastReview, post)
+  }
+  assert.deepEqual(await restoreFollowUps(state, db), [routine.id])
+  assert.deepEqual(await restoreFollowUps(state, db), [])
+  assert.equal(pendingDecision(routine), undefined)
+  assert.deepEqual(routine, current)
+  assert.deepEqual(await latest(), original)
+
+  // A subsequent veto of the current design must not start an improvement
+  // trial on the same evidence, or inherit the earlier vote to continue.
+  mode.rejectUntil = 1
+  mode.disposition = 'redesign'
+  await inspect()
+  const vetoed = await read()
+  assert.equal(vetoed.improvementFollowUp, undefined)
+  assert.equal(pendingDecision(vetoed)?.stage, 'monitor')
+  assert.equal(trials().length, 1)
+})
+
+test('定例改善で人の判断を要する反対票が混じれば、資料不足だけの再点検に振り替えない', async (t) => {
+  const { current, post, inspect } = await routineImprovement(t, 'input', 'human')
+  assert.equal(current.improvementFollowUp, undefined)
+  assert.deepEqual(current.lastReview, post)
+  await assert.rejects(inspect(), Invalid)
+})
 
 test('経営ブログの根拠不足を当番が書き直し、編集と両検査をやり直して合格した版だけを掲載する', async (t) => {
   const { publishedBlog } = await import('./blog.ts')

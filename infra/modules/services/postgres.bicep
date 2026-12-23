@@ -28,7 +28,7 @@ var validNetwork = vnetId =~ resourceId('Microsoft.Network/virtualNetworks', 'vn
 var validSubnet = dbSubnetId =~ resourceId('Microsoft.Network/virtualNetworks/subnets', 'vnet-${expected}', 'snet-postgres')
 var stem = resourceGroup().name == 'rg-${prefix}-svc' && validNetwork && validSubnet
   ? expected
-  : fail('Vivant専用のリソースグループ、VNet、DBサブネットの組み合わせを確認してください。')
+  : fail('VIVANT専用のリソースグループ、VNet、DBサブネットの組み合わせを確認してください。')
 
 @onlyIfNotExists()
 resource zone 'Microsoft.Network/privateDnsZones@2024-06-01' = {

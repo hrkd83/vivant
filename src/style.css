@@ -143,11 +143,12 @@ a:has(> svg) {
   gap: clamp(18px, 3vw, 60px);
 }
 .brand {
-  color: #f4f7ff;
-  font-size: 25px;
-  font-weight: 710;
-  letter-spacing: -0.045em;
-  gap: 8px;
+  flex: none;
+  /* Keep the gap near 38% of the wordmark height. */
+  gap: 7px;
+}
+.brand img {
+  display: block;
 }
 .mast nav {
   gap: clamp(8px, 1.5vw, 32px);
@@ -794,12 +795,15 @@ dialog h2 {
     font-size: 12px;
   }
   .brand {
-    font-size: 22px;
     gap: 6px;
   }
-  .brand img {
-    width: 29px;
-    height: 29px;
+  .brand-manju {
+    width: 28px;
+    height: 28px;
+  }
+  .brand-wordmark {
+    width: 64px;
+    height: 16px;
   }
 }
 @media (max-width: 852px) {
@@ -846,9 +850,6 @@ dialog h2 {
     font-size: 10px;
     padding-inline: 3px;
     min-width: 15px;
-  }
-  .brand {
-    font-size: 21px;
   }
   .local {
     font-size: 11px;

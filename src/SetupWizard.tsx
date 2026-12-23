@@ -584,7 +584,7 @@ export function SetupWizard(props: Props & { error?: string }) {
   return (
     <div className="setup-wizard">
       <header className="row wrap">
-        <h1>Vivant の初期設定</h1>
+        <h1>VIVANT の初期設定</h1>
         {readOnly ? (
           <button className="link" type="button" onClick={() => showGuide(false)}>
             <ArrowLeft aria-hidden />

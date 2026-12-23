@@ -7,9 +7,11 @@ const pgResource = 'https://ossrdbms-aad.database.windows.net'
 export const foundryResource = 'https://ai.azure.com'
 export const cognitiveResource = 'https://cognitiveservices.azure.com'
 export const searchResource = 'https://search.azure.com'
+export const graphResource = 'https://graph.microsoft.com'
+export const powerPlatformResource = 'https://api.powerplatform.com'
 const id = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i
 function setting(value: string | undefined, pattern: RegExp) {
-  if (!value || !pattern.test(value)) throw Error('VivantのAzure設定を確認してください。')
+  if (!value || !pattern.test(value)) throw Error('VIVANTのAzure設定を確認してください。')
   return value.toLowerCase()
 }
 
@@ -75,10 +77,13 @@ export async function managedToken(resource: string, signal?: AbortSignal): Prom
   signal?.throwIfAborted()
   if (
     process.env.VIVANT_RUNTIME !== 'azure' ||
-    ![foundryResource, cognitiveResource, searchResource].includes(resource)
+    ![foundryResource, cognitiveResource, searchResource, graphResource, powerPlatformResource].includes(resource)
   )
     throw Error('マネージドIDの接続先を確認してください。')
-  const clientId = setting(process.env.AZURE_CLIENT_ID, id)
+  // Only the indexing job has a second identity. Its database connections
+  // and calls to other services continue to use the application identity.
+  const syncIdentity = resource === searchResource ? process.env.VIVANT_KNOWLEDGE_SYNC_CLIENT_ID : undefined
+  const clientId = setting(syncIdentity ?? process.env.AZURE_CLIENT_ID, id)
   const saved = tokens.get(resource)
   if (saved?.clientId === clientId && saved.until > Date.now()) return saved.token
   const { token, expires } = await identityToken(process.env, clientId, resource, fetch, signal)

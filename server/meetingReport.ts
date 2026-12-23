@@ -1,5 +1,7 @@
 import { authorized, designDigest, qualityPassed } from './boardPolicy.ts'
 import { businessDay } from './businessDay.ts'
+import { assignmentDefaultModel } from './executionRouting.ts'
+import { currentCatalog, planModels, retirement } from './modelRegistry.ts'
 import type { Assignment, CostGroup, Session } from './schema.ts'
 import { measuredGeneration, measuredWork } from './trialMeasurement.ts'
 
@@ -12,6 +14,67 @@ export const meetingScope = {
   費用: '計測開始からの業務別概算。算出分は未算出分を含まない。全件算出した業務の間だけ累計額を比較。',
   時間: '直近の完了回の業務担当のみ。初回と各修正の起動から回収までを合計し、検査の時間は除外。経過時間は実測できた業務の間で比較。人の工数や削減効果は未測定。',
   照合: '番号は今回の資料内のみ。名称や数値が伏字でも区分と順位で裏付けられる範囲を使い、未測定や未算出をゼロにしない。順位は大きい順で同値は同順位。',
+}
+
+function catalogDay(value?: string) {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return
+  const time = Date.parse(value)
+  if (Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value) return time
+}
+
+// A migration notice also covers expired models and unavailable services.
+// Check the full model set separately, without exporting plans, bindings or IDs.
+export function dailyRetirements(jobs: Assignment[], setup: Session['setup'], at: number) {
+  const deadline = at + 30 * 24 * 60 * 60 * 1000
+  const day = (time: number) => new Date(time).toISOString().slice(0, 10)
+  const catalog = catalogDay(currentCatalog().asOf)
+  const upcoming: number[] = []
+  const expired: number[] = []
+  const unknown: number[] = []
+  const status = (due: number, missing: boolean) => (due ? '対象あり' : missing ? '未確認' : '対象なし')
+  const rows = jobs.map((job, index) => {
+    const models = planModels(job.executionPlan, assignmentDefaultModel(job, setup))
+    let due = 0,
+      past = 0,
+      later = 0,
+      missing = 0
+    for (const id of models) {
+      const time = catalogDay(retirement(id))
+      if (time === undefined) missing++
+      else if (time <= at) past++
+      else if (time <= deadline) due++
+      else later++
+    }
+    const incomplete = missing > 0 || !models.length
+    if (due) upcoming.push(index + 1)
+    if (past) expired.push(index + 1)
+    if (incomplete) unknown.push(index + 1)
+    return {
+      '30日以内の廃止予定': status(due, incomplete),
+      利用モデル: models.length ? '特定済み' : '未特定',
+      特定数: models.length,
+      期間内: due,
+      到来済み: past,
+      期間後: later,
+      廃止日未確認: missing,
+    }
+  })
+  return {
+    rows,
+    summary: {
+      点検日UTC: day(at),
+      期限日UTC: day(deadline),
+      モデル台帳取得日UTC: catalog === undefined ? '未確認' : day(catalog),
+      対象: '各業務の現行計画にある選定・実行・判定・補助・品質検査のモデルを業務内で重複なく集計。個別計画のない業務は共通の実行モデルを確認。審議用モデルは範囲外。',
+      判定基準:
+        'モデル台帳で利用モデルに適用できる廃止日をUTCの午前0時として照合。点検時点より後から30日後の同時刻までを期間内とし、到来済みは別に集計。',
+      注意: '移行候補は新規選定を避ける対象で、到来済みやサービス提供状況によるものも含む。候補が空でも利用モデルや廃止日が不明なら未確認。対象ありと未確認は併存する。',
+      '30日以内の廃止予定': rows.length ? status(upcoming.length, unknown.length > 0) : '点検業務なし',
+      期間内の業務番号: upcoming,
+      到来済みの業務番号: expired,
+      未確認を含む業務番号: unknown,
+    },
+  }
 }
 
 function measuredCost(total?: CostGroup) {

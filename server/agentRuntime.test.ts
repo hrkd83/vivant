@@ -79,6 +79,10 @@ test('修正理由を一度だけ手元の案へ戻し、修正版を提出す�
   assert.equal(result.value, finish.value)
   assert.equal(inputs[2].draft, propose.value)
   assert.deepEqual(inputs[2].observations, [revise.issue])
+  assert.deepEqual(
+    inputs.map((i) => i.revised),
+    [false, false, true],
+  )
   assert.equal(runtime.snapshots()[0].outcome, 'completed')
 })
 

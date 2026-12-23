@@ -187,7 +187,7 @@ const decisions = meetings.flatMap(agenda)
 const votes = decisions.flatMap((r) => r.votes.map((v) => ballot(r, v)))
 const charter = state.narrative
 add(
-  '# Vivant　試行前・試行後の審議記録',
+  '# VIVANT　試行前・試行後の審議記録',
   '架空の業務を使う試験組織　' + basename(dir) + '　｜　日本時間　｜　最新の記録 ' + cell(latest.file),
   '試行前の承認は隔離試行の許可です。運用切替には検査合格と試行後の全員賛成が必要です。週次の再編はさらに人の決裁を待ちます。ここでの運用は試験組織内に限ります。日次・週次の点検は検証スクリプトから起動します。',
   '**議事録 ' +

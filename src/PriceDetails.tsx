@@ -43,7 +43,7 @@ export function PriceDetails({ review }: { review: PriceReview }) {
   return (
     <details className="price-details">
       <summary>
-        Vivantが検証した単価明細　{rows.length}件
+        VIVANTが検証した単価明細　{rows.length}件
         {!initial && '　新規 ' + added + '件・価格変更 ' + (changes.length - added) + '件'}
         <span className="price-impact">{priceImpact(review)}</span>
       </summary>
@@ -82,7 +82,7 @@ export function PriceDetails({ review }: { review: PriceReview }) {
             )}
           </div>
           {matching.failed && (
-            <p>AI突合を完了できなかったため、Vivantが検証できた単価のみを反映しました。</p>
+            <p>AI突合を完了できなかったため、VIVANTが検証できた単価のみを反映しました。</p>
           )}
           {!!matching.pending.length && (
             <ul className="price-pending" aria-label="Azureの公開名と保留理由" tabIndex={0}>

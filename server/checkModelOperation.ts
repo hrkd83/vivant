@@ -17,8 +17,8 @@ type Auth = { url: string; model: string; headers: Record<string, string>; gatew
 // response body, URL, headers or the underlying network exception.
 const failures = {
   certificate:
-    '接続先の証明書を検証できません。Vivantサーバーが信頼するCA証明書と接続先URLを確認してください。',
-  network: '接続先から応答を受信できません。URLとVivantサーバーのネットワークを確認してください。',
+    '接続先の証明書を検証できません。VIVANTサーバーが信頼するCA証明書と接続先URLを確認してください。',
+  network: '接続先から応答を受信できません。URLとVIVANTサーバーのネットワークを確認してください。',
   format:
     '接続先から応答を受信しましたが、応答形式を確認できません。APIの種類と接続先URLを確認してください。',
   contentType: '接続先からJSON以外の応答を受信しました。APIのURLとプロキシの設定を確認してください。',
@@ -158,7 +158,7 @@ function payload(
       headers.Accept = 'application/json'
       return silence()
     case 'tts':
-      headers['User-Agent'] = 'Vivant'
+      headers['User-Agent'] = 'VIVANT'
       headers['Content-Type'] = 'application/ssml+xml'
       headers['X-Microsoft-OutputFormat'] = gateway
         ? 'riff-16khz-16bit-mono-pcm'

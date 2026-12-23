@@ -120,6 +120,30 @@ export function boardMemory(db: Database) {
     organizationKnowledge(state: Session, options: Recall = {}) {
       return db.transaction((query) => recallDecisions(query, visible, state, options))
     },
+    // A short vocabulary sample before retrieval, or exact hits afterwards.
+    // Avoid counting all minutes and joining history/navigation per page.
+    // The same visibility predicate applies to both reads. Eligibility is
+    // checked again by approvedKnowledgeDocument before any projection.
+    async knowledgeMinutes(options: { scopes: string[]; through: number; allow?: number[] }) {
+      const { scopes, through, allow } = options
+      if (!scopes.length || allow?.length === 0) return []
+      check(Number.isSafeInteger(through) && through >= 0 && through < 2 ** 31)
+      return db.transaction(async (query) => {
+        const { rows } = await query<{ seq: number; minute: Minute }>(
+          `SELECT m.seq, m.minute FROM vivant_board_minutes m
+           WHERE m.seq <= $1 AND m.target = ANY($2::text[])
+             ${allow ? 'AND m.seq = ANY($3::integer[])' : ''}
+             AND m.minute->>'kind' IN ('launch','regular')
+             AND NOT (m.minute ? 'portfolio')
+             AND m.minute#>>'{rounds,-1,status}' = 'approved'
+             AND m.minute#>>'{rounds,-1,stage}' IN ('post','monitor')
+             AND ${visible}
+           ORDER BY m.seq DESC LIMIT 24`,
+          allow ? [through, scopes, allow] : [through, scopes],
+        )
+        return rows.map(({ seq, minute }) => ({ ...minute, seq }))
+      })
+    },
     async boardKnowledge(before?: number): Promise<BoardKnowledge> {
       if (before !== undefined) check(Number.isSafeInteger(before) && before > 0)
       return db.transaction(async (query) => {

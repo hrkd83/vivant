@@ -1,5 +1,6 @@
 import { blogEdits, checkCopy, publicationReview, RedactedPublication } from './publicationReview.ts'
 import { blogEditInstruction } from './blogPolicy.ts'
+import { ModelError } from './model.ts'
 import { evidenceRule } from './reviewPolicy.ts'
 import type { Selection } from './advisorRoute.ts'
 import {
@@ -60,7 +61,8 @@ function prepare(input: TurnInput, brief: Brief, strict: boolean) {
   const draft = reviewing ? (brief.validateDraft ?? brief.validate)(input.draft) : undefined
   const actions: TurnAction['action'][] = reviewing ? ['accept', 'finish'] : ['propose']
   if (remaining >= (reviewing ? 1 : 2)) actions.push(...tools)
-  if (reviewing && remaining > 0 && (!observations.length || tools.length)) actions.push('revise')
+  const mayRevise = !input.revised && remaining >= (reviewing ? 1 : 2)
+  if (reviewing && mayRevise && (!observations.length || tools.length)) actions.push('revise')
   if (!strict && !reviewing) actions.push('finish')
   check(!strict || reviewing || remaining >= 1)
 
@@ -110,7 +112,7 @@ function prepare(input: TurnInput, brief: Brief, strict: boolean) {
     read(raw: string): TurnAction {
       function invalidDraft(error?: unknown): TurnAction {
         if (error instanceof RedactedPublication) {
-          if (remaining < (reviewing ? 1 : 2) || observations.length) throw error
+          if (!mayRevise || observations.length) throw error
           return {
             action: 'revise',
             issue:
@@ -119,12 +121,27 @@ function prepare(input: TurnInput, brief: Brief, strict: boolean) {
         }
         // No replay after a provider failure. Only local validation feedback
         // goes into another bounded turn, never the raw rejected proposal.
-        check(remaining >= (reviewing ? 1 : 2))
+        if (brief.blogEditing) {
+          if (!mayRevise)
+            throw new ModelError('編集案の形式または変更対象の段落を確認できず、掲載を止めました。')
+          return {
+            action: 'revise',
+            issue:
+              '題名は一行、changesは変更できる段落番号だけを各1回、各textは1段落とします。変更不要ならtitleは空文字、changesは空配列にします。変更できない箇所は原稿を保ち、懸念の有無は品質確認で検証します。',
+          }
+        }
+        if (!mayRevise)
+          throw new ModelError(
+            error instanceof RepeatedRole
+              ? '提案書の役割欄と作業文の主語が重複しているため、納品を止めました。' + error.message
+              : '成果の形式・長さ・割り当てを確認できず、処理を止めました。',
+          )
         return {
           action: 'revise',
           issue:
             error instanceof RepeatedRole
-              ? '役割別の作業文に役割名が重複しています。各キーの分担に合う作業を、主語を付けずに対象・動作・条件で記してください。'
+              ? error.message +
+                ' の役割名が重複しています。各値に主語を付けず、誰が行うかを示す語を削除してください。対象と動作だけに直します。作業する人が未定であることは経営要旨だけに書きます。'
               : '成果の形式・長さ・割り当てを確認し、指定した項目だけで作り直してください。',
         }
       }
@@ -253,7 +270,7 @@ export async function agentTurn(
           : '') +
         (publication && input.draft !== undefined
           ? instructions +
-            '\n「送信前の照合」はVivantによる案の機械的な確認。表示上の伏字だけを理由に、読める根拠と整合する案を削ったり書き直したりしない。意味の欠落や誤りは根拠に沿って直す。'
+            '\n「送信前の照合」はVIVANTによる案の機械的な確認。表示上の伏字だけを理由に、読める根拠と整合する案を削ったり書き直したりしない。意味の欠落や誤りは根拠に沿って直す。'
           : instructions),
       schema: edits?.schema ?? (advisory ? reportSchema : { type: 'string' }),
       validate: edits?.apply ?? (advisory ? (value) => checkCopy(reportText(value)) : artifact),

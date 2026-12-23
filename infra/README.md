@@ -1,34 +1,49 @@
-# Vivant を Azure で試すための構成
+# VIVANT を Azure で試すための構成
 
-**目的は1社、試用者1人の環境で、Vivant本体から業務を引き継ぎ、会話を再開できることを確かめることです。** まず本体とDBを起動し、次にハヤトを最初のHosted Agentとして検証します。ここに記載するのは試作のための接続だけです。本格開発を決めた時点で、開発環境も含めてプロダクト全体のネットワークを設計します。
+[Azureの実行経路と権限を図で見る](../docs/vivant-guide.html)
 
-**現状**　[ローカルのコンテナ環境](local/README.md)でLinux amd64イメージをビルドしました。PostgreSQL 17を使い、模擬応答で業務登録とコンテナ再作成後の復元を、既存Foundryの実モデルでハヤトとのテキスト・音声会話と双方向の記憶共有を確認しました。本体と本部社員用ランタイムは別イメージです。専用Foundryへの登録・Entra照合とセッション停止はローカルでAPIの応答を模擬しました。Azureでのリソース作成、実データの移行、イメージの配信、ハヤトの登録は行っていません。[東日本の料金試算](cost.md)に基盤とモデルの内訳があります。
+既存の[Copilot Studio](../docs/copilot-studio.md)は `copilotStudioBindings`、`copilotStudioBlueprintId`、`powerPlatformAppId` と、本人認証を使う場合の `copilotStudioClientId` で指定します。GraphやPower Platformの権限付与とCopilot Studioの無人実行用Jobは導入企業が用意します。
+
+**[Foundry IQ](../docs/foundry-iq.md) は標準構築です。** 専用のAzure AI Searchを非公開で作り、同期用のContainer Apps Jobが索引とナレッジベースを初期化します。承認済み業務の知識は15分ごとに自動同期します。内部検索先の登録とキー設定は不要です。全社文書の参照は別の外部接続と `enterpriseKnowledgeRetrieval` で追加できます。
+
+**目的は1社、試用者1人の環境で、VIVANT本体から業務を引き継ぎ、会話を再開できることを確かめることです。** まず本体とDBを起動し、次にハヤトを最初のHosted Agentとして検証します。ここに記載するのは試作のための接続だけです。本格開発を決めた時点で、開発環境も含めてプロダクト全体のネットワークを設計します。
+
+**現状**　[ローカルのコンテナ環境](local/README.md)でLinux amd64イメージをビルドしました。PostgreSQL 17を使い、模擬応答で業務登録とコンテナ再作成後の復元を、既存Foundryの実モデルでハヤトとのテキスト・音声会話と双方向の記憶共有を確認しました。本体とAI社員用ランタイムは別イメージです。専用Foundryへの登録・Entra照合とセッション停止はローカルでAPIの応答を模擬しました。Azureでのリソース作成、実データの移行、イメージの配信、ハヤトの登録は行っていません。[東日本の料金試算](cost.md)に基盤とモデルの内訳があります。
 
 ```mermaid
 flowchart TB
     Person["試用者1人"] -->|"access 段階のみ・HTTPS"| Auth
     Login["Microsoft Entra ID"] -->|"サインイン"| Auth
-    subgraph RG["Vivant 専用のリソースグループ"]
-      Auth["Container Apps 組み込み認証"] --> App["Vivant 本体<br/>React・Node.js・Python"]
+    subgraph RG["VIVANT 専用のリソースグループ"]
+      Auth["Container Apps 組み込み認証"] --> App["VIVANT 本体<br/>React・Node.js・Python"]
       App -->|"マネージド ID・TLS"| PG[("PostgreSQL 17<br/>スレッド・発言・業務・社員・履歴")]
       ACR["Container Registry Basic"] -->|"イメージ取得"| App
       ACR -->|"本体と同じイメージ"| Job["Container Apps Job<br/>任意の間隔で起動"]
       Job -->|"予定と進捗を照合"| PG
-      subgraph Foundry["Vivant 専用 Foundry"]
-        Project["プロジェクト"] --> Hayato["社員別 Hosted Agent<br/>連絡官1人・専門担当4人・品質管理担当2人・経営ボード5人"]
+      ACR --> Sync["知識同期 Job<br/>初回と15分間隔"]
+      Sync -->|"台帳と公開範囲を照合"| PG
+      Sync -->|"同期専用IDで初期化と差分反映"| IQ["専用Azure AI Search<br/>Foundry IQ"]
+      App -->|"読み取り専用"| IQ
+      Job -->|"読み取り専用"| IQ
+      subgraph Foundry["VIVANT 専用 Foundry"]
+        Project["プロジェクト"] --> Staff["担当者別 Hosted Agent<br/>本部12人・委託業務の担当・試行専任の担当"]
       end
-      App <-->|"WebSocketで実行・APIで停止"| Hayato
-      ACR -->|"本部共通の実行イメージ"| Hayato
+      App <-->|"WebSocketで実行・APIで停止"| Staff
+      Job <-->|"定期実行時も同じ照合"| Staff
+      ACR -->|"共通の実行イメージ"| Staff
     end
     App -->|"本体のマネージドIDで推論を要求"| External["既存のモデル提供用 Foundry"]
     App -->|"購読キー"| Gateway["既存の APIM"]
     Job -->|"購読キー"| Gateway
     Gateway --> External
     Person <-->|"音声・WebRTC"| External
-    Hayato -.->|"社員IDと照合"| AgentID["Microsoft Entra Agent ID"]
+    Staff -.->|"登録ごとに固有のID"| AgentID["Microsoft Entra Agent ID"]
+    App -->|"セッション開始前に有効性を確認"| Graph["Microsoft Graph"]
+    Job -->|"同じマネージドIDで確認"| Graph
+    Graph --> AgentID
 ```
 
-破線は配備時の本人照合です。[本部12人](hosted.md)は社員別の登録名とEntra Agent IDを持つ構成です。委託業務でさらに採用した社員は本体側で動かします。Entraのサインイン用アプリとDB管理グループは別途用意します。Vivantの台帳が会話と委託状態の原本です。Foundry側のセッションを破棄しても、同じ相談を再開できる設計です。
+[本部、委託、試行の各担当](hosted.md)を専用Foundryに1人ずつ登録し、固有のEntra Agent IDを対応付けます。本体と定期ジョブは、各セッションの開始前にFoundryの登録とMicrosoft Graph上の有効なIDを照合します。未登録や照合失敗のまま本体内で代替実行することはありません。Entraのサインイン用アプリとDB管理グループは別途用意します。会話と業務の状態はVIVANTの台帳に残るため、Foundry側のセッション停止後も相談を再開できます。
 
 ## 配備設定を用意する
 
@@ -61,10 +76,11 @@ $env:AZURE_ENV_NAME = 'dev'
 | [app.bicep](modules/container-apps/app.bicep) | 0.5 vCPU、1 GiB、0〜1レプリカ、ポート4317。組み込み認証と送信元IPv4を試用者に限定。起動・準備・生存確認はTCP |
 | [定期実行](#azure-schedule) | 同じ環境・ID・ダイジェストの Container Apps Job。自動起動は既定で無効。外部向けの HTTP 入口はありません。 |
 | [postgres.bicep](modules/services/postgres.bicep) | PostgreSQL Flexible Server 17、B1ms、32 GiB、単一構成、バックアップ7日。Entra認証専用。アプリDBは `vivant`。[会話の保存設計](../docs/chat-storage.md) |
+| [knowledge.bicep](modules/services/knowledge.bicep) | 組織専用のAzure AI Search、Private Endpoint、DNS、同期IDと権限。容量は [search.json](config/capacity/search.json) で指定 |
 | [foundry.bicep](modules/services/foundry.bicep) | アカウントとプロジェクト、各マネージドID、Private EndpointとDNS。キー認証・公開アクセスは無効。Agent Serviceは[プラットフォーム管理のデータ領域を使う構成](https://learn.microsoft.com/en-us/azure/foundry/agents/concepts/networking-options)を想定 |
-| [network.bicep](modules/network/network.bicep) | 試作用VNet。アプリ、DB、エージェント、Private Endpointの4つに分ける。DBとFoundryの名前解決用ゾーンは各モジュール内で定義 |
+| [network.bicep](modules/network/network.bicep) | 試作用VNet。アプリ、DB、エージェント、Private Endpointの4つに分ける。DB・Foundry・AI Searchの名前解決用ゾーンは各モジュール内で定義 |
 
-ACRは認証付きの公開エンドポイントを使い、匿名取得と管理者アカウントを無効にします。アプリへのアクセスは後述の手順で段階的に開きます。一度作成すると、待機中もDB、ACR、Private Endpoint、DNS、[Container Apps環境に付随するロードバランサー等](https://learn.microsoft.com/en-us/azure/container-apps/custom-virtual-networks)に費用が発生し得ます。試作のための稼働期間と終了後に残すデータを配備前に決めます。
+ACRは認証付きの公開エンドポイントを使い、匿名取得と管理者アカウントを無効にします。アプリへのアクセスは後述の手順で段階的に開きます。一度作成すると、待機中もAzure AI Search、DB、ACR、Private Endpoint、DNS、[Container Apps環境に付随するロードバランサー等](https://learn.microsoft.com/en-us/azure/container-apps/custom-virtual-networks)に費用が発生し得ます。試作のための稼働期間と終了後に残すデータを配備前に決めます。
 
 ## ローカルで検査する
 
@@ -118,19 +134,23 @@ az deployment sub what-if --subscription $settings.subscriptionId --location $se
 3. [シングルテナントのWebアプリを登録](https://learn.microsoft.com/en-us/azure/container-apps/authentication-entra)し、出力 `loginRedirectUri` を登録します。`loginClientId` はこのアプリ用です。セキュアパラメーター `loginClientSecret` は配備時のみ環境変数 `VIVANT_LOGIN_CLIENT_SECRET` から渡します。秘密値は安全な入力経路から渡し、リポジトリ、コマンド履歴、出力に残しません。`operatorObjectId` は試用者本人のオブジェクトID、`allowedIPv4` は試用者の送信元IPv4を1件、CIDRなしで指定します。
 4. 初回は `modelProfile` と `hayatoBinding` は両方とも既定の `{}` を使います。最小レプリカが0なので、最初のアクセスまで起動しない場合があります。リビジョン、DB専用ロール、名前解決、[組み込み認証](https://learn.microsoft.com/en-us/azure/container-apps/authentication)の有効化、テナント・試用者制限、外部アクセスが無効であることを確認します。[アプリ](../server/azure.ts)は認証済み利用者ID、Hostと更新リクエストのOriginも照合します。DB接続は[マネージドID](https://learn.microsoft.com/en-us/azure/container-apps/managed-identity)と証明書検証付きTLSを使い、接続失敗時は起動を中止します。
 
+初回同期は `application` と `access` の `azd provision` 後に [postprovision](../scripts/deployment/start-knowledge-sync.ps1) が実行します。配備担当には対象のアプリとJobの参照、Jobの開始と実行結果の参照権限が必要です。本体が0台でも同期ジョブが本体と同じロックで台帳のテーブルと初期行を準備します。初期化を確認できないときは索引を変更しません。別の同期が実行中の場合は最長60秒待ってから処理を打ち切ります。ARMのみの配備では次の定期同期で初期化します。業務の定期起動設定 `scheduledJobMinutes` は知識同期に影響しません。
+
 ### 3. 試用者だけに公開する　`phase=access`
 
 同じ構成で外部HTTPSを有効にし、出力 `appUrl` を確認します。指定IP以外、未ログイン、別ユーザーのアクセスで台帳が取得できないことを確認します。非公開段階の内部ホスト名はアプリに登録した公開ホスト名と異なるため、ブラウザ認証試験はこの段階で実施します。試用者のサインイン、初期名簿と空の業務一覧、会話スレッドの作成と再起動後の復元を順番に確認します。試用中止時は同じパラメーターで `application` に戻して外部アクセスの停止を確認します。
 
 **更新時は停止時間を取ります。** [リビジョン切り替え時](https://learn.microsoft.com/en-us/azure/container-apps/revisions#zero-downtime-deployment)の二重実行を避けるため、[台帳](../server/ledger.ts)は実行管理用のセッションロックを取得します。処理を終え、新しいリクエストを止め、旧リビジョンのレプリカ数が0になり、ロック解放を確認してから新しいイメージを起動します。単一レプリカで数千体の処理性能は検証できません。
 
-### 4. 本部社員と外部モデルを接続する　同じ `phase=access` を更新
+### 4. AI社員と外部モデルを接続する　同じ `phase=access` を更新
 
-1. [本部社員の初回登録とEntra照合](hosted.md)に従います。初回アクセス後の名簿から社員IDと定義の版を取得し、専用プロジェクトで登録したHosted Agentの版、イメージ、Entra Agent IDを照合します。ハヤトの照合結果は `hayatoBinding`、専門担当4人・品質管理担当2人・経営ボード5人の照合結果は配列 `specialistBindings` で渡します。ハヤトだけを登録して接続確認を始められます。Azureでの業務開始の決議には専門担当4人・経営ボード5人に加え、[品質確認計画](../docs/board.md#通常実行と試行に共通の品質確認)に応じた担当が必要です。AIリツは全件で必須です。すでに紐付けた社員の照合結果が欠けている場合は起動を拒否します。
-2. APIM経由では[購読キーと接続先](#gateway)を設定します。Foundry直結では本体の `appPrincipalId` に承認済みモデルへの権限と通信経路を用意します。外部リソースへの権限付与はこのBicepの対象外です。
-3. ハヤトは本体に推論を依頼します。本体からハヤトにモデルのキーやDB接続情報を渡しません。通話の音声はブラウザとLiveの間を流れます。
-4. 上記の更新手順で外部モデル設定と社員別の登録情報を同時に設定します。アプリのマネージドIDには照合対象の各エージェントに限定してFoundry Agent Consumerを付与します。起動時に社員ID・版・専用プロジェクトを照合し、異なる対応関係を拒否します。再度空の設定を渡しても、増分配備で以前のロール割り当てや社員の登録は取り消されません。
-5. 本人確認とテキスト・音声の引き継ぎを試し、[停止試験](hosted.md)と、放置後に本体が0台になることを確認します。初回起動時間、処理ごとの起動・停止時間、料金の反映は実環境で計測します。
+1. [初回登録とEntra照合](hosted.md)に従い、専用プロジェクトの登録名・版・イメージ・Entra Agent IDを確認します。ハヤトは `hayatoBinding`、専門担当4人・品質管理担当2人・経営ボード5人は `specialistBindings` に照合済みの結果を指定します。ハヤト1人から接続を試せます。業務開始の審議には専門担当4人、経営ボード5人、[品質確認計画](../docs/board.md#通常実行と試行に共通の品質確認)に応じた担当と試行専任の担当が必要です。
+2. 本体と定期ジョブが共用するマネージドIDに、対象のHosted Agentを読み取る権限と、Microsoft Graphのアプリケーション権限 `AgentIdentity.Read.All` を用意します。Graphの権限には管理者の同意が必要です。配備スクリプトとBicepはこの権限を付与しません。[照合する項目と必要な権限](hosted.md#4-本体の実行権限を確認する)を確認します。
+3. 委託業務の担当と試行専任の担当は `workerBindings` にまとめます。試行前に業務と職務の組み合わせごとに試行専任の担当を用意します。配置の承認後は、台帳に登録された本人のIDで個別配備を済ませてから通常実行を始めます。試作では委託・試行の合計で128人、環境変数のJSONはUTF-8で120 KiBまでです。配置や定義変更の反映には[個別の再照合](hosted.md#配置や版を変更するとき)が必要です。
+4. APIM経由では[購読キーと接続先](#gateway)を設定します。Foundry直結では本体の `appPrincipalId` に承認済みモデルへの権限と通信経路を用意します。外部リソースへの権限付与はこのBicepの対象外です。
+5. 各AI社員は本体に推論を依頼します。本体からAI社員にモデルのキーやDB接続情報を渡しません。通話の音声はブラウザとLiveの間を流れます。
+6. 上記の更新手順で外部モデル設定と社員別の登録情報を同時に設定します。アプリのマネージドIDには照合対象の各エージェントに限定してFoundry Agent Consumerを付与します。起動時に社員ID・版・専用プロジェクトを照合し、異なる対応関係を拒否します。再度空の設定を渡しても、増分配備で以前のロール割り当てや社員の登録は取り消されません。
+7. 本人確認とテキスト・音声の引き継ぎを試し、[停止試験](hosted.md)と、放置後に本体が0台になることを確認します。初回起動時間、処理ごとの起動・停止時間、料金の反映は実環境で計測します。
 
 <a id="gateway"></a>
 
@@ -171,7 +191,7 @@ node scripts/azure-profile.mjs --json > ".local/$env:AZURE_ENV_NAME/generated/mo
 
 ### 本体が0台の間も予定を確認する
 
-`scheduledJobMinutes` は [Container Apps Job](https://learn.microsoft.com/azure/container-apps/jobs) が予定を確認する間隔です。各業務の頻度・時刻・タイムゾーンはVivantで承認し、PostgreSQLの台帳に保存します。Azureの配備・時刻精度・停止復旧はまだ実測していません。
+`scheduledJobMinutes` は [Container Apps Job](https://learn.microsoft.com/azure/container-apps/jobs) が予定を確認する間隔です。各業務の頻度・時刻・タイムゾーンはVIVANTで承認し、PostgreSQLの台帳に保存します。Azureの配備・時刻精度・停止復旧はまだ実測していません。
 
 | 値 | 挙動 |
 |---|---|
@@ -182,7 +202,7 @@ node scripts/azure-profile.mjs --json > ".local/$env:AZURE_ENV_NAME/generated/mo
 2. ブラウザを閉じ、本体のレプリカが0台になった後に、Jobの実行履歴と台帳の予定時刻・実行ID・成果物を照合します。Jobは `node server/main.ts --scheduled` で同じ業務処理を1回起動し、期限が来た仕事を処理して終了します。Web用レプリカの起動や認証例外の追加は不要です。
 3. 本体または別のJobが台帳のロックを持つ間、後続のJobは仕事を取得せずに正常終了します。通常の本体は起動時と稼働中の60秒ごとに確認します。逆にJobの処理中は新たに起動した本体もロックを取得できず、画面の利用が待たされることがあります。
 4. Jobのレプリカごとの上限は24時間で、自動リトライは0回です。次回の起動時に確定済み工程と進捗を照合します。外部への送信結果が不明な処理は自動再送を保留するため、台帳と外部の実行履歴を確認します。
-5. 定期起動を止めるときは、現在の `application` または `access` で `scheduledJobMinutes` を `0` にして再配備し、トリガーが手動になったことと実行中のJobの終了を確認します。`foundation` へ戻すだけでは作成済みのJobは更新されません。業務自体の予定を止めるときはVivantで停止します。
+5. 定期起動を止めるときは、現在の `application` または `access` で `scheduledJobMinutes` を `0` にして再配備し、トリガーが手動になったことと実行中のJobの終了を確認します。`foundation` へ戻すだけでは作成済みのJobは更新されません。業務自体の予定を止めるときはVIVANTで停止します。
 
 ### 待機料金を抑える仕組み
 
@@ -197,7 +217,7 @@ node scripts/azure-profile.mjs --json > ".local/$env:AZURE_ENV_NAME/generated/mo
 | 対象 | 方針 |
 |---|---|
 | [モデルへの1回の依頼](../server/model.ts) | 通常・推論指定ともに28分以内。無応答時に通信を終了。新しい推論には改めて同じ上限を適用 |
-| [Foundryの無操作休止](https://learn.microsoft.com/en-us/azure/foundry/agents/concepts/hosted-agents) | 120秒。Vivantが異常終了し停止を要求できなかった場合の備え |
+| [Foundryの無操作休止](https://learn.microsoft.com/en-us/azure/foundry/agents/concepts/hosted-agents) | 120秒。VIVANTが異常終了し停止を要求できなかった場合の備え |
 | 利用者による中止・障害・サーバー終了 | 対象の依頼を中断し、実行環境の停止要求を独立して送る。他の実行には影響させない |
 
 [Microsoftの推奨](https://learn.microsoft.com/en-us/azure/foundry/foundry-models/quotas-limits#setting-client-side-timeout)では非ストリーミングの応答に最大29分かかる場合があるため、その手前にクライアントの上限を置きます。モデル通信専用のHTTP設定を使い、Nodeの既定の待ち時間が先に働くことを避けます。認証、接続確立、状態確認、外部資料の取得、停止APIにはそれぞれの通信障害を検知する設定があります。

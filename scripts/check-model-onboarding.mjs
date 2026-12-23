@@ -192,7 +192,7 @@ async function check() {
       assert.deepEqual(initial.state.setup, {})
       await page.goto(origin + '/')
       await page.waitForURL(origin + '/#setup')
-      await page.getByRole('heading', { name: 'Vivant の初期設定', level: 1 }).waitFor()
+      await page.getByRole('heading', { name: 'VIVANT の初期設定', level: 1 }).waitFor()
       await capture('setup-initial')
     } else await go()
     const timeout = AbortSignal.timeout(80000)

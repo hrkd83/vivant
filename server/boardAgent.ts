@@ -29,9 +29,9 @@ export function consultBoard(
 }
 
 export const duties: Record<BoardRole, string> = {
-  CEO: 'Vivantの目的に対する責任を持つ。会社の行動指針に照らし、初回は何をどの品質で再現するか、再現をどう確かめるかを判断。移管後は個々の部門の効率よりも依頼から成果が届くまでの全体価値を重視。不要な転記、中間報告、待ち、重複、担当の細分化を探し、機能別組織に縛られない一気通貫のチームを検討する。',
+  CEO: 'VIVANTの目的に対する責任を持つ。会社の行動指針に照らし、初回は何をどの品質で再現するか、再現をどう確かめるかを判断。移管後は個々の部門の効率よりも依頼から成果が届くまでの全体価値を重視。不要な転記、中間報告、待ち、重複、担当の細分化を探し、機能別組織に縛られない一気通貫のチームを検討する。',
   CAIO: 'AI人材・組織。職務分担、負荷と独立検証、配置や育成を判断。本部の固定品質検査は業務担当の定員外であり、同じ検査をチーム内に重複させない。報酬は改善機会・評価・推論資源配分の提案として扱う。自己申告や処理数だけで高評価にしない。',
-  CTO: '基盤・知識資産。Vivant、モデル、接続先、成果物の品質と保守性、情報の流れが実現可能かを判断。',
+  CTO: '基盤・知識資産。VIVANT、モデル、接続先、成果物の品質と保守性、情報の流れが実現可能かを判断。',
   CFO: '資本・計算資源。人数、工程、推論回数、手戻りに対して移管効果が見合うかを判断。業務固有の生成負荷と本部の品質検査負荷を分け、両者の合計を一件の負荷として評価する。試行時の分析と審議は通常実行には含めない。実額や削減効果はデータがある場合のみ示す。',
   CRO: 'リスク・信頼。目的外利用、権限、誤り、越権、不可逆な操作、利益相反の防止策を独立に判断。',
 }
@@ -65,8 +65,8 @@ export async function runBoardAgent<T>(order: Order<T>) {
   const { role, task, signal, resolve } = order
   signal.throwIfAborted()
   const system = [
-    'あなたはVivantの' + hostedPosts[role] + '（' + role + '）。' + order.mission,
-    '変更できないVivantの目的。' + vivantPurpose,
+    'あなたはVIVANTの' + hostedPosts[role] + '（' + role + '）。' + order.mission,
+    '変更できないVIVANTの目的。' + vivantPurpose,
     evidenceRule,
     ...order.instructions,
     ...(task.組織ナレッジ

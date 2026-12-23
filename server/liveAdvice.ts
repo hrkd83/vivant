@@ -9,6 +9,7 @@ import { voiceAdviceIssue, type AdviceIssue } from './voiceDiagnostics.ts'
 import { failureMessage, type VoiceFeedback } from './voiceFeedback.ts'
 import { prepareVoiceJudge } from './gateway.ts'
 import { textKnowledge } from './knowledge.ts'
+import { ReadIssue } from './webTransport.ts'
 import type { openLedger } from './ledger.ts'
 import { legacyContext, liaisonScope, recallMemory } from './memory.ts'
 import type { MemoryRef } from './memoryTypes.ts'
@@ -193,13 +194,25 @@ export function createLiveAdvice(db: DB, consult?: typeof seekAdvice, decide?: t
     call.until = Date.now() + idleWindow
     try {
       const state = await db.read()
-      if (!state) return
+      if (!state || signal.aborted) return
       const thread = resolveThread(state.state, ref.target)
       if (!thread || thread.meta?.archived || thread.job?.supersededBy) return
       const { job } = thread
       const scope = liaisonScope(ref)
-      const knowledge = await textKnowledge(db, state, { ...ref, query })
-      if (!knowledge) return
+      const knowledge = await textKnowledge(db, state, { ...ref, query, channel: 'voice', signal }).catch(
+        (error) => {
+          // A newer utterance can supersede this one during retrieval.
+          if (signal.aborted) return
+          if (error instanceof ReadIssue) return error
+          throw error
+        },
+      )
+      if (!knowledge || signal.aborted) return
+      if (knowledge instanceof ReadIssue) {
+        if ((await db.memory.read(scope, 1)).epoch !== ref.epoch || signal.aborted) return
+        cancelPending(call)
+        return { answer: knowledge.message, label: undefined }
+      }
       const memory = await recallMemory(db.memory, scope, ref.epoch)
       if (job?.approved) delete memory.整理中の要件
       if (signal.aborted) return

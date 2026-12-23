@@ -192,6 +192,6 @@ export async function probeTextService(
   send: typeof fetch = fetch,
 ): Promise<void> {
   const input =
-    operation === 'translator' ? { text: '青い空です。', to: 'en' } : { text: 'Vivant connection test' }
+    operation === 'translator' ? { text: '青い空です。', to: 'en' } : { text: 'VIVANT connection test' }
   await invoke(operation, auth, input, signal, send)
 }

@@ -669,7 +669,7 @@ try {
         const team = page.locator('.value-team[data-value-group="vivant-operations"]')
         assert.equal(await team.count(), 1)
         assert.equal(await team.locator('.value-row').count(), 5)
-        assert.match(await team.innerText(), /Vivantの安定運用と継続改善/)
+        assert.match(await team.innerText(), /VIVANTの安定運用と継続改善/)
         const toggle = team.locator('.value-toggle')
         await toggle.click()
         assert.equal(await team.locator('.value-row:visible').count(), 0)
@@ -727,7 +727,7 @@ try {
         ['AIシオリ', 'ファクトチェッカー'],
         ['AIリツ', '独立レビュー担当'],
       ]) {
-        const row = staff.locator('summary').filter({ hasText: name }).filter({ hasText: 'Vivant本部' })
+        const row = staff.locator('summary').filter({ hasText: name }).filter({ hasText: 'VIVANT本部' })
         assert.equal(await row.count(), 1)
         assert.equal((await row.innerText()).split(name).length, 2)
         await row.getByText(title, { exact: true }).waitFor()
@@ -765,7 +765,7 @@ try {
         await directory.locator('.directory-entry').count(),
         snapshot.directory.filter((e) => e.scope !== 'platform').length,
       )
-      assert.doesNotMatch(await directory.innerText(), /Vivant本部|AIハヤト|AIツナグ|AIリツ/)
+      assert.doesNotMatch(await directory.innerText(), /VIVANT本部|AIハヤト|AIツナグ|AIリツ/)
       await checkWidth('AI社員名簿')
       if (ordinary.length && (width === 390 || width === 1280)) await capture('agent-registration-' + width)
       if (ordinary.length) {
@@ -1255,7 +1255,7 @@ try {
   await resident.locator('summary').click()
   await resident.getByText(connected.hayato.employeeId, { exact: true }).waitFor()
   await resident.getByText(connected.hayato.agent.name, { exact: true }).waitFor()
-  await resident.getByText(`Vivant 第${connected.hayato.agent.revision}版`, { exact: true }).waitFor()
+  await resident.getByText(`VIVANT 第${connected.hayato.agent.revision}版`, { exact: true }).waitFor()
   await resident.getByText(String(connected.hayato.pid), { exact: true }).waitFor()
   await checkWidth('ハヤトの実行環境')
   await capture('hayato-runtime')
@@ -1264,7 +1264,7 @@ try {
   await capture('hayato-runtime-mobile')
   await page.setViewportSize({ width: 1280, height: 900 })
   await resident.locator('summary').click()
-  const firstQuestion = 'Vivantって何ができる？'
+  const firstQuestion = 'VIVANTって何ができる？'
   await sendText(firstQuestion)
   await page.getByRole('button', { name: /会話の記憶.*保存済み/ }).waitFor()
   assert.equal(await handoff.count(), 0, '通常の会話で引き継ぎが始まりました')
@@ -1729,7 +1729,7 @@ try {
   await firstAgent.getByText(String(team[0].runtime.pid), { exact: true }).waitFor()
   await firstAgent.getByText(team[0].runtime.sessionId, { exact: true }).waitFor()
   await firstAgent.getByText(team[0].agent.name, { exact: true }).waitFor()
-  await firstAgent.getByText(`Vivant 第${team[0].agent.revision}版`, { exact: true }).waitFor()
+  await firstAgent.getByText(`VIVANT 第${team[0].agent.revision}版`, { exact: true }).waitFor()
   await checkWidth('エージェントの実行記録')
   await capture('job-results')
   await link('ハヤトとの会話を開く').click()

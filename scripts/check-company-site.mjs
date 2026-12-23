@@ -203,11 +203,11 @@ async function check() {
   let browser
   try {
     await new Promise((resolve, reject) => {
-      const deadline = setTimeout(() => reject(Error('Vivant 起動タイムアウト')), 30000)
+      const deadline = setTimeout(() => reject(Error('VIVANT 起動タイムアウト')), 30000)
       server.once('error', reject)
       server.once('exit', () => {
         clearTimeout(deadline)
-        reject(Error('Vivant の起動に失敗しました。'))
+        reject(Error('VIVANT の起動に失敗しました。'))
       })
       server.stdout.on('data', (b) => {
         if (b.toString().includes(origin)) {

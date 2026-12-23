@@ -1,4 +1,5 @@
 import type { Assignment } from '../server/schema'
+import { productLabel } from '../server/productName.ts'
 import type { Work } from './overview'
 
 export type ValueTeam<T> = {
@@ -15,7 +16,8 @@ export function groupByValue<T extends Assignment | Work>(items: readonly T[]): 
   const teams = new Map<string, ValueTeam<T>>()
   for (const item of items) {
     const job = assignment(item)
-    const group = job.valueGroup
+    const saved = job.valueGroup
+    const group = saved?.id === 'vivant-operations' ? { ...saved, title: productLabel(saved.title) } : saved
     const key = group ? 'group:' + group.id : 'job:' + job.id
     const existing = teams.get(key)
     if (existing) existing.items.push(item)

@@ -24,7 +24,7 @@ function valid(condition: unknown): asserts condition {
 }
 
 // Agent, assignment and approved model endpoint are separate boundaries on this single-user installation.
-// Scope keys never come from request bodies. Other Vivant roles must opt in with their own identity.
+// Scope keys never come from request bodies. Other VIVANT roles must opt in with their own identity.
 export function memoryScope(agent: string, ref: Pick<MemoryRef, 'target' | 'model'>) {
   return JSON.stringify([agent, ref.target ?? null, ref.model])
 }

@@ -42,7 +42,7 @@ const logo = (
       <path d="M1 4H8L17 21L25 4H32L19 29H14Z" fill="#078469" />
       <path d="M11.5 4H21.5L16.5 14Z" fill="#4ecab1" />
     </svg>
-    Vivant
+    VIVANT
   </span>
 )
 
@@ -157,7 +157,7 @@ function App() {
     return () => clearTimeout(t)
   }, [notice])
   useEffect(() => {
-    document.title = (demo ? '演習 | ' : '') + tab.title + ' | Vivant'
+    document.title = (demo ? '演習 | ' : '') + tab.title + ' | VIVANT'
   }, [tab])
   if (!data)
     return (
@@ -219,7 +219,7 @@ function App() {
     <>
       <header className="mast">
         <div className="wrap headerline">
-          <a href="#home" aria-label="Vivant ホーム">
+          <a href="#home" aria-label="VIVANT ホーム">
             {logo}
           </a>
           <nav>

@@ -1,4 +1,4 @@
-# Vivant　委託候補を使った旧試作とリアルタイム会話の選定案
+# VIVANT　委託候補を使った旧試作とリアルタイム会話の選定案
 
 2026年12月17日　｜　[朝の判断会議を開く](morning-brief.html) · [これまでの会話仕様](member-conversation.md) · [設計資料の目次](local-guide.md#設計資料と初期の試作)
 
@@ -43,7 +43,7 @@
 - [初登場回 9分19秒](https://www.youtube.com/watch?v=Fez2tIUCWRk&t=559s)から、上杉さんがChatGPTで顔画像を作成し、Anamでアバター化し、日本語音声にFish Audioを使ってAPIで連携したと説明。初登場回の概要には思考待ちを編集で短縮した旨がある。
 - [10分28秒の設定](https://www.youtube.com/watch?v=Fez2tIUCWRk&t=628s)では性格を指示文に入れる。[11分24秒のアバター選択](https://www.youtube.com/watch?v=Fez2tIUCWRk&t=684s)と[11分32秒の日本語音声一覧](https://www.youtube.com/watch?v=Fez2tIUCWRk&t=692s)も映像で確認。画面に映る別アバターの初期設定を田口さんの設定とはみなさない。
 - [指定回の概要欄](https://www.youtube.com/watch?v=3dxK9u7bVRQ)での投稿者の表記は、田口さんが Claude Sonnet 5.5、切り替え後が Claude Fable 5.2、リョウさんが GPT-6.3 Astra。[6分03秒付近](https://www.youtube.com/watch?v=3dxK9u7bVRQ&t=363s)では田口さんの見た目も変わる。同じ社員の職務と、使うモデルは分けて扱える。
-- **未確認**　指定回の音声認識、二人の発言順の決め方、映像の合成方法、実際の待ち時間。下のLiveKitはVivant側の候補。上杉さんの採用製品とは断定しない。
+- **未確認**　指定回の音声認識、二人の発言順の決め方、映像の合成方法、実際の待ち時間。下のLiveKitはVIVANT側の候補。上杉さんの採用製品とは断定しない。
 
 <a id="routes"></a>
 
@@ -57,7 +57,7 @@
 | **Gemini Liveの音声＋Anam** | 公開情報と架空の演習。[Geminiの応答音声](https://docs.cloud.google.com/gemini/platform/models/live-api/configure-language-voice)を[Anamに入力](https://anam.ai/docs/javascript-sdk/examples/custom-tts)する | Anamにも応答内容が渡る。二人の識別、口の同期、割り込み時の再生停止、総遅延を測る |
 | **音声認識＋工程別LLM＋Fish Audio＋Anam** | 公開情報と架空の演習。回答モデルと社員固有の声を分ける。[公式の接続例](https://anam.ai/docs/integrations/fish-audio/overview)を参考にする | 音声認識、文章生成、読み上げ、映像生成の合計時間と日本語の自然さを比較。読み上げ用の文章と生成音声の送信先を個別に検査する |
 
-[Azureにもリアルタイムのアバター合成機能がある](https://learn.microsoft.com/ja-jp/azure/ai-services/speech-service/text-to-speech-avatar/real-time-synthesis-avatar)。Vivantは日本語の会話品質と実写風の表現を重視し、初期の音声・映像選定では上記の経路を優先する。品質差は未測定。
+[Azureにもリアルタイムのアバター合成機能がある](https://learn.microsoft.com/ja-jp/azure/ai-services/speech-service/text-to-speech-avatar/real-time-synthesis-avatar)。VIVANTは日本語の会話品質と実写風の表現を重視し、初期の音声・映像選定では上記の経路を優先する。品質差は未測定。
 
 **処理地域と接続枠**　[Gemini 3.8 Liveの公式仕様](https://docs.cloud.google.com/gemini/platform/models/gemini/3-8-live)では日本のリージョンは掲載されておらず、ML処理の欄には米国・欧州のマルチリージョンが記載されている。国内処理を条件とするデータには、この条件のまま接続しない。二人を同時に表示する場合はLive APIとLive Avatarの両方の同時接続枠を確認する。二人分の実測と専用の顔の利用可否は未確認。
 
@@ -82,7 +82,7 @@ flowchart TB
   P -->|応答音声・同期映像| U
 ~~~
 
-Vivant側に社員ID、役割、参照資料、依頼・決裁の記録を保持する。会議は人が指名した社員に発言権を渡し、全体への質問は一人ずつ答える。二人目には人の問いと一人目の発言を必要な範囲だけ渡す。発言用音声とマイクの音を分離し、自分の声を拾って話し続ける現象を防ぐ。[AnamとLiveKitの構成例](https://anam.ai/docs/integrations/livekit/configuration)を使う場合はAnamから到達できる接続先が必要。聞き手の視線や表情は[Director Notes](https://anam.ai/docs/personas/director-notes)で方向付けられるが、狙った動作を毎回再現できる保証はない。
+VIVANT側に社員ID、役割、参照資料、依頼・決裁の記録を保持する。会議は人が指名した社員に発言権を渡し、全体への質問は一人ずつ答える。二人目には人の問いと一人目の発言を必要な範囲だけ渡す。発言用音声とマイクの音を分離し、自分の声を拾って話し続ける現象を防ぐ。[AnamとLiveKitの構成例](https://anam.ai/docs/integrations/livekit/configuration)を使う場合はAnamから到達できる接続先が必要。聞き手の視線や表情は[Director Notes](https://anam.ai/docs/personas/director-notes)で方向付けられるが、狙った動作を毎回再現できる保証はない。
 
 **決定した方針の実装案**　実際の社内情報を開く前に公開デモ用の通話を切断し、マイク、映像、画面共有、文字起こし、会議履歴、ログの出力先を分ける。社内情報を含む広報の未発表原稿や、区分が未設定の資料は公開デモで扱わない。切り替え時には音声・画面・再生待ちのデータを破棄し、新しい会議として接続する。Geminiの承認は他の接続先に引き継がない。たとえば社内会議でアバターだけが利用できない場合、許可されたGeminiの音声で継続し、Anamへの自動転送は行わない。[Anamの処理地域](https://anam.ai/docs/personas/session/regions)は米国・欧州。保存先や第三者サービスの処理は別条件で、標準設定では文字起こし等が保持される。
 

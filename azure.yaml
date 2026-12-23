@@ -11,3 +11,6 @@ hooks:
   preprovision:
     shell: pwsh
     run: ./scripts/deployment/validate-params.ps1
+  postprovision:
+    shell: pwsh
+    run: ./scripts/deployment/start-knowledge-sync.ps1

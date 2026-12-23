@@ -363,6 +363,7 @@ export type Result = {
   reviewDigest?: string
   scheduledFor?: string
   inputDigest?: string
+  knowledgeSources?: string[]
   webSources?: { source: string; url: string; title: string; fetchedAt: string; scope?: string }[]
   advisory?: import('./advisory.ts').AdvisoryRecord
   reference?: string
@@ -444,6 +445,8 @@ export type Assignment = {
     periodic: boolean
   }
   lastReview?: BoardDecision
+  /** The approved routine continues. Only the proposed change needs fresh evidence. */
+  improvementFollowUp?: { monitorId: string; decision: BoardDecision }
   reviewError?: string
   lastPortfolioAt?: string
   supersededBy?: string[]
@@ -712,6 +715,10 @@ export type Dashboard = LedgerRecord<Session> & {
   advisors?: string[]
   modelCatalog?: ModelConnection[]
   modelPlugins?: ModelPlugin[]
+  copilotStudioEnabled?: boolean
+  knowledgeSearch?:
+    | { label: string; consultation: boolean; workflow: boolean; count: number; approved: boolean }[]
+    | 'invalid'
   modelConnectionDefaults?: { directKey: boolean; gateway?: string }
   catalogIssue?: string
   speech?: boolean
